@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Text;
 using System.Text.Json.Nodes;
 using PicHarbor.Core.GooglePhotos;
+using PicHarbor.Core.Platform;
 
 namespace PicHarbor.Core.Remote;
 
@@ -36,8 +37,8 @@ public sealed class RemoteRuntime
             payload ??= new JsonObject();
             var assembly = typeof(RemoteRuntime).Assembly;
             string version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? assembly.GetName().Version?.ToString() ?? "unknown";
-            payload["context"] = new JsonObject { ["platform"] = "windows", ["version"] = version[..Math.Min(40, version.Length)], ["build"] = assembly.GetName().Version?.ToString() ?? "", ["channel"] = "release", ["language"] = System.Globalization.CultureInfo.CurrentUICulture.Name, ["system"] = Environment.OSVersion.Version.ToString() };
-            string interpreter = await Task.Run(GooglePhotosSyncEngine.LocatePythonExecutable, ct);
+            payload["context"] = new JsonObject { ["platform"] = PlatformServices.PythonRuntime.PlatformName, ["version"] = version[..Math.Min(40, version.Length)], ["build"] = assembly.GetName().Version?.ToString() ?? "", ["channel"] = "release", ["language"] = System.Globalization.CultureInfo.CurrentUICulture.Name, ["system"] = Environment.OSVersion.Version.ToString() };
+            string interpreter = await Task.Run(() => PlatformServices.PythonRuntime.LocatePythonExecutable(GooglePhotosSyncEngine.PythonDirectory), ct);
             var start = new ProcessStartInfo(interpreter)
             {
                 UseShellExecute = false,

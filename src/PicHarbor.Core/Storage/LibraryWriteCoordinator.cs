@@ -40,16 +40,7 @@ public static class LibraryWriteCoordinator
     }
 
     private sealed record WriterStamp(string Machine, int Process, bool Active);
-    private static string MachineIdentity()
-    {
-        string identity=Environment.MachineName;
-        if(OperatingSystem.IsWindows())
-        {
-            using var key=Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Cryptography");
-            identity=key?.GetValue("MachineGuid") as string ?? identity;
-        }
-        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(identity)));
-    }
+    private static string MachineIdentity() => Platform.PlatformServices.MachineIdentity.GetMachineIdentityHash();
     private sealed class WriterLease : IDisposable
     {
         private readonly FileStream stream;

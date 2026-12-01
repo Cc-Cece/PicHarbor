@@ -9,6 +9,7 @@ using System.Text.Json;
 using PicHarbor.Core.Device;
 using PicHarbor.Core.Journal;
 using PicHarbor.Core.Organize;
+using PicHarbor.Core.Platform;
 
 namespace PicHarbor.Core.Link;
 
@@ -981,9 +982,7 @@ public sealed class LinkHost : IAsyncDisposable
             try
             {
                 byte[] protectedBytes = File.ReadAllBytes(stored);
-                byte[] pfx = OperatingSystem.IsWindows()
-                    ? ProtectedData.Unprotect(protectedBytes, null, DataProtectionScope.CurrentUser)
-                    : protectedBytes;
+                byte[] pfx = PlatformServices.DataProtector.Unprotect(protectedBytes);
                 return X509CertificateLoader.LoadPkcs12(pfx, null, X509KeyStorageFlags.Exportable | X509KeyStorageFlags.UserKeySet);
             }
             catch (CryptographicException)
@@ -999,9 +998,7 @@ public sealed class LinkHost : IAsyncDisposable
         if (!ephemeral)
         {
             Directory.CreateDirectory(directory);
-            byte[] storedBytes = OperatingSystem.IsWindows()
-                ? ProtectedData.Protect(exported, null, DataProtectionScope.CurrentUser)
-                : exported;
+            byte[] storedBytes = PlatformServices.DataProtector.Protect(exported);
             File.WriteAllBytes(stored, storedBytes);
         }
 
@@ -1018,9 +1015,7 @@ public sealed class LinkHost : IAsyncDisposable
         string directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PicHarbor", "link");
         Directory.CreateDirectory(directory);
         byte[] json = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(devices.Values.ToList(), LinkJson.Options));
-        byte[] stored = OperatingSystem.IsWindows()
-            ? ProtectedData.Protect(json, null, DataProtectionScope.CurrentUser)
-            : json;
+        byte[] stored = PlatformServices.DataProtector.Protect(json);
         File.WriteAllBytes(Path.Combine(directory, "devices.bin"), stored);
     }
 
@@ -1035,9 +1030,7 @@ public sealed class LinkHost : IAsyncDisposable
         try
         {
             byte[] stored = File.ReadAllBytes(path);
-            byte[] json = OperatingSystem.IsWindows()
-                ? ProtectedData.Unprotect(stored, null, DataProtectionScope.CurrentUser)
-                : stored;
+            byte[] json = PlatformServices.DataProtector.Unprotect(stored);
             return JsonSerializer.Deserialize<List<PairedDevice>>(json, LinkJson.Options) ?? [];
         }
         catch (Exception ex) when (ex is CryptographicException or JsonException)
