@@ -59,10 +59,8 @@ public static class AndroidBackupScopePlanner
     }
 
     /// <summary>Returns the localized display label for a known Android album path, or <c>null</c> for unknown paths.</summary>
-    public static string? LocalizeAlbumName(string remotePath, IStringLocalizer localizer)
-    {
-        ArgumentNullException.ThrowIfNull(localizer);
-        return ClassifyAlbumKind(remotePath) switch
+    public static string? LocalizeAlbumName(string remotePath, IStringLocalizer localizer) =>
+        ClassifyAlbumKind(remotePath) switch
         {
             "camera" => localizer.GetString("AlbumCamera", "📷 相机胶卷 (Camera)"),
             "screenshots" => localizer.GetString("AlbumScreenshots", "📱 屏幕截图 (Screenshots)"),
@@ -76,13 +74,10 @@ public static class AndroidBackupScopePlanner
             "wallpapers" => localizer.GetString("AlbumWallpapers", "🖼️ 壁纸 (Wallpapers)"),
             _ => null,
         };
-    }
 
     /// <summary>Returns the localized subtitle for a known preset Android album path, or <c>null</c> if none.</summary>
-    public static string? LocalizeAlbumDetail(string remotePath, IStringLocalizer localizer)
-    {
-        ArgumentNullException.ThrowIfNull(localizer);
-        return ClassifyAlbumKind(remotePath) switch
+    public static string? LocalizeAlbumDetail(string remotePath, IStringLocalizer localizer) =>
+        ClassifyAlbumKind(remotePath) switch
         {
             "camera" => localizer.GetString("AlbumCameraDetail", "核心拍摄原片与视频"),
             "screenshots" => localizer.GetString("AlbumScreenshotsDetail", "系统截图目录"),
@@ -90,7 +85,6 @@ public static class AndroidBackupScopePlanner
             "download" => localizer.GetString("AlbumDownloadsDetail", "浏览器和下载内容"),
             _ => null,
         };
-    }
 
     /// <summary>
     /// Computes the checked state for every album when switching to <paramref name="mode"/>.
@@ -99,8 +93,6 @@ public static class AndroidBackupScopePlanner
         AndroidBackupScopeSelectionMode mode,
         IReadOnlyList<AndroidAlbumState> albums)
     {
-        ArgumentNullException.ThrowIfNull(albums);
-
         bool[] result = new bool[albums.Count];
         switch (mode)
         {
@@ -146,10 +138,6 @@ public static class AndroidBackupScopePlanner
         IReadOnlySet<string> previouslyCheckedPaths,
         IStringLocalizer localizer)
     {
-        ArgumentNullException.ThrowIfNull(discovered);
-        ArgumentNullException.ThrowIfNull(previouslyCheckedPaths);
-        ArgumentNullException.ThrowIfNull(localizer);
-
         var merged = new List<AndroidScannedAlbumPlan>(discovered.Count);
         foreach (AndroidAlbumItem item in discovered)
         {
@@ -175,8 +163,6 @@ public static class AndroidBackupScopePlanner
         out string normalizedPath,
         out string displayName)
     {
-        ArgumentNullException.ThrowIfNull(existingPaths);
-
         string trimmed = (rawPath ?? string.Empty).Trim();
         if (string.IsNullOrWhiteSpace(trimmed))
         {
@@ -208,9 +194,6 @@ public static class AndroidBackupScopePlanner
     /// <summary>Builds the localized summary sentence describing the current backup scope.</summary>
     public static string BuildScopeSummary(AndroidBackupScopeSummaryInput input, IStringLocalizer localizer)
     {
-        ArgumentNullException.ThrowIfNull(input);
-        ArgumentNullException.ThrowIfNull(localizer);
-
         var checkedAlbums = input.Albums.Where(a => a.IsChecked).ToList();
         string albumPart;
         if (checkedAlbums.Count == 0)

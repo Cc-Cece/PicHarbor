@@ -58,12 +58,12 @@ public sealed class AndroidBackupOrchestrator
         Func<IReadOnlyList<string>>? findExistingLibraryRoots = null,
         TimeProvider? timeProvider = null)
     {
-        this.sessionFactory = sessionFactory ?? throw new ArgumentNullException(nameof(sessionFactory));
-        this.configStore = configStore ?? throw new ArgumentNullException(nameof(configStore));
-        this.protectionGuard = protectionGuard ?? throw new ArgumentNullException(nameof(protectionGuard));
-        this.deletedPhotoDecisionPolicy = deletedPhotoDecisionPolicy ?? throw new ArgumentNullException(nameof(deletedPhotoDecisionPolicy));
-        this.updateWorkGate = updateWorkGate ?? throw new ArgumentNullException(nameof(updateWorkGate));
-        this.localizer = localizer ?? throw new ArgumentNullException(nameof(localizer));
+        this.sessionFactory = sessionFactory;
+        this.configStore = configStore;
+        this.protectionGuard = protectionGuard;
+        this.deletedPhotoDecisionPolicy = deletedPhotoDecisionPolicy;
+        this.updateWorkGate = updateWorkGate;
+        this.localizer = localizer;
         this.findExistingLibraryRoots = findExistingLibraryRoots ?? LibraryStorageService.FindAllExistingLibraryRoots;
         this.timeProvider = timeProvider ?? TimeProvider.System;
     }
@@ -73,8 +73,6 @@ public sealed class AndroidBackupOrchestrator
         AndroidFtpEndpoint endpoint,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(endpoint);
-
         try
         {
             using IAndroidFtpSession client = sessionFactory.CreateSession();
@@ -96,9 +94,6 @@ public sealed class AndroidBackupOrchestrator
         AndroidBackupFilterOptions filterOptions,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(endpoint);
-        ArgumentNullException.ThrowIfNull(filterOptions);
-
         try
         {
             using IAndroidFtpSession client = sessionFactory.CreateSession();
@@ -125,10 +120,6 @@ public sealed class AndroidBackupOrchestrator
         IAndroidBackupSink sink,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(request);
-        ArgumentNullException.ThrowIfNull(pauseGate);
-        ArgumentNullException.ThrowIfNull(sink);
-
         if (updateWorkGate.IsInstalling)
         {
             return new AndroidBackupOutcome(AndroidBackupOutcomeKind.BlockedByUpdateGate);

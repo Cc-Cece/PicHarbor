@@ -23,9 +23,9 @@ public sealed class AndroidDeviceIdentityCoordinator
         IAndroidBackupDialogService dialogService,
         Func<string>? serialGenerator = null)
     {
-        this.sessionFactory = sessionFactory ?? throw new ArgumentNullException(nameof(sessionFactory));
-        this.repository = repository ?? throw new ArgumentNullException(nameof(repository));
-        this.dialogService = dialogService ?? throw new ArgumentNullException(nameof(dialogService));
+        this.sessionFactory = sessionFactory;
+        this.repository = repository;
+        this.dialogService = dialogService;
         this.serialGenerator = serialGenerator ?? DeviceSerialGenerator.CreateInternalId;
     }
 
@@ -37,7 +37,6 @@ public sealed class AndroidDeviceIdentityCoordinator
         bool silent,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(endpoint);
         if (string.IsNullOrWhiteSpace(endpoint.Host))
         {
             return new AndroidIdentityReadResult(
@@ -127,8 +126,6 @@ public sealed class AndroidDeviceIdentityCoordinator
         AndroidBindIdentityRequest request,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(request);
-
         string current = (request.CurrentDeviceId ?? string.Empty).Trim();
         if (!string.IsNullOrWhiteSpace(current))
         {

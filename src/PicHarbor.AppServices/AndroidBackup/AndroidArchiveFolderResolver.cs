@@ -19,9 +19,9 @@ public sealed class AndroidArchiveFolderResolver
         IAndroidBackupDialogService dialogService,
         IStringLocalizer localizer)
     {
-        this.repository = repository ?? throw new ArgumentNullException(nameof(repository));
-        this.dialogService = dialogService ?? throw new ArgumentNullException(nameof(dialogService));
-        this.localizer = localizer ?? throw new ArgumentNullException(nameof(localizer));
+        this.repository = repository;
+        this.dialogService = dialogService;
+        this.localizer = localizer;
     }
 
     /// <summary>
