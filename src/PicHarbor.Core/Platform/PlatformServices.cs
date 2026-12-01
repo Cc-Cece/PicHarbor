@@ -82,5 +82,5 @@ public static class PlatformServices
         OperatingSystem.IsWindows() ? new WindowsSecureDirectoryEnforcer() : new UnixSecureDirectoryEnforcer();
 
     private static IPythonRuntimeProvider CreateDefaultPythonRuntime() =>
-        OperatingSystem.IsWindows() ? new WindowsEmbeddedPythonRuntimeProvider() : new UnsupportedPythonRuntimeProvider();
+        OperatingSystem.IsWindows() ? new WindowsEmbeddedPythonRuntimeProvider() : new StandalonePythonRuntimeProvider();
 }

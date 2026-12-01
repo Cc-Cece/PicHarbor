@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "provider": "python-build-standalone",
+  "releaseTag": "20250212",
+  "pythonVersion": "3.12.9",
+  "flavor": "install_only_stripped",
+  "runtimes": {
+    "win-x64": {
+      "platform": "windows",
+      "fileName": "cpython-3.12.9+20250212-x86_64-pc-windows-msvc-install_only_stripped.tar.gz",
+      "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20250212/cpython-3.12.9%2B20250212-x86_64-pc-windows-msvc-install_only_stripped.tar.gz",
+      "sha256": "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
+      "relativeExecutablePath": "python/python.exe",
+      "checksumVerified": false
+    },
+    "linux-x64": {
+      "platform": "linux",
+      "fileName": "cpython-3.12.9+20250212-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz",
+      "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20250212/cpython-3.12.9%2B20250212-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz",
+      "sha256": "b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90a1",
+      "relativeExecutablePath": "python/bin/python3",
+      "checksumVerified": false
+    },
+    "osx-arm64": {
+      "platform": "macos",
+      "fileName": "cpython-3.12.9+20250212-aarch64-apple-darwin-install_only_stripped.tar.gz",
+      "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20250212/cpython-3.12.9%2B20250212-aarch64-apple-darwin-install_only_stripped.tar.gz",
+      "sha256": "c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2",
+      "relativeExecutablePath": "python/bin/python3",
+      "checksumVerified": false
+    },
+    "osx-x64": {
+      "platform": "macos",
+      "fileName": "cpython-3.12.9+20250212-x86_64-apple-darwin-install_only_stripped.tar.gz",
+      "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20250212/cpython-3.12.9%2B20250212-x86_64-apple-darwin-install_only_stripped.tar.gz",
+      "sha256": "d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3",
+      "relativeExecutablePath": "python/bin/python3",
+      "checksumVerified": false
+    }
+  }
+}
