@@ -1,0 +1,83 @@
+using System.Xml.Linq;
+using Shouldly;
+using Xunit;
+
+namespace PicHarbor.Server.Tests;
+
+public sealed class DeploymentPackagingTests
+{
+    [Theory]
+    [InlineData("win-x64")]
+    [InlineData("osx-arm64")]
+    [InlineData("osx-x64")]
+    [InlineData("linux-x64")]
+    public void PublishProfile_ExistsAndConfiguresSelfContainedSingleFileWithoutTrimming(string rid)
+    {
+        string repoRoot = FindRepoRoot();
+        string profilePath = Path.Combine(
+            repoRoot,
+            "src",
+            "PicHarbor.Server",
+            "Properties",
+            "PublishProfiles",
+            $"{rid}.pubxml");
+
+        File.Exists(profilePath).ShouldBeTrue($"Missing publish profile: {profilePath}");
+
+        XDocument doc = XDocument.Load(profilePath);
+        XElement props = doc.Root!.Element("PropertyGroup")!;
+        props.Element("TargetFramework")!.Value.ShouldBe("net10.0");
+        props.Element("RuntimeIdentifier")!.Value.ShouldBe(rid);
+        props.Element("SelfContained")!.Value.ShouldBe("true");
+        props.Element("PublishSingleFile")!.Value.ShouldBe("true");
+        props.Element("PublishTrimmed")!.Value.ShouldBe("false");
+    }
+
+    [Fact]
+    public void DockerAndReleaseScripts_ExistAndMeetSecurityRequirements()
+    {
+        string repoRoot = FindRepoRoot();
+
+        string publishScript = Path.Combine(repoRoot, "scripts", "publish-server.ps1");
+        File.Exists(publishScript).ShouldBeTrue();
+        string scriptText = File.ReadAllText(publishScript);
+        scriptText.ShouldContain("manifest.json");
+        scriptText.ShouldContain("SHA256");
+
+        string dockerfilePath = Path.Combine(repoRoot, "Dockerfile");
+        File.Exists(dockerfilePath).ShouldBeTrue();
+        string dockerfile = File.ReadAllText(dockerfilePath);
+        dockerfile.ShouldContain("FROM mcr.microsoft.com/dotnet/sdk:10.0");
+        dockerfile.ShouldContain("FROM mcr.microsoft.com/dotnet/aspnet:10.0");
+        dockerfile.ShouldContain("USER app");
+        dockerfile.ShouldContain("HEALTHCHECK");
+        dockerfile.ShouldContain("/api/health");
+        dockerfile.ShouldContain("libheif-examples");
+        dockerfile.ShouldContain("fetch_python_runtime.py");
+        dockerfile.ShouldContain("VOLUME");
+
+        string composePath = Path.Combine(repoRoot, "docker-compose.yml");
+        File.Exists(composePath).ShouldBeTrue();
+        string compose = File.ReadAllText(composePath);
+        compose.ShouldContain("PicHarbor__BindMode: server");
+        compose.ShouldContain("PICHARBOR_PASSWORD_HASH");
+        compose.ShouldContain("restart: unless-stopped");
+        compose.ShouldContain("picharbor_archive:/data/archive");
+    }
+
+    private static string FindRepoRoot()
+    {
+        string? dir = AppContext.BaseDirectory;
+        while (!string.IsNullOrEmpty(dir))
+        {
+            if (File.Exists(Path.Combine(dir, "PicHarbor.sln")))
+            {
+                return dir;
+            }
+
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+
+        throw new DirectoryNotFoundException("Could not locate PicHarbor.sln above test output directory.");
+    }
+}

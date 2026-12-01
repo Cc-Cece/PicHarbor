@@ -2,12 +2,12 @@
 
 Cross-platform (`net10.0`) HTTP server adapter over `PicHarbor.AppServices` and `PicHarbor.Core`.
 
-## Bind Modes
+## Bind Modes (Desktop-Local vs NAS / Server)
 
-- **`local` (default)**: binds `127.0.0.1:<Port>` (default port `5080`). Suitable for single-machine desktop/local access.
-- **`server`**: binds `0.0.0.0:<Port>` for LAN / reverse-proxy / Tailscale access. **Refuses to start** unless a valid `PicHarbor:PasswordHash` is configured.
+- **`local` (default — desktop-local)**: binds `127.0.0.1:<Port>` (default port `5080`), prints the local URL on startup, and opens the default browser automatically (pass `--no-browser` or set `PICHARBOR_NO_BROWSER=1` to suppress browser launch).
+- **`server` (NAS / server)**: binds `0.0.0.0:<Port>` for LAN / reverse-proxy / Tailscale access. **Refuses to start** unless a valid `PicHarbor:PasswordHash` is configured.
 
-Plain HTTP is supported directly (no forced HTTPS redirect) so local networks, Docker bridges, and reverse proxies work out of the box.
+Plain HTTP is supported directly (no forced HTTPS redirect) so local networks, Docker bridges, and reverse proxies work out of the box. For full Docker, single-file publish, and reverse-proxy/Tailscale instructions, see [`docs/server-deployment.md`](../../docs/server-deployment.md).
 
 ## Generating and Configuring the Password Hash
 
