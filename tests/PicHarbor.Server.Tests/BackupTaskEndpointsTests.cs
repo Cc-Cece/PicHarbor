@@ -11,6 +11,7 @@ using PicHarbor.Core.Errors;
 using PicHarbor.Core.GooglePhotos;
 using PicHarbor.Core.Progress;
 using PicHarbor.Core.Transfer;
+using PicHarbor.Server.Endpoints;
 using PicHarbor.Server.Tasks;
 using Shouldly;
 using Xunit;
@@ -269,6 +270,206 @@ public sealed class BackupTaskEndpointsTests
         finalTask.GetProperty("errorCode").GetString().ShouldBe("IPHONE_DRIVER_UNAVAILABLE");
     }
 
+    [Fact]
+    public async Task AndroidBackup_PassesFilterOptionsAndDateRange_AndExposesTaskItems()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        var fakeFactory = new FakeAndroidFtpSessionFactory(
+            files: [new RemoteFile("/DCIM/Camera/IMG_001.jpg", ServerTestHost.SamplePhotoBytes.Length, DateTimeOffset.UtcNow)],
+            fileBytes: ServerTestHost.SamplePhotoBytes);
+
+        await using ServerTestHost host = await ServerTestHost.StartAsync(
+            ct,
+            configureServices: s => s.Replace(ServiceDescriptor.Singleton<IAndroidFtpSessionFactory>(fakeFactory)));
+        using HttpClient client = host.CreateClient(out _);
+        (await host.LoginAsync(client, ServerTestHost.TestPassword, ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        HttpResponseMessage startResp = await client.PostAsJsonAsync("/api/tasks/android-backup", new
+        {
+            libraryId = "main",
+            host = "127.0.0.1",
+            port = 2121,
+            deviceModel = "Pixel 9",
+            selectedAlbumPaths = new[] { "/DCIM/Camera" },
+            includePhotos = true,
+            includeVideos = false,
+            includeScreenshots = false,
+            includeHeic = false,
+            groupByDevice = true,
+            dateFrom = "2024-01-01T00:00:00Z",
+            dateTo = "2024-12-31T00:00:00Z"
+        }, ct);
+        startResp.StatusCode.ShouldBe(HttpStatusCode.Accepted);
+        string taskId;
+        using (JsonDocument doc = JsonDocument.Parse(await startResp.Content.ReadAsStringAsync(ct)))
+        {
+            taskId = doc.RootElement.GetProperty("taskId").GetString()!;
+            doc.RootElement.GetProperty("supportsPause").GetBoolean().ShouldBeTrue();
+            doc.RootElement.TryGetProperty("speedBytesPerSecond", out _).ShouldBeTrue();
+        }
+
+        JsonElement finalTask = await WaitForTerminalStateAsync(client, taskId, ct);
+        finalTask.GetProperty("state").GetString().ShouldBe("Completed");
+        fakeFactory.LastFilterOptions.ShouldNotBeNull();
+        fakeFactory.LastFilterOptions!.IncludeVideos.ShouldBeFalse();
+        fakeFactory.LastFilterOptions.IncludeScreenshots.ShouldBeFalse();
+        fakeFactory.LastFilterOptions.IncludeHeic.ShouldBeFalse();
+        fakeFactory.LastDateFrom.ShouldNotBeNull();
+        fakeFactory.LastDateTo.ShouldNotBeNull();
+
+        HttpResponseMessage itemsResp = await client.GetAsync($"/api/tasks/{taskId}/items?status=copied", ct);
+        itemsResp.StatusCode.ShouldBe(HttpStatusCode.OK);
+        using (JsonDocument doc = JsonDocument.Parse(await itemsResp.Content.ReadAsStringAsync(ct)))
+        {
+            doc.RootElement.GetProperty("taskId").GetString().ShouldBe(taskId);
+            doc.RootElement.GetProperty("counts").GetProperty("copied").GetInt32().ShouldBe(1);
+            JsonElement items = doc.RootElement.GetProperty("items");
+            items.GetArrayLength().ShouldBe(1);
+            items[0].GetProperty("status").GetString().ShouldBe("copied");
+            items[0].GetProperty("fileName").GetString().ShouldBe("IMG_001.jpg");
+        }
+    }
+
+    [Fact]
+    public async Task GooglePhotosSync_RejectsPauseWithStableErrorCode_AndExposesTaskItems()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        var startedGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fakeEngine = new FakeGooglePhotosEngine(delay: async token =>
+        {
+            startedGate.TrySetResult();
+            await releaseGate.Task.WaitAsync(token);
+        });
+
+        await using ServerTestHost host = await ServerTestHost.StartAsync(
+            ct,
+            configureServices: s => s.Replace(ServiceDescriptor.Singleton<IGooglePhotosEngine>(fakeEngine)));
+        using HttpClient client = host.CreateClient(out _);
+        (await host.LoginAsync(client, ServerTestHost.TestPassword, ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        HttpResponseMessage startResp = await client.PostAsJsonAsync("/api/tasks/google-photos-sync", new
+        {
+            libraryId = "main"
+        }, ct);
+        startResp.StatusCode.ShouldBe(HttpStatusCode.Accepted);
+        string taskId;
+        using (JsonDocument doc = JsonDocument.Parse(await startResp.Content.ReadAsStringAsync(ct)))
+        {
+            taskId = doc.RootElement.GetProperty("taskId").GetString()!;
+            doc.RootElement.GetProperty("supportsPause").GetBoolean().ShouldBeFalse();
+        }
+
+        await startedGate.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+
+        HttpResponseMessage pauseResp = await client.PostAsync($"/api/tasks/{taskId}/pause", null, ct);
+        pauseResp.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        using (JsonDocument doc = JsonDocument.Parse(await pauseResp.Content.ReadAsStringAsync(ct)))
+        {
+            doc.RootElement.GetProperty("error").GetProperty("code").GetString().ShouldBe("PAUSE_NOT_SUPPORTED");
+        }
+
+        releaseGate.TrySetResult();
+        JsonElement finalTask = await WaitForTerminalStateAsync(client, taskId, ct);
+        finalTask.GetProperty("state").GetString().ShouldBe("Completed");
+
+        HttpResponseMessage itemsResp = await client.GetAsync($"/api/tasks/{taskId}/items", ct);
+        itemsResp.StatusCode.ShouldBe(HttpStatusCode.OK);
+        using (JsonDocument doc = JsonDocument.Parse(await itemsResp.Content.ReadAsStringAsync(ct)))
+        {
+            doc.RootElement.GetProperty("items").GetArrayLength().ShouldBeGreaterThan(0);
+        }
+    }
+
+    [Fact]
+    public async Task DeviceEndpoints_ProbeIPhone_DiscoverAndroid_AndListAlbums()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        var fakeProber = new FakeIPhoneDeviceProber(
+            new DeviceProbeResult(DeviceProbeStatus.Connected, new DeviceInfo("udid-123", "Yuto iPhone", "iPhone16,2")));
+        var fakeDiscoverer = new FakeAndroidLanDiscoverer(
+            [new DiscoveredAndroidFtpDevice("192.168.1.42", 2121, "220 Android FTP Ready")]);
+        var fakeFactory = new FakeAndroidFtpSessionFactory(
+            files: [],
+            fileBytes: [],
+            albums: [new AndroidAlbumItem("Camera", "/DCIM/Camera", 12, 4096, true, "Camera")]);
+
+        await using ServerTestHost host = await ServerTestHost.StartAsync(
+            ct,
+            configureServices: s =>
+            {
+                s.Replace(ServiceDescriptor.Singleton<IIPhoneDeviceProber>(fakeProber));
+                s.Replace(ServiceDescriptor.Singleton<IAndroidLanDiscoverer>(fakeDiscoverer));
+                s.Replace(ServiceDescriptor.Singleton<IAndroidFtpSessionFactory>(fakeFactory));
+            });
+        using HttpClient client = host.CreateClient(out _);
+        (await host.LoginAsync(client, ServerTestHost.TestPassword, ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        HttpResponseMessage probeResp = await client.GetAsync("/api/devices/iphone", ct);
+        probeResp.StatusCode.ShouldBe(HttpStatusCode.OK);
+        using (JsonDocument doc = JsonDocument.Parse(await probeResp.Content.ReadAsStringAsync(ct)))
+        {
+            doc.RootElement.GetProperty("connected").GetBoolean().ShouldBeTrue();
+            doc.RootElement.GetProperty("deviceName").GetString().ShouldBe("Yuto iPhone");
+            doc.RootElement.GetProperty("udid").GetString().ShouldBe("udid-123");
+            doc.RootElement.GetProperty("productType").GetString().ShouldBe("iPhone16,2");
+            doc.RootElement.GetProperty("statusCode").GetString().ShouldBe("connected");
+        }
+
+        HttpResponseMessage discoverResp = await client.PostAsJsonAsync("/api/android/discover", new { port = 2121 }, ct);
+        discoverResp.StatusCode.ShouldBe(HttpStatusCode.OK);
+        using (JsonDocument doc = JsonDocument.Parse(await discoverResp.Content.ReadAsStringAsync(ct)))
+        {
+            JsonElement devices = doc.RootElement.GetProperty("devices");
+            devices.GetArrayLength().ShouldBe(1);
+            devices[0].GetProperty("host").GetString().ShouldBe("192.168.1.42");
+            devices[0].GetProperty("port").GetInt32().ShouldBe(2121);
+        }
+
+        HttpResponseMessage badAlbums = await client.PostAsJsonAsync("/api/android/albums", new { host = "", port = 2121 }, ct);
+        badAlbums.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+
+        HttpResponseMessage albumsResp = await client.PostAsJsonAsync("/api/android/albums", new
+        {
+            host = "192.168.1.42",
+            port = 2121,
+            includeScreenshots = false
+        }, ct);
+        albumsResp.StatusCode.ShouldBe(HttpStatusCode.OK);
+        using (JsonDocument doc = JsonDocument.Parse(await albumsResp.Content.ReadAsStringAsync(ct)))
+        {
+            JsonElement albums = doc.RootElement.GetProperty("albums");
+            albums.GetArrayLength().ShouldBe(1);
+            albums[0].GetProperty("remotePath").GetString().ShouldBe("/DCIM/Camera");
+            albums[0].GetProperty("fileCount").GetInt32().ShouldBe(12);
+        }
+    }
+
+    [Fact]
+    public async Task LibraryStatsEndpoint_ReturnsArchiveTotalsBreakdownAndHandlesMissingLibrary()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        await using ServerTestHost host = await ServerTestHost.StartAsync(ct);
+        using HttpClient client = host.CreateClient(out _);
+        (await host.LoginAsync(client, ServerTestHost.TestPassword, ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        HttpResponseMessage statsResp = await client.GetAsync("/api/libraries/main/stats", ct);
+        statsResp.StatusCode.ShouldBe(HttpStatusCode.OK);
+        using (JsonDocument doc = JsonDocument.Parse(await statsResp.Content.ReadAsStringAsync(ct)))
+        {
+            doc.RootElement.GetProperty("hasDatabase").GetBoolean().ShouldBeTrue();
+            doc.RootElement.GetProperty("totalFiles").GetInt32().ShouldBe(3);
+            doc.RootElement.GetProperty("photosCount").GetInt32().ShouldBe(1);
+            doc.RootElement.GetProperty("videosCount").GetInt32().ShouldBe(1);
+            doc.RootElement.GetProperty("screenshotsCount").GetInt32().ShouldBe(1);
+            doc.RootElement.GetProperty("totalBytes").GetInt64().ShouldBeGreaterThan(0);
+            doc.RootElement.GetProperty("devices").ValueKind.ShouldBe(JsonValueKind.Array);
+        }
+
+        HttpResponseMessage missingResp = await client.GetAsync("/api/libraries/does-not-exist/stats", ct);
+        missingResp.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+
     internal static async Task<JsonElement> WaitForTerminalStateAsync(HttpClient client, string taskId, CancellationToken ct)
     {
         DateTime deadline = DateTime.UtcNow.AddSeconds(10);
@@ -292,15 +493,41 @@ public sealed class BackupTaskEndpointsTests
     internal sealed class FakeAndroidFtpSessionFactory(
         IReadOnlyList<RemoteFile> files,
         byte[] fileBytes,
-        Func<Task>? onDownloadStart = null) : IAndroidFtpSessionFactory
+        Func<Task>? onDownloadStart = null,
+        IReadOnlyList<AndroidAlbumItem>? albums = null) : IAndroidFtpSessionFactory
     {
-        public IAndroidFtpSession CreateSession() => throw new NotSupportedException();
+        public AndroidBackupFilterOptions? LastFilterOptions { get; internal set; }
+        public DateTime? LastDateFrom { get; internal set; }
+        public DateTime? LastDateTo { get; internal set; }
+
+        public IAndroidFtpSession CreateSession() =>
+            new FakeAndroidFtpSession(albums ?? []);
 
         public IAndroidBackupClient CreateBackupClient(AndroidFtpEndpoint endpoint, string deviceId, string deviceModel) =>
-            new FakeAndroidBackupClient(files, fileBytes, onDownloadStart);
+            new FakeAndroidBackupClient(this, files, fileBytes, onDownloadStart);
+    }
+
+    private sealed class FakeAndroidFtpSession(IReadOnlyList<AndroidAlbumItem> albums) : IAndroidFtpSession
+    {
+        public Task ConnectAsync(AndroidFtpEndpoint endpoint, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        public Task<DeviceIdentityResult> ResolveIdentityAsync(
+            string remoteRootDirectory,
+            string currentDeviceId,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<AndroidAlbumItem>> DiscoverAlbumsAsync(
+            AndroidBackupFilterOptions filterOptions,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(albums);
+
+        public void Dispose() { }
     }
 
     private sealed class FakeAndroidBackupClient(
+        FakeAndroidFtpSessionFactory owner,
         IReadOnlyList<RemoteFile> files,
         byte[] fileBytes,
         Func<Task>? onDownloadStart) : IAndroidBackupClient
@@ -331,12 +558,29 @@ public sealed class BackupTaskEndpointsTests
             AndroidBackupFilterOptions filterOptions,
             DateTime? dateFrom = null,
             DateTime? dateTo = null,
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult(files);
+            CancellationToken cancellationToken = default)
+        {
+            owner.LastFilterOptions = filterOptions;
+            owner.LastDateFrom = dateFrom;
+            owner.LastDateTo = dateTo;
+            return Task.FromResult(files);
+        }
 
         public Task KeepAliveAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
         public void Dispose() { }
+    }
+
+    private sealed class FakeIPhoneDeviceProber(DeviceProbeResult result) : IIPhoneDeviceProber
+    {
+        public Task<DeviceProbeResult> ProbeAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(result);
+    }
+
+    private sealed class FakeAndroidLanDiscoverer(IReadOnlyList<DiscoveredAndroidFtpDevice> devices) : IAndroidLanDiscoverer
+    {
+        public Task<IReadOnlyList<DiscoveredAndroidFtpDevice>> DiscoverAsync(int port, CancellationToken cancellationToken = default) =>
+            Task.FromResult(devices);
     }
 
     internal sealed class FakeIPhoneBackupRunner(
@@ -387,6 +631,14 @@ public sealed class BackupTaskEndpointsTests
                 CurrentFile: "2024-08/A.JPG",
                 CurrentPhase: "uploading",
                 CurrentFilePercent: 100));
+
+            onItemProcessed?.Invoke(new GooglePhotosProgressEvent
+            {
+                Phase = "completed",
+                Path = "2024-08/A.JPG",
+                Filename = "A.JPG",
+                BytesTotal = 100
+            });
 
             if (delay is not null)
             {

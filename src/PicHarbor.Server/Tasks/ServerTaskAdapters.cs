@@ -1,6 +1,7 @@
 using PicHarbor.AppServices.Abstractions;
 using PicHarbor.AppServices.AndroidBackup;
 using PicHarbor.Core.Device;
+using PicHarbor.Server.Storage;
 
 namespace PicHarbor.Server.Tasks;
 
@@ -25,7 +26,7 @@ internal sealed class ServerDefaultDeletedPhotoPolicy : IDeletedPhotoDecisionPol
     public bool? DecideDeletedPhoto(RemoteFile file) => false;
 }
 
-internal sealed class ServerInMemoryAndroidConfigStore : IAndroidBackupConfigStore
+internal sealed class ServerInMemoryAndroidConfigStore(ServerSettingsStore? settingsStore = null) : IAndroidBackupConfigStore
 {
     private AndroidBackupConfigSnapshot snapshot = new();
 
@@ -33,6 +34,13 @@ internal sealed class ServerInMemoryAndroidConfigStore : IAndroidBackupConfigSto
 
     public void Save(AndroidBackupConfigSnapshot value) => snapshot = value;
 
-    public BackupVerificationSettings LoadVerificationSettings() =>
-        new(StrictBackupVerification: false, FastBackupVerification: true, RebackupDeletedPhotos: false);
+    public BackupVerificationSettings LoadVerificationSettings()
+    {
+        ServerPreferences prefs = settingsStore?.Snapshot().Preferences ?? new ServerPreferences();
+        string mode = prefs.VerificationMode?.Trim().ToLowerInvariant() ?? "normal";
+        return new BackupVerificationSettings(
+            StrictBackupVerification: mode == "strict",
+            FastBackupVerification: mode == "fast",
+            RebackupDeletedPhotos: prefs.RebackupDeletedPhotos);
+    }
 }

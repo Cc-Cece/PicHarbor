@@ -46,7 +46,9 @@ public static class WebSocketEndpoints
                         BytesTransferred: task.BytesTransferred,
                         CurrentItem: task.CurrentItem,
                         ErrorCode: task.ErrorCode,
-                        ErrorMessage: task.ErrorMessage);
+                        ErrorMessage: task.ErrorMessage,
+                        SpeedBytesPerSecond: task.SpeedBytesPerSecond,
+                        SupportsPause: task.SupportsPause);
                     await SendJsonAsync(socket, initial, disconnectCts.Token);
                 }
 

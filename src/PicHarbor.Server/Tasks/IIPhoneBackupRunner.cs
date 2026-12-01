@@ -3,14 +3,18 @@ using PicHarbor.Core.Journal;
 using PicHarbor.Core.Organize;
 using PicHarbor.Core.Preflight;
 using PicHarbor.Core.Progress;
+using PicHarbor.Core.Storage;
 using PicHarbor.Core.Transfer;
+using PicHarbor.Core.Util;
 
 namespace PicHarbor.Server.Tasks;
 
 public sealed record IPhoneBackupExecutionRequest(
     string DestinationPath,
     string? DeviceSubdir,
-    string? OrganizeScheme);
+    string? OrganizeScheme,
+    bool GroupByDevice = false,
+    Action<TaskTransferItem>? OnItemCompleted = null);
 
 public sealed record IPhoneBackupExecutionResult(
     int CopiedCount,
@@ -87,6 +91,12 @@ public sealed class CoreIPhoneBackupRunner : IIPhoneBackupRunner
         var transferProgress = new TransferProgress(files.Count, totalBytes);
         progress.Report(transferProgress.Snapshot());
 
+        string? effectiveSubdir = request.DeviceSubdir;
+        if (string.IsNullOrWhiteSpace(effectiveSubdir) && request.GroupByDevice && device is not null)
+        {
+            effectiveSubdir = LibraryStorageService.SanitizeDeviceFolderName(device.Name ?? device.ProductType, "iPhone");
+        }
+
         using var copier = new FileCopier(
             client,
             journal,
@@ -96,7 +106,7 @@ public sealed class CoreIPhoneBackupRunner : IIPhoneBackupRunner
             effectiveScheme,
             readTimeout: DefaultReadTimeout,
             onBytesStreamed: transferProgress.RecordBytes,
-            deviceSubfolder: request.DeviceSubdir);
+            deviceSubfolder: effectiveSubdir);
         copier.CleanStaging();
 
         int copied = 0;
@@ -108,21 +118,35 @@ public sealed class CoreIPhoneBackupRunner : IIPhoneBackupRunner
             await pauseGate.WaitAsync(cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
 
-            transferProgress.StartFile(Path.GetFileName(file.Path), file.Size);
+            string fileName = Path.GetFileName(file.Path);
+            transferProgress.StartFile(fileName, file.Size);
             CopyResult result = await copier.CopyAsync(file, cancellationToken).ConfigureAwait(false);
+            string itemStatus;
             if (result.Status == CopyStatus.Skipped)
             {
                 transferProgress.RecordSkippedBytes(file.Size);
                 skipped++;
+                itemStatus = "skipped";
             }
             else if (result.Status == CopyStatus.Copied)
             {
                 copied++;
+                itemStatus = "copied";
             }
             else
             {
                 failed++;
+                itemStatus = "failed";
             }
+
+            request.OnItemCompleted?.Invoke(new TaskTransferItem(
+                Status: itemStatus,
+                SourcePath: file.Path,
+                TargetPath: result.RelativeDestPath ?? string.Empty,
+                FileName: fileName,
+                SizeBytes: file.Size,
+                SizeText: ByteSize.Humanize(file.Size),
+                Details: result.Error));
 
             transferProgress.CompleteFile(result.Status);
             progress.Report(transferProgress.Snapshot());

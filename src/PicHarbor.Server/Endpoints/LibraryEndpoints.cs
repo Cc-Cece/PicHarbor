@@ -196,6 +196,148 @@ public static class LibraryEndpoints
                 enableRangeProcessing: false);
         });
 
+        endpoints.MapGet("/api/libraries/{libraryId}/stats", async (
+            string libraryId,
+            LibraryRootRegistry registry,
+            CancellationToken cancellationToken) =>
+        {
+            registry.Refresh();
+            if (!registry.TryGet(libraryId, out LibraryRoot? root))
+            {
+                return ApiError.Result(StatusCodes.Status404NotFound, "LIBRARY_NOT_FOUND", $"Library '{libraryId}' not found.");
+            }
+
+            string dbPath = TransferJournal.ResolveDatabasePath(root!.RootPath);
+            bool hasDatabase = File.Exists(dbPath)
+                || File.Exists(Path.Combine(root.RootPath, TransferJournal.MetadataFolderName, "library.json"))
+                || LibraryCatalog.HasCachedCatalog(root.RootPath);
+
+            if (!Directory.Exists(root.RootPath) || !hasDatabase)
+            {
+                return Results.Ok(new
+                {
+                    libraryId = root.Id,
+                    rootPath = root.RootPath,
+                    databasePath = dbPath,
+                    hasDatabase = false,
+                    totalFiles = 0,
+                    itemCount = 0,
+                    totalBytes = 0L,
+                    totalSizeText = ByteSize.Humanize(0),
+                    photosCount = 0,
+                    videosCount = 0,
+                    screenshotsCount = 0,
+                    otherCount = 0,
+                    lastBackupTime = (DateTimeOffset?)null,
+                    totalSpaceBytes = root.TotalBytes,
+                    availableFreeBytes = root.AvailableFreeBytes,
+                    availableFreeText = ByteSize.Humanize(root.AvailableFreeBytes),
+                    devices = Array.Empty<object>()
+                });
+            }
+
+            ArchiveSummaryStats stats;
+            try
+            {
+                stats = await ArchiveRepository.GetStatsAsync(root.RootPath, cancellationToken).ConfigureAwait(false);
+            }
+            catch (FileNotFoundException)
+            {
+                return Results.Ok(new
+                {
+                    libraryId = root.Id,
+                    rootPath = root.RootPath,
+                    databasePath = dbPath,
+                    hasDatabase = false,
+                    totalFiles = 0,
+                    itemCount = 0,
+                    totalBytes = 0L,
+                    totalSizeText = ByteSize.Humanize(0),
+                    photosCount = 0,
+                    videosCount = 0,
+                    screenshotsCount = 0,
+                    otherCount = 0,
+                    lastBackupTime = (DateTimeOffset?)null,
+                    totalSpaceBytes = root.TotalBytes,
+                    availableFreeBytes = root.AvailableFreeBytes,
+                    availableFreeText = ByteSize.Humanize(root.AvailableFreeBytes),
+                    devices = Array.Empty<object>()
+                });
+            }
+
+            var deviceList = new List<object>(stats.Devices.Count);
+            foreach (DeviceRecord dev in stats.Devices)
+            {
+                int devSessions = 0;
+                int devFiles = 0;
+                long devBytes = 0;
+                var recentSessions = new List<object>();
+
+                try
+                {
+                    (devSessions, devFiles, devBytes) = await ArchiveRepository
+                        .GetDeviceBackupSummaryAsync(root.RootPath, dev.Udid)
+                        .ConfigureAwait(false);
+                    IReadOnlyList<BackupSessionRecord> sessions = await ArchiveRepository
+                        .GetBackupSessionsAsync(root.RootPath, dev.Udid)
+                        .ConfigureAwait(false);
+                    foreach (BackupSessionRecord s in sessions.Take(5))
+                    {
+                        recentSessions.Add(new
+                        {
+                            sessionId = s.Id,
+                            startedAt = s.StartedAt,
+                            finishedAt = s.FinishedAt,
+                            filesCount = s.FilesCount,
+                            totalBytes = s.TotalSizeBytes,
+                            totalSizeText = ByteSize.Humanize(s.TotalSizeBytes),
+                            status = s.Status
+                        });
+                    }
+                }
+                catch
+                {
+                    // Legacy or partial database without session tables
+                }
+
+                deviceList.Add(new
+                {
+                    udid = dev.Udid,
+                    name = dev.Name ?? dev.Model ?? dev.Udid,
+                    model = dev.Model ?? "",
+                    lastSeen = dev.LastSeen,
+                    hardwareSerial = dev.HardwareSerial,
+                    deviceType = dev.DeviceType ?? (dev.Udid.StartsWith("android:", StringComparison.OrdinalIgnoreCase) ? "Android" : "iPhone"),
+                    totalSessions = devSessions,
+                    totalFiles = devFiles,
+                    totalBytes = devBytes,
+                    totalSizeText = ByteSize.Humanize(devBytes),
+                    recentSessions
+                });
+            }
+
+            return Results.Ok(new
+            {
+                libraryId = root.Id,
+                rootPath = root.RootPath,
+                databasePath = dbPath,
+                hasDatabase = true,
+                totalFiles = stats.TotalFiles,
+                itemCount = stats.ItemCount,
+                totalBytes = stats.TotalBytes,
+                totalSizeText = ByteSize.Humanize(stats.TotalBytes),
+                photosCount = stats.PhotosCount,
+                videosCount = stats.VideosCount,
+                screenshotsCount = stats.ScreenshotsCount,
+                otherCount = stats.OtherCount,
+                lastBackupTime = stats.LastBackupTime,
+                totalSpaceBytes = root.TotalBytes,
+                availableFreeBytes = root.AvailableFreeBytes,
+                availableFreeText = ByteSize.Humanize(root.AvailableFreeBytes),
+                devices = deviceList
+            });
+        });
+
         endpoints.MapGet("/api/libraries/{libraryId}/pending", (
             string libraryId,
             LibraryRootRegistry registry,

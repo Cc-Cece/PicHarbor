@@ -37,7 +37,9 @@ public sealed record ServerTaskStatus(
     long BytesTransferred,
     string? CurrentItem,
     string? ErrorCode,
-    string? ErrorMessage);
+    string? ErrorMessage,
+    double SpeedBytesPerSecond = 0,
+    bool SupportsPause = true);
 
 /// <summary>
 /// Stable WebSocket progress event payload consumed by clients on <c>/api/ws/progress</c>.
@@ -57,7 +59,18 @@ public sealed record TaskProgressEvent(
     long BytesTransferred,
     string? CurrentItem,
     string? ErrorCode,
-    string? ErrorMessage);
+    string? ErrorMessage,
+    double SpeedBytesPerSecond = 0,
+    bool SupportsPause = true);
+
+public sealed record TaskTransferItem(
+    string Status,
+    string SourcePath,
+    string TargetPath,
+    string FileName,
+    long SizeBytes,
+    string SizeText,
+    string? Details);
 
 public sealed record StartAndroidBackupRequest(
     string? LibraryId = null,
@@ -69,12 +82,14 @@ public sealed record StartAndroidBackupRequest(
     string? DeviceModel = null,
     string? DeviceSubdir = null,
     List<string>? SelectedAlbumPaths = null,
-    bool GroupByDevice = true,
+    bool? GroupByDevice = null,
     string? OrganizeScheme = null,
     bool IncludePhotos = true,
     bool IncludeVideos = true,
     bool IncludeScreenshots = true,
-    bool IncludeHeic = true);
+    bool IncludeHeic = true,
+    DateTimeOffset? DateFrom = null,
+    DateTimeOffset? DateTo = null);
 
 public sealed record StartGooglePhotosSyncRequest(
     string? LibraryId = null,
@@ -97,4 +112,5 @@ public sealed record StartGooglePhotosSyncRequest(
 public sealed record StartIPhoneBackupRequest(
     string? LibraryId = null,
     string? DeviceSubdir = null,
-    string? OrganizeScheme = null);
+    string? OrganizeScheme = null,
+    bool? GroupByDevice = null);

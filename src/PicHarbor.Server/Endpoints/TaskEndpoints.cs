@@ -47,6 +47,26 @@ public static class TaskEndpoints
                 : Results.Ok(task);
         });
 
+        endpoints.MapGet("/api/tasks/{taskId}/items", (string taskId, string? status, ServerTaskManager manager) =>
+        {
+            TaskItemsSnapshot? snapshot = manager.GetTaskItems(taskId, status);
+            return snapshot is null
+                ? ApiError.Result(StatusCodes.Status404NotFound, "TASK_NOT_FOUND", $"Task '{taskId}' not found.")
+                : Results.Ok(new
+                {
+                    taskId = snapshot.TaskId,
+                    kind = snapshot.Kind,
+                    state = snapshot.State,
+                    counts = new
+                    {
+                        copied = snapshot.CopiedCount,
+                        skipped = snapshot.SkippedCount,
+                        failed = snapshot.FailedCount
+                    },
+                    items = snapshot.Items
+                });
+        });
+
         endpoints.MapPost("/api/tasks/{taskId}/pause", (string taskId, ServerTaskManager manager) =>
             ToHttpResult(manager.PauseTask(taskId)));
 

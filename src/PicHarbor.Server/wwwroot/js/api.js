@@ -93,6 +93,8 @@ export function encodeRelPath(relPath) {
 
 export const libraryApi = {
   list: () => apiFetch("/api/libraries"),
+  stats: (libraryId) =>
+    apiFetch(`/api/libraries/${encodeURIComponent(libraryId)}/stats`),
   search: (libraryId, params = {}) => {
     const qs = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) {
@@ -112,4 +114,30 @@ export const libraryApi = {
     `/api/libraries/${encodeURIComponent(libraryId)}/files/${encodeRelPath(relPath)}`,
   streamUrl: (libraryId, relPath, compat = false) =>
     `/api/libraries/${encodeURIComponent(libraryId)}/stream/${encodeRelPath(relPath)}${compat ? "?compat=h264" : ""}`
+};
+
+export const deviceApi = {
+  probeIPhone: () => apiFetch("/api/devices/iphone"),
+  discoverAndroid: (port = 2121) =>
+    apiFetch("/api/android/discover", { method: "POST", body: { port } }),
+  listAndroidAlbums: (payload) =>
+    apiFetch("/api/android/albums", { method: "POST", body: payload })
+};
+
+export const taskApi = {
+  list: () => apiFetch("/api/tasks"),
+  get: (taskId) => apiFetch(`/api/tasks/${encodeURIComponent(taskId)}`),
+  items: (taskId, status) => {
+    const qs = status && status !== "all" ? `?status=${encodeURIComponent(status)}` : "";
+    return apiFetch(`/api/tasks/${encodeURIComponent(taskId)}/items${qs}`);
+  },
+  startIPhoneBackup: (payload) =>
+    apiFetch("/api/tasks/iphone-backup", { method: "POST", body: payload }),
+  startAndroidBackup: (payload) =>
+    apiFetch("/api/tasks/android-backup", { method: "POST", body: payload }),
+  startGooglePhotosSync: (payload) =>
+    apiFetch("/api/tasks/google-photos-sync", { method: "POST", body: payload }),
+  pause: (taskId) => apiFetch(`/api/tasks/${encodeURIComponent(taskId)}/pause`, { method: "POST" }),
+  resume: (taskId) => apiFetch(`/api/tasks/${encodeURIComponent(taskId)}/resume`, { method: "POST" }),
+  cancel: (taskId) => apiFetch(`/api/tasks/${encodeURIComponent(taskId)}/cancel`, { method: "POST" })
 };

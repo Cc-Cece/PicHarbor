@@ -87,6 +87,13 @@ public sealed class FtpAndroidBackupClient : IMediaSourceClient
             string normPath = albumPath.TrimEnd('/').Replace('\\', '/');
             if (!normPath.StartsWith('/')) normPath = "/" + normPath;
 
+            if (!filterOptions.IncludeScreenshots &&
+                (normPath.EndsWith("/Screenshots", StringComparison.OrdinalIgnoreCase) ||
+                 normPath.EndsWith("/ScreenCapture", StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
             try
             {
                 var entries = await ftpClient.ListEntriesAsync(normPath, cancellationToken).ConfigureAwait(false);

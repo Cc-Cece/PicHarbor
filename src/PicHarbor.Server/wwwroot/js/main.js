@@ -1,6 +1,9 @@
 import { authApi, runCommand, setUnauthorizedHandler } from "./api.js";
 import { detectDefaultLocale, loadLocale, onLocaleChange, t, tError } from "./i18n.js";
 import { store } from "./shell-store.js";
+import { taskRegistry } from "./task-registry.js";
+import { initTaskDock } from "./components/task-dock.js";
+import { initBackupView } from "./views/backup-view.js";
 import { initGalleryView } from "./views/gallery-view.js";
 import { initSettingsView } from "./views/settings-view.js";
 
@@ -58,6 +61,7 @@ function renderAuthOverlay() {
 }
 
 async function bootstrapAuthenticatedData() {
+  taskRegistry.connect();
   await Promise.all([store.loadSettings(), store.loadPreferences()]);
   await store.loadPending().catch(() => {});
 }
@@ -139,6 +143,7 @@ function initTopBar() {
   logoutBtn.addEventListener("click", () => {
     runCommand(logoutBtn, async () => {
       await authApi.logout();
+      taskRegistry.disconnect();
       store.setAuthState({ authenticated: false, setupRequired: false });
     });
   });
@@ -154,12 +159,17 @@ async function boot() {
 
   initTopBar();
   initAuthOverlay();
+  initBackupView();
   initGalleryView();
   initSettingsView();
+  initTaskDock();
 
   store.on("nav", renderShellNav);
   store.on("theme", renderThemeButton);
-  store.on("auth", renderAuthOverlay);
+  store.on("auth", () => {
+    if (!store.authenticated) taskRegistry.disconnect();
+    renderAuthOverlay();
+  });
   store.on("root", () => {
     if (store.authenticated) store.loadPending().catch(() => {});
   });
@@ -169,6 +179,7 @@ async function boot() {
   });
 
   setUnauthorizedHandler(() => {
+    taskRegistry.disconnect();
     store.setAuthState({ authenticated: false, setupRequired: false });
   });
 

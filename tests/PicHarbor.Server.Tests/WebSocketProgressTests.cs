@@ -64,6 +64,8 @@ public sealed class WebSocketProgressTests
             doc.RootElement.GetProperty("type").GetString().ShouldBe("task.progress");
             doc.RootElement.GetProperty("taskId").GetString().ShouldBe(taskId);
             doc.RootElement.GetProperty("kind").GetString().ShouldBe("GooglePhotosSync");
+            doc.RootElement.GetProperty("supportsPause").GetBoolean().ShouldBeFalse();
+            doc.RootElement.TryGetProperty("speedBytesPerSecond", out _).ShouldBeTrue();
         }
 
         // Disconnect client while task is still running; task must complete unaffected.

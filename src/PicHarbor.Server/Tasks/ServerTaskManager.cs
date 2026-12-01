@@ -8,7 +8,9 @@ using PicHarbor.Core.GooglePhotos;
 using PicHarbor.Core.Organize;
 using PicHarbor.Core.Progress;
 using PicHarbor.Core.Scope;
+using PicHarbor.Core.Storage;
 using PicHarbor.Core.Transfer;
+using PicHarbor.Core.Util;
 using PicHarbor.Server.Endpoints;
 using PicHarbor.Server.GooglePhotos;
 using PicHarbor.Server.Storage;
@@ -21,6 +23,15 @@ public sealed record TaskOperationResult(
     string? ErrorCode = null,
     string? ErrorMessage = null,
     ServerTaskStatus? Task = null);
+
+public sealed record TaskItemsSnapshot(
+    string TaskId,
+    ServerTaskKind Kind,
+    ServerTaskState State,
+    int CopiedCount,
+    int SkippedCount,
+    int FailedCount,
+    IReadOnlyList<TaskTransferItem> Items);
 
 /// <summary>
 /// Server-side in-memory task coordinator delegating execution to <see cref="AndroidBackupOrchestrator"/>
@@ -37,6 +48,7 @@ public sealed class ServerTaskManager : IDisposable
         public required DateTimeOffset StartedAt { get; init; }
         public required TransferPauseGate PauseGate { get; init; }
         public required CancellationTokenSource Cts { get; init; }
+        public required bool SupportsPause { get; init; }
         public object SyncLock { get; } = new();
         public ServerTaskState State { get; set; } = ServerTaskState.Queued;
         public DateTimeOffset? FinishedAt { get; set; }
@@ -47,9 +59,11 @@ public sealed class ServerTaskManager : IDisposable
         public int FailedCount { get; set; }
         public long TotalBytes { get; set; }
         public long BytesTransferred { get; set; }
+        public double SpeedBytesPerSecond { get; set; }
         public string? CurrentItem { get; set; }
         public string? ErrorCode { get; set; }
         public string? ErrorMessage { get; set; }
+        public List<TaskTransferItem> Items { get; } = new();
 
         public ServerTaskStatus Snapshot()
         {
@@ -71,7 +85,9 @@ public sealed class ServerTaskManager : IDisposable
                     BytesTransferred,
                     CurrentItem,
                     ErrorCode,
-                    ErrorMessage);
+                    ErrorMessage,
+                    SpeedBytesPerSecond,
+                    SupportsPause);
             }
         }
     }
@@ -84,6 +100,7 @@ public sealed class ServerTaskManager : IDisposable
     private readonly IIPhoneBackupRunner iphoneBackupRunner;
     private readonly TaskProgressHub progressHub;
     private readonly GooglePhotosCredentialStore? googlePhotosCredentialStore;
+    private readonly ServerSettingsStore? settingsStore;
     private readonly TimeProvider timeProvider;
     private readonly long minFreeBytesForBackup;
 
@@ -97,6 +114,7 @@ public sealed class ServerTaskManager : IDisposable
         IIPhoneBackupRunner iphoneBackupRunner,
         TaskProgressHub progressHub,
         GooglePhotosCredentialStore? googlePhotosCredentialStore = null,
+        ServerSettingsStore? settingsStore = null,
         TimeProvider? timeProvider = null,
         long minFreeBytesForBackup = DefaultMinFreeBytesForBackup)
     {
@@ -106,6 +124,7 @@ public sealed class ServerTaskManager : IDisposable
         this.iphoneBackupRunner = iphoneBackupRunner;
         this.progressHub = progressHub;
         this.googlePhotosCredentialStore = googlePhotosCredentialStore;
+        this.settingsStore = settingsStore;
         this.timeProvider = timeProvider ?? TimeProvider.System;
         this.minFreeBytesForBackup = minFreeBytesForBackup;
     }
@@ -118,6 +137,35 @@ public sealed class ServerTaskManager : IDisposable
 
     public ServerTaskStatus? GetTask(string taskId) =>
         tasks.TryGetValue(taskId, out ManagedTask? task) ? task.Snapshot() : null;
+
+    public TaskItemsSnapshot? GetTaskItems(string taskId, string? statusFilter = null)
+    {
+        if (!tasks.TryGetValue(taskId, out ManagedTask? managed))
+        {
+            return null;
+        }
+
+        string? normalizedFilter = string.IsNullOrWhiteSpace(statusFilter) ||
+                                   string.Equals(statusFilter.Trim(), "all", StringComparison.OrdinalIgnoreCase)
+            ? null
+            : statusFilter.Trim().ToLowerInvariant();
+
+        lock (managed.SyncLock)
+        {
+            List<TaskTransferItem> filtered = normalizedFilter is null
+                ? new List<TaskTransferItem>(managed.Items)
+                : managed.Items.Where(i => string.Equals(i.Status, normalizedFilter, StringComparison.OrdinalIgnoreCase)).ToList();
+
+            return new TaskItemsSnapshot(
+                managed.TaskId,
+                managed.Kind,
+                managed.State,
+                managed.CopiedCount,
+                managed.SkippedCount,
+                managed.FailedCount,
+                filtered);
+        }
+    }
 
     public TaskOperationResult StartAndroidBackup(StartAndroidBackupRequest request)
     {
@@ -161,21 +209,38 @@ public sealed class ServerTaskManager : IDisposable
             return Fail(StatusCodes.Status409Conflict, "TASK_ALREADY_RUNNING", "An Android backup task is already running.");
         }
 
+        ServerPreferences prefs = settingsStore?.Snapshot().Preferences ?? new ServerPreferences();
+        bool groupByDevice = request.GroupByDevice ?? prefs.GroupMediaByDevice;
+        string effectiveModel = string.IsNullOrWhiteSpace(request.DeviceModel) ? "Android" : request.DeviceModel.Trim();
+        string effectiveSubdir = validatedSubdir
+            ?? (groupByDevice ? LibraryStorageService.SanitizeDeviceFolderName(effectiveModel, "Android") : "");
+        string effectiveScheme = !string.IsNullOrWhiteSpace(request.OrganizeScheme)
+            ? request.OrganizeScheme.Trim()
+            : prefs.OrganizeScheme;
+        string trimmedHost = request.Host.Trim();
+        string effectivePassword = !string.IsNullOrEmpty(request.Password)
+            ? request.Password
+            : (string.Equals(trimmedHost, prefs.AndroidFtpHost, StringComparison.OrdinalIgnoreCase)
+                ? settingsStore?.GetAndroidFtpPassword() ?? ""
+                : "");
+
         var backupRequest = new AndroidBackupRequest(
-            Endpoint: new AndroidFtpEndpoint(request.Host.Trim(), request.Port, request.Username ?? "", request.Password ?? ""),
+            Endpoint: new AndroidFtpEndpoint(trimmedHost, request.Port, request.Username ?? prefs.AndroidFtpUser, effectivePassword),
             DeviceId: request.DeviceId ?? "",
-            DeviceModel: string.IsNullOrWhiteSpace(request.DeviceModel) ? "Android" : request.DeviceModel.Trim(),
+            DeviceModel: effectiveModel,
             DestinationPath: root.RootPath,
-            DeviceSubdir: validatedSubdir ?? "",
-            SelectedSchemeToken: string.IsNullOrWhiteSpace(request.OrganizeScheme) ? "month" : request.OrganizeScheme.Trim(),
+            DeviceSubdir: effectiveSubdir,
+            SelectedSchemeToken: effectiveScheme,
             SelectedAlbumPaths: request.SelectedAlbumPaths,
             FilterOptions: new AndroidBackupFilterOptions
             {
                 IncludePhotos = request.IncludePhotos,
-                IncludeVideos = request.IncludeVideos
+                IncludeVideos = request.IncludeVideos,
+                IncludeScreenshots = request.IncludeScreenshots,
+                IncludeHeic = request.IncludeHeic
             },
-            DateFrom: null,
-            DateTo: null);
+            DateFrom: request.DateFrom?.LocalDateTime.Date,
+            DateTo: request.DateTo?.LocalDateTime.Date);
 
         PublishEvent(managed);
         _ = Task.Run(() => RunAndroidBackupAsync(managed, backupRequest));
@@ -295,10 +360,18 @@ public sealed class ServerTaskManager : IDisposable
             return Fail(StatusCodes.Status409Conflict, "TASK_ALREADY_RUNNING", "An iPhone backup task is already running.");
         }
 
+        ServerPreferences prefs = settingsStore?.Snapshot().Preferences ?? new ServerPreferences();
+        string effectiveScheme = !string.IsNullOrWhiteSpace(request.OrganizeScheme)
+            ? request.OrganizeScheme.Trim()
+            : prefs.OrganizeScheme;
+        bool groupByDevice = request.GroupByDevice ?? prefs.GroupMediaByDevice;
+
         var executionRequest = new IPhoneBackupExecutionRequest(
             DestinationPath: root.RootPath,
             DeviceSubdir: validatedSubdir,
-            OrganizeScheme: request.OrganizeScheme);
+            OrganizeScheme: effectiveScheme,
+            GroupByDevice: groupByDevice,
+            OnItemCompleted: item => RecordItem(managed, item));
 
         PublishEvent(managed);
         _ = Task.Run(() => RunIPhoneBackupAsync(managed, executionRequest));
@@ -315,6 +388,11 @@ public sealed class ServerTaskManager : IDisposable
 
         lock (managed.SyncLock)
         {
+            if (!managed.SupportsPause)
+            {
+                return Fail(StatusCodes.Status409Conflict, "PAUSE_NOT_SUPPORTED", "This task type does not support pausing.");
+            }
+
             if (managed.State != ServerTaskState.Running)
             {
                 return Fail(StatusCodes.Status409Conflict, "TASK_NOT_RUNNING", "Only a running task can be paused.");
@@ -322,6 +400,7 @@ public sealed class ServerTaskManager : IDisposable
 
             managed.PauseGate.Pause();
             managed.State = ServerTaskState.Paused;
+            managed.SpeedBytesPerSecond = 0;
         }
 
         PublishEvent(managed);
@@ -392,6 +471,7 @@ public sealed class ServerTaskManager : IDisposable
             StartedAt = timeProvider.GetUtcNow(),
             PauseGate = new TransferPauseGate(),
             Cts = new CancellationTokenSource(),
+            SupportsPause = kind != ServerTaskKind.GooglePhotosSync,
             State = ServerTaskState.Running
         };
 
@@ -403,6 +483,14 @@ public sealed class ServerTaskManager : IDisposable
 
         tasks[taskId] = managed;
         return managed;
+    }
+
+    private static void RecordItem(ManagedTask managed, TaskTransferItem item)
+    {
+        lock (managed.SyncLock)
+        {
+            managed.Items.Add(item);
+        }
     }
 
     private async Task RunAndroidBackupAsync(ManagedTask managed, AndroidBackupRequest request)
@@ -420,6 +508,7 @@ public sealed class ServerTaskManager : IDisposable
                 managed.SkippedCount = outcome.SkippedCount;
                 managed.FailedCount = outcome.FailedCount;
                 managed.CompletedCount = outcome.CopiedCount + outcome.SkippedCount + outcome.FailedCount;
+                managed.SpeedBytesPerSecond = 0;
                 managed.FinishedAt = timeProvider.GetUtcNow();
 
                 switch (outcome.Kind)
@@ -472,16 +561,44 @@ public sealed class ServerTaskManager : IDisposable
                 managed.CompletedCount = snap.UploadedFiles + snap.SkippedFiles + snap.FailedFiles;
                 managed.TotalBytes = snap.TotalBytes;
                 managed.BytesTransferred = snap.UploadedBytes;
+                managed.SpeedBytesPerSecond = snap.SpeedBytesPerSecond;
                 managed.CurrentItem = snap.CurrentFile;
             }
 
             PublishEvent(managed);
         });
 
+        void OnGoogleItemProcessed(GooglePhotosProgressEvent evt)
+        {
+            string phase = evt.Phase?.Trim().ToLowerInvariant() ?? "";
+            string? status = phase switch
+            {
+                "completed" or "uploaded" => "copied",
+                "skipped" => "skipped",
+                "error" or "failed" => "failed",
+                _ => null
+            };
+            if (status is null)
+            {
+                return;
+            }
+
+            string rel = !string.IsNullOrWhiteSpace(evt.Path) ? evt.Path : evt.Filename;
+            string name = !string.IsNullOrWhiteSpace(evt.Filename) ? evt.Filename : Path.GetFileName(rel);
+            RecordItem(managed, new TaskTransferItem(
+                Status: status,
+                SourcePath: rel,
+                TargetPath: rel,
+                FileName: name,
+                SizeBytes: evt.BytesTotal,
+                SizeText: ByteSize.Humanize(evt.BytesTotal),
+                Details: evt.Error));
+        }
+
         try
         {
             GooglePhotosSyncResult result = await googlePhotosEngine
-                .SyncAsync(archivePath, config, progress, onLog: null, onItemProcessed: null, cancellationToken: managed.Cts.Token)
+                .SyncAsync(archivePath, config, progress, onLog: null, onItemProcessed: OnGoogleItemProcessed, cancellationToken: managed.Cts.Token)
                 .ConfigureAwait(false);
 
             lock (managed.SyncLock)
@@ -490,6 +607,7 @@ public sealed class ServerTaskManager : IDisposable
                 managed.SkippedCount = result.SkippedCount;
                 managed.FailedCount = result.FailedCount;
                 managed.CompletedCount = result.UploadedCount + result.SkippedCount + result.FailedCount;
+                managed.SpeedBytesPerSecond = 0;
                 managed.FinishedAt = timeProvider.GetUtcNow();
                 managed.State = managed.Cts.IsCancellationRequested ? ServerTaskState.Cancelled : ServerTaskState.Completed;
             }
@@ -527,6 +645,7 @@ public sealed class ServerTaskManager : IDisposable
                 managed.CompletedCount = snapshot.CopiedFiles + snapshot.SkippedFiles + snapshot.FailedFiles;
                 managed.TotalBytes = snapshot.TotalBytes;
                 managed.BytesTransferred = snapshot.ProcessedBytes;
+                managed.SpeedBytesPerSecond = snapshot.CurrentBytesPerSecond;
                 managed.CurrentItem = snapshot.CurrentFileName;
             }
 
@@ -545,6 +664,7 @@ public sealed class ServerTaskManager : IDisposable
                 managed.SkippedCount = result.SkippedCount;
                 managed.FailedCount = result.FailedCount;
                 managed.CompletedCount = result.CopiedCount + result.SkippedCount + result.FailedCount;
+                managed.SpeedBytesPerSecond = 0;
                 managed.FinishedAt = timeProvider.GetUtcNow();
                 managed.State = result.WasCancelled || managed.Cts.IsCancellationRequested
                     ? ServerTaskState.Cancelled
@@ -579,6 +699,7 @@ public sealed class ServerTaskManager : IDisposable
         lock (managed.SyncLock)
         {
             managed.State = state;
+            managed.SpeedBytesPerSecond = 0;
             managed.FinishedAt = timeProvider.GetUtcNow();
             managed.ErrorCode = errorCode;
             managed.ErrorMessage = errorMessage;
@@ -603,7 +724,9 @@ public sealed class ServerTaskManager : IDisposable
             BytesTransferred: snap.BytesTransferred,
             CurrentItem: snap.CurrentItem,
             ErrorCode: snap.ErrorCode,
-            ErrorMessage: snap.ErrorMessage));
+            ErrorMessage: snap.ErrorMessage,
+            SpeedBytesPerSecond: snap.SpeedBytesPerSecond,
+            SupportsPause: snap.SupportsPause));
     }
 
     private bool TryResolveTargetRoot(string? libraryId, out LibraryRoot? root, out TaskOperationResult? error)
@@ -669,6 +792,7 @@ public sealed class ServerTaskManager : IDisposable
                 managed.CompletedCount = snapshot.CopiedFiles + snapshot.SkippedFiles + snapshot.FailedFiles;
                 managed.TotalBytes = snapshot.TotalBytes;
                 managed.BytesTransferred = snapshot.ProcessedBytes;
+                managed.SpeedBytesPerSecond = snapshot.CurrentBytesPerSecond;
                 managed.CurrentItem = snapshot.CurrentFileName;
             }
 
@@ -677,13 +801,29 @@ public sealed class ServerTaskManager : IDisposable
 
         public void OnFileCompleted(AndroidTransferItemRecord record, int copiedCount, int skippedCount, int failedCount)
         {
+            string status = record.Status switch
+            {
+                CopyStatus.Copied => "copied",
+                CopyStatus.Skipped => "skipped",
+                _ => "failed"
+            };
+            string fileName = Path.GetFileName(record.SourcePath);
+
             lock (managed.SyncLock)
             {
                 managed.CopiedCount = copiedCount;
                 managed.SkippedCount = skippedCount;
                 managed.FailedCount = failedCount;
                 managed.CompletedCount = copiedCount + skippedCount + failedCount;
-                managed.CurrentItem = Path.GetFileName(record.SourcePath);
+                managed.CurrentItem = fileName;
+                managed.Items.Add(new TaskTransferItem(
+                    Status: status,
+                    SourcePath: record.SourcePath,
+                    TargetPath: record.TargetPath,
+                    FileName: fileName,
+                    SizeBytes: record.SizeBytes,
+                    SizeText: record.FileSizeText,
+                    Details: record.Details));
             }
 
             owner.PublishEvent(managed);

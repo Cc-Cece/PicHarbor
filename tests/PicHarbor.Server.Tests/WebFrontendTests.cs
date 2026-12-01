@@ -31,8 +31,11 @@ public sealed class WebFrontendTests
             "/js/api.js",
             "/js/i18n.js",
             "/js/shell-store.js",
+            "/js/task-registry.js",
+            "/js/views/backup-view.js",
             "/js/views/gallery-view.js",
             "/js/views/settings-view.js",
+            "/js/components/task-dock.js",
             "/js/components/lightbox.js",
             "/js/components/manual-modal.js"
         })
@@ -150,7 +153,15 @@ public sealed class WebFrontendTests
         await using ServerTestHost host = await ServerTestHost.StartAsync(ct);
         using HttpClient client = host.CreateClient(out _);
 
-        foreach (string path in new[] { "/api/auth/session", "/api/libraries", "/api/tasks", "/gallery-assets/gallery.js" })
+        foreach (string path in new[]
+        {
+            "/api/auth/session",
+            "/api/libraries",
+            "/api/libraries/main/stats",
+            "/api/devices/iphone",
+            "/api/tasks",
+            "/gallery-assets/gallery.js"
+        })
         {
             HttpResponseMessage resp = await client.GetAsync(path, ct);
             resp.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
@@ -248,5 +259,57 @@ public sealed class WebFrontendTests
 
         // Task ball strictly hidden on gallery tab
         storeJs.ShouldContain("this.tab !== \"gallery\"");
+    }
+
+    [Fact]
+    public async Task BackupViewAndTaskDock_ExposeHeroStatsPollingAndTaskCenter()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        await using ServerTestHost host = await ServerTestHost.StartAsync(ct);
+        using HttpClient client = host.CreateClient(out _);
+
+        string html = await (await client.GetAsync("/", ct)).Content.ReadAsStringAsync(ct);
+        string apiJs = await (await client.GetAsync("/js/api.js", ct)).Content.ReadAsStringAsync(ct);
+        string backupJs = await (await client.GetAsync("/js/views/backup-view.js", ct)).Content.ReadAsStringAsync(ct);
+        string registryJs = await (await client.GetAsync("/js/task-registry.js", ct)).Content.ReadAsStringAsync(ct);
+        string dockJs = await (await client.GetAsync("/js/components/task-dock.js", ct)).Content.ReadAsStringAsync(ct);
+
+        // Backup screen mount slots & 3-segment device switcher
+        html.ShouldContain("id=\"backupHeroSlot\"");
+        html.ShouldContain("id=\"backupCanvas\"");
+        html.ShouldContain("data-device-mode=\"iphone\"");
+        html.ShouldContain("data-device-mode=\"android\"");
+        html.ShouldContain("data-device-mode=\"pairing\"");
+
+        // Round 3 API hooks
+        apiJs.ShouldContain("/api/devices/iphone");
+        apiJs.ShouldContain("/api/android/discover");
+        apiJs.ShouldContain("/api/android/albums");
+        apiJs.ShouldContain("/stats");
+        apiJs.ShouldContain("/items");
+
+        // Backup view subscribes to ShellStore events, polls iPhone, loads stats, and starts tasks
+        backupJs.ShouldContain("store.on(\"root\"");
+        backupJs.ShouldContain("store.on(\"nav\"");
+        backupJs.ShouldContain("store.on(\"lang\"");
+        backupJs.ShouldContain("deviceApi.probeIPhone");
+        backupJs.ShouldContain("deviceApi.discoverAndroid");
+        backupJs.ShouldContain("deviceApi.listAndroidAlbums");
+        backupJs.ShouldContain("libraryApi.stats");
+        backupJs.ShouldContain("taskApi.startIPhoneBackup");
+        backupJs.ShouldContain("taskApi.startAndroidBackup");
+
+        // Task registry & dock: WS progress, auto-expand, pause/resume/cancel/dismiss, detail modal, gallery hide
+        registryJs.ShouldContain("/api/ws/progress");
+        registryJs.ShouldContain("store.setHasVisibleTaskCard");
+        registryJs.ShouldContain("just-started");
+        registryJs.ShouldContain("dismiss(");
+        dockJs.ShouldContain("showTaskBall");
+        dockJs.ShouldContain("store.openModal");
+        dockJs.ShouldContain("store.closeModal");
+        dockJs.ShouldContain("taskApi.pause");
+        dockJs.ShouldContain("taskApi.resume");
+        dockJs.ShouldContain("taskApi.cancel");
+        dockJs.ShouldContain("taskApi.items");
     }
 }
