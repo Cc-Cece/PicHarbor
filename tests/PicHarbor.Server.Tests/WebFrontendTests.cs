@@ -1,0 +1,87 @@
+using System.Net;
+using System.Text.Json;
+using Shouldly;
+using Xunit;
+
+namespace PicHarbor.Server.Tests;
+
+public sealed class WebFrontendTests
+{
+    [Fact]
+    public async Task StaticFrontendAssets_AreServedPubliclyWithoutExternalCdnLinks()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        await using ServerTestHost host = await ServerTestHost.StartAsync(ct);
+        using HttpClient client = host.CreateClient(out _);
+
+        HttpResponseMessage root = await client.GetAsync("/", ct);
+        root.StatusCode.ShouldBe(HttpStatusCode.OK);
+        root.Content.Headers.ContentType!.MediaType.ShouldBe("text/html");
+        string html = await root.Content.ReadAsStringAsync(ct);
+        html.ShouldContain("/app.css");
+        html.ShouldContain("/i18n.js");
+        html.ShouldContain("/app.js");
+        html.ShouldNotContain("https://");
+        html.ShouldNotContain("http://");
+
+        foreach (string asset in new[] { "/app.css", "/i18n.js", "/app.js" })
+        {
+            HttpResponseMessage resp = await client.GetAsync(asset, ct);
+            resp.StatusCode.ShouldBe(HttpStatusCode.OK);
+        }
+    }
+
+    [Fact]
+    public async Task LocaleFiles_AreValidJsonWithIdenticalKeyParityAcrossAllThreeLocales()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        await using ServerTestHost host = await ServerTestHost.StartAsync(ct);
+        using HttpClient client = host.CreateClient(out _);
+
+        var topKeysByLocale = new Dictionary<string, HashSet<string>>();
+        var errorKeysByLocale = new Dictionary<string, HashSet<string>>();
+
+        foreach (string locale in new[] { "zh-CN", "en-US", "zh-HK" })
+        {
+            HttpResponseMessage resp = await client.GetAsync($"/locales/{locale}.json", ct);
+            resp.StatusCode.ShouldBe(HttpStatusCode.OK);
+            using JsonDocument doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+
+            var topKeys = new HashSet<string>(StringComparer.Ordinal);
+            foreach (JsonProperty p in doc.RootElement.EnumerateObject())
+            {
+                topKeys.Add(p.Name);
+            }
+
+            var errKeys = new HashSet<string>(StringComparer.Ordinal);
+            foreach (JsonProperty p in doc.RootElement.GetProperty("errors").EnumerateObject())
+            {
+                errKeys.Add(p.Name);
+            }
+
+            topKeysByLocale[locale] = topKeys;
+            errorKeysByLocale[locale] = errKeys;
+        }
+
+        topKeysByLocale["en-US"].ShouldBe(topKeysByLocale["zh-CN"]);
+        topKeysByLocale["zh-HK"].ShouldBe(topKeysByLocale["zh-CN"]);
+        errorKeysByLocale["en-US"].ShouldBe(errorKeysByLocale["zh-CN"]);
+        errorKeysByLocale["zh-HK"].ShouldBe(errorKeysByLocale["zh-CN"]);
+    }
+
+    [Fact]
+    public async Task ProtectedApiAndGalleryAssets_RemainAuthGated()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        await using ServerTestHost host = await ServerTestHost.StartAsync(ct);
+        using HttpClient client = host.CreateClient(out _);
+
+        foreach (string path in new[] { "/api/auth/session", "/api/libraries", "/api/tasks", "/gallery-assets/gallery.js" })
+        {
+            HttpResponseMessage resp = await client.GetAsync(path, ct);
+            resp.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+            using JsonDocument doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+            doc.RootElement.GetProperty("error").GetProperty("code").GetString().ShouldBe("AUTH_REQUIRED");
+        }
+    }
+}
