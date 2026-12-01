@@ -7,7 +7,10 @@ using PicHarbor.AppServices.AndroidBackup;
 using PicHarbor.AppServices.GooglePhotos;
 using PicHarbor.Core.Android;
 using PicHarbor.Core.Device;
+using PicHarbor.Core.Errors;
 using PicHarbor.Core.GooglePhotos;
+using PicHarbor.Core.Progress;
+using PicHarbor.Core.Transfer;
 using PicHarbor.Server.Tasks;
 using Shouldly;
 using Xunit;
@@ -174,6 +177,98 @@ public sealed class BackupTaskEndpointsTests
         finalTask.GetProperty("skippedCount").GetInt32().ShouldBe(1);
     }
 
+    [Fact]
+    public async Task IPhoneBackup_Lifecycle_AuthTraversalConflictPauseResumeAndCancel()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        var startedGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fakeRunner = new FakeIPhoneBackupRunner(async (_, pauseGate, progress, token) =>
+        {
+            var tp = new TransferProgress(2, 200);
+            progress.Report(tp.Snapshot());
+            startedGate.TrySetResult();
+            await releaseGate.Task.WaitAsync(token);
+            await pauseGate.WaitAsync(token);
+            token.ThrowIfCancellationRequested();
+            return new IPhoneBackupExecutionResult(2, 0, 0, WasCancelled: false);
+        });
+
+        await using ServerTestHost host = await ServerTestHost.StartAsync(
+            ct,
+            configureServices: s => s.Replace(ServiceDescriptor.Singleton<IIPhoneBackupRunner>(fakeRunner)));
+        using HttpClient client = host.CreateClient(out _);
+
+        // Unauthenticated -> 401
+        HttpResponseMessage unauth = await client.PostAsJsonAsync("/api/tasks/iphone-backup", new { libraryId = "main" }, ct);
+        unauth.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+
+        (await host.LoginAsync(client, ServerTestHost.TestPassword, ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        // Traversal -> 400 PATH_TRAVERSAL_REJECTED
+        HttpResponseMessage badSubdir = await client.PostAsJsonAsync("/api/tasks/iphone-backup", new
+        {
+            libraryId = "main",
+            deviceSubdir = "../escape"
+        }, ct);
+        badSubdir.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        using (JsonDocument doc = JsonDocument.Parse(await badSubdir.Content.ReadAsStringAsync(ct)))
+        {
+            doc.RootElement.GetProperty("error").GetProperty("code").GetString().ShouldBe("PATH_TRAVERSAL_REJECTED");
+        }
+
+        // Start -> 202
+        HttpResponseMessage start1 = await client.PostAsJsonAsync("/api/tasks/iphone-backup", new
+        {
+            libraryId = "main",
+            deviceSubdir = "iPhone16"
+        }, ct);
+        start1.StatusCode.ShouldBe(HttpStatusCode.Accepted);
+        string taskId = JsonDocument.Parse(await start1.Content.ReadAsStringAsync(ct)).RootElement.GetProperty("taskId").GetString()!;
+
+        await startedGate.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+
+        // Concurrent iPhone backup -> 409 TASK_ALREADY_RUNNING
+        HttpResponseMessage start2 = await client.PostAsJsonAsync("/api/tasks/iphone-backup", new { libraryId = "main" }, ct);
+        start2.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        using (JsonDocument doc = JsonDocument.Parse(await start2.Content.ReadAsStringAsync(ct)))
+        {
+            doc.RootElement.GetProperty("error").GetProperty("code").GetString().ShouldBe("TASK_ALREADY_RUNNING");
+        }
+
+        // Pause -> Resume -> Cancel
+        (await client.PostAsync($"/api/tasks/{taskId}/pause", null, ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await client.PostAsync($"/api/tasks/{taskId}/resume", null, ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await client.PostAsync($"/api/tasks/{taskId}/cancel", null, ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        releaseGate.TrySetResult();
+
+        JsonElement finalTask = await WaitForTerminalStateAsync(client, taskId, ct);
+        finalTask.GetProperty("kind").GetString().ShouldBe("IPhoneBackup");
+        finalTask.GetProperty("state").GetString().ShouldBe("Cancelled");
+    }
+
+    [Fact]
+    public async Task IPhoneBackup_MapsPreflightExceptionToStableDriverErrorCode()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        var fakeRunner = new FakeIPhoneBackupRunner((_, _, _, _) =>
+            throw new PreflightException("usbmuxd socket not reachable at '/var/run/usbmuxd'."));
+
+        await using ServerTestHost host = await ServerTestHost.StartAsync(
+            ct,
+            configureServices: s => s.Replace(ServiceDescriptor.Singleton<IIPhoneBackupRunner>(fakeRunner)));
+        using HttpClient client = host.CreateClient(out _);
+        (await host.LoginAsync(client, ServerTestHost.TestPassword, ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        HttpResponseMessage startResp = await client.PostAsJsonAsync("/api/tasks/iphone-backup", new { libraryId = "main" }, ct);
+        startResp.StatusCode.ShouldBe(HttpStatusCode.Accepted);
+        string taskId = JsonDocument.Parse(await startResp.Content.ReadAsStringAsync(ct)).RootElement.GetProperty("taskId").GetString()!;
+
+        JsonElement finalTask = await WaitForTerminalStateAsync(client, taskId, ct);
+        finalTask.GetProperty("state").GetString().ShouldBe("Failed");
+        finalTask.GetProperty("errorCode").GetString().ShouldBe("IPHONE_DRIVER_UNAVAILABLE");
+    }
+
     internal static async Task<JsonElement> WaitForTerminalStateAsync(HttpClient client, string taskId, CancellationToken ct)
     {
         DateTime deadline = DateTime.UtcNow.AddSeconds(10);
@@ -242,6 +337,18 @@ public sealed class BackupTaskEndpointsTests
         public Task KeepAliveAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
         public void Dispose() { }
+    }
+
+    internal sealed class FakeIPhoneBackupRunner(
+        Func<IPhoneBackupExecutionRequest, TransferPauseGate, IProgress<ProgressSnapshot>, CancellationToken, Task<IPhoneBackupExecutionResult>> handler)
+        : IIPhoneBackupRunner
+    {
+        public Task<IPhoneBackupExecutionResult> RunAsync(
+            IPhoneBackupExecutionRequest request,
+            TransferPauseGate pauseGate,
+            IProgress<ProgressSnapshot> progress,
+            CancellationToken cancellationToken) =>
+            handler(request, pauseGate, progress, cancellationToken);
     }
 
     internal sealed class FakeGooglePhotosEngine(Func<CancellationToken, Task>? delay = null) : IGooglePhotosEngine
