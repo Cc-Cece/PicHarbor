@@ -358,6 +358,7 @@ public sealed class LibrarySafetyTests
     }
 
     [Fact]
+    [Trait("Platform", "Windows")]
     public void Local_cache_uses_current_user_encryption()
     {
         using var temp = new TempDirectory(); string file = Path.Combine(temp.Path, "cache.bin");

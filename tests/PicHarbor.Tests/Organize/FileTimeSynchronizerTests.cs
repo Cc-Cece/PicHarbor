@@ -17,10 +17,13 @@ public sealed class FileTimeSynchronizerTests
             Assert.True(result);
 
             DateTime actualLastWrite = File.GetLastWriteTimeUtc(tempFile);
-            DateTime actualCreation = File.GetCreationTimeUtc(tempFile);
-
             Assert.Equal(targetTime.UtcDateTime, actualLastWrite);
-            Assert.Equal(targetTime.UtcDateTime, actualCreation);
+
+            if (OperatingSystem.IsWindows())
+            {
+                DateTime actualCreation = File.GetCreationTimeUtc(tempFile);
+                Assert.Equal(targetTime.UtcDateTime, actualCreation);
+            }
         }
         finally
         {

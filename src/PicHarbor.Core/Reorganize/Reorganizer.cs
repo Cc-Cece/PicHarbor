@@ -336,7 +336,12 @@ public sealed class Reorganizer
 
     internal static (string? DevicePrefix, bool IsUnsorted) InspectPath(string relativeDestPath)
     {
-        string? dir = Path.GetDirectoryName(relativeDestPath);
+        if (string.IsNullOrWhiteSpace(relativeDestPath))
+        {
+            return (null, false);
+        }
+
+        string? dir = Path.GetDirectoryName(relativeDestPath.Replace('\\', '/'));
         if (string.IsNullOrWhiteSpace(dir))
         {
             return (null, false);

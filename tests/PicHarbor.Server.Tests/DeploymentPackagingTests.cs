@@ -54,6 +54,7 @@ public sealed class DeploymentPackagingTests
         dockerfile.ShouldContain("/api/health");
         dockerfile.ShouldContain("libheif-examples");
         dockerfile.ShouldContain("fetch_python_runtime.py");
+        dockerfile.ShouldContain("PicHarbor__DataDir=/data/config");
         dockerfile.ShouldContain("VOLUME");
 
         string composePath = Path.Combine(repoRoot, "docker-compose.yml");

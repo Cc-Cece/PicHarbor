@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using System.Xml.Linq;
 using Shouldly;
 using Xunit;
 
@@ -67,6 +68,69 @@ public sealed class WebFrontendTests
         topKeysByLocale["zh-HK"].ShouldBe(topKeysByLocale["zh-CN"]);
         errorKeysByLocale["en-US"].ShouldBe(errorKeysByLocale["zh-CN"]);
         errorKeysByLocale["zh-HK"].ShouldBe(errorKeysByLocale["zh-CN"]);
+    }
+
+    [Theory]
+    [InlineData("zh-CN")]
+    [InlineData("en-US")]
+    [InlineData("zh-HK")]
+    public void LocaleFiles_CoverAllWpfStringResourcesAndWebOverlayWithoutDrift(string locale)
+    {
+        string repoRoot = FindRepoRoot();
+        string xamlPath = Path.Combine(repoRoot, "src", "PicHarbor.Gui", "Resources", $"StringResources.{locale}.xaml");
+        string overlayPath = Path.Combine(repoRoot, "src", "PicHarbor.Server", "Locales", $"web-overlay.{locale}.json");
+        string generatedPath = Path.Combine(repoRoot, "src", "PicHarbor.Server", "wwwroot", "locales", $"{locale}.json");
+
+        XNamespace xamlNs = "http://schemas.microsoft.com/winfx/2006/xaml";
+        XNamespace sysNs = "clr-namespace:System;assembly=mscorlib";
+
+        var xamlStrings = new Dictionary<string, string>(StringComparer.Ordinal);
+        XDocument xamlDoc = XDocument.Load(xamlPath);
+        foreach (XElement elem in xamlDoc.Root!.Elements(sysNs + "String"))
+        {
+            string key = elem.Attribute(xamlNs + "Key")!.Value;
+            xamlStrings.Add(key, elem.Value);
+        }
+
+        using JsonDocument overlayDoc = JsonDocument.Parse(File.ReadAllText(overlayPath));
+        var overlayKeys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (JsonProperty prop in overlayDoc.RootElement.EnumerateObject())
+        {
+            xamlStrings.ContainsKey(prop.Name).ShouldBeFalse(
+                $"web-overlay.{locale}.json must not shadow WPF key '{prop.Name}'.");
+            overlayKeys.Add(prop.Name);
+        }
+
+        using JsonDocument generatedDoc = JsonDocument.Parse(File.ReadAllText(generatedPath));
+        var generatedKeys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (JsonProperty prop in generatedDoc.RootElement.EnumerateObject())
+        {
+            generatedKeys.Add(prop.Name);
+            if (xamlStrings.TryGetValue(prop.Name, out string? expectedValue))
+            {
+                prop.Value.GetString().ShouldBe(expectedValue, $"Mismatch for WPF key '{prop.Name}' in {locale}.json");
+            }
+        }
+
+        var expectedKeys = new HashSet<string>(xamlStrings.Keys, StringComparer.Ordinal);
+        expectedKeys.UnionWith(overlayKeys);
+        generatedKeys.ShouldBe(expectedKeys);
+    }
+
+    private static string FindRepoRoot()
+    {
+        string? dir = AppContext.BaseDirectory;
+        while (!string.IsNullOrEmpty(dir))
+        {
+            if (File.Exists(Path.Combine(dir, "PicHarbor.sln")))
+            {
+                return dir;
+            }
+
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+
+        throw new DirectoryNotFoundException("Could not locate PicHarbor.sln above test output directory.");
     }
 
     [Fact]

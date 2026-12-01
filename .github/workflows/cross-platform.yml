@@ -30,6 +30,9 @@ jobs:
         with:
           python-version: '3.13'
 
+      - name: Verify web locales stay in sync with WPF StringResources
+        run: python tools/sync_web_locales.py --check
+
       - name: Setup .NET 10
         uses: actions/setup-dotnet@v5
         with:

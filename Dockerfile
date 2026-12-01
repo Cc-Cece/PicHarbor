@@ -48,6 +48,7 @@ COPY --from=build --chown=app:app /app/runtimes ./runtimes
 
 ENV PicHarbor__BindMode=server \
     PicHarbor__Port=5080 \
+    PicHarbor__DataDir=/data/config \
     PicHarbor__ThumbnailCacheDir=/data/cache \
     PicHarbor__Libraries__0__Id=main \
     PicHarbor__Libraries__0__Name=Archive \

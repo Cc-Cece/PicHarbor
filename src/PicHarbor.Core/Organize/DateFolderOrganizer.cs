@@ -133,8 +133,13 @@ public sealed class DateFolderOrganizer
         return name.Length == 0 ? "unnamed" : name;
     }
 
+    private static readonly char[] PortableInvalidFileNameChars =
+    [
+        '<', '>', ':', '"', '/', '\\', '|', '?', '*',
+    ];
+
     /// <summary>
-    /// Replaces characters that are invalid in a Windows filename with underscores and strips
+    /// Replaces characters that are invalid in cross-platform filenames with underscores and strips
     /// trailing dots/spaces, guaranteeing a non-empty, path-safe name.
     /// </summary>
     /// <param name="fileName">A candidate filename.</param>
@@ -151,7 +156,7 @@ public sealed class DateFolderOrganizer
         for (int i = 0; i < fileName.Length; i++)
         {
             char c = fileName[i];
-            buffer[i] = Array.IndexOf(invalid, c) >= 0 ? '_' : c;
+            buffer[i] = Array.IndexOf(invalid, c) >= 0 || Array.IndexOf(PortableInvalidFileNameChars, c) >= 0 ? '_' : c;
         }
 
         string sanitized = new string(buffer).Trim().TrimEnd('.', ' ');

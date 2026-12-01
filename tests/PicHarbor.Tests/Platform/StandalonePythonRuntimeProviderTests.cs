@@ -102,6 +102,7 @@ public sealed class StandalonePythonRuntimeProviderTests
     }
 
     [Fact]
+    [Trait("Platform", "Windows")]
     public void WindowsDefaultPythonRuntimeProvider_RemainsWindowsEmbedded()
     {
         if (!OperatingSystem.IsWindows())

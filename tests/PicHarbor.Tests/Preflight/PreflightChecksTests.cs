@@ -90,6 +90,7 @@ public sealed class PreflightChecksTests : IDisposable
     }
 
     [Fact]
+    [Trait("Platform", "Windows")]
     public void Writable_check_routes_the_directory_create_through_the_long_path_prefix()
     {
         // Machine-independent wiring guard — proves EnsureDestinationWritable routes its filesystem
