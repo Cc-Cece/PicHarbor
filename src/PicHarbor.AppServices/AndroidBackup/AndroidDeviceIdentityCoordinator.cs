@@ -63,26 +63,26 @@ public sealed class AndroidDeviceIdentityCoordinator
             switch (identity.Match)
             {
                 case DeviceIdentityMatch.Matched:
-                {
-                    string? storedName = await TryLookupDisplayNameAsync(destinationPath, remoteId).ConfigureAwait(false);
-                    return new AndroidIdentityReadResult(
-                        Executed: true,
-                        AdoptedNewId: false,
-                        AdoptedDeviceId: null,
-                        ResolvedDisplayName: storedName,
-                        Status: new AndroidIdentityStatus("FmtAndroidIdReadOk", "已读取手机端标识：{0}", IsWarning: false, remoteId));
-                }
+                    {
+                        string? storedName = await TryLookupDisplayNameAsync(destinationPath, remoteId).ConfigureAwait(false);
+                        return new AndroidIdentityReadResult(
+                            Executed: true,
+                            AdoptedNewId: false,
+                            AdoptedDeviceId: null,
+                            ResolvedDisplayName: storedName,
+                            Status: new AndroidIdentityStatus("FmtAndroidIdReadOk", "已读取手机端标识：{0}", IsWarning: false, remoteId));
+                    }
 
                 case DeviceIdentityMatch.NoBaseline when !string.IsNullOrWhiteSpace(remoteId):
-                {
-                    string? storedName = await TryLookupDisplayNameAsync(destinationPath, remoteId).ConfigureAwait(false);
-                    return new AndroidIdentityReadResult(
-                        Executed: true,
-                        AdoptedNewId: true,
-                        AdoptedDeviceId: remoteId,
-                        ResolvedDisplayName: storedName,
-                        Status: new AndroidIdentityStatus("FmtAndroidIdReadAdopted", "已读取并采用手机端标识：{0}", IsWarning: false, remoteId));
-                }
+                    {
+                        string? storedName = await TryLookupDisplayNameAsync(destinationPath, remoteId).ConfigureAwait(false);
+                        return new AndroidIdentityReadResult(
+                            Executed: true,
+                            AdoptedNewId: true,
+                            AdoptedDeviceId: remoteId,
+                            ResolvedDisplayName: storedName,
+                            Status: new AndroidIdentityStatus("FmtAndroidIdReadAdopted", "已读取并采用手机端标识：{0}", IsWarning: false, remoteId));
+                    }
 
                 case DeviceIdentityMatch.Mismatched:
                     return new AndroidIdentityReadResult(

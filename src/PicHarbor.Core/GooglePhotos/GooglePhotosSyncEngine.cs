@@ -165,11 +165,11 @@ public static class GooglePhotosSyncEngine
         }
     }
 
-    private static string Redact(string text,GooglePhotosSyncConfig config)
+    private static string Redact(string text, GooglePhotosSyncConfig config)
     {
-        foreach(string secret in new[]{config.AuthData,config.OAuthTokenCookie,config.EffectiveAuthCredential})
-            if(!string.IsNullOrEmpty(secret)) text=text.Replace(secret,"[redacted]",StringComparison.Ordinal);
-        return System.Text.RegularExpressions.Regex.Replace(text,@"(?i)(Token|oauth_token|password|auth_data)\s*[=:]\s*[^\s&,}]+","$1=[redacted]");
+        foreach (string secret in new[] { config.AuthData, config.OAuthTokenCookie, config.EffectiveAuthCredential })
+            if (!string.IsNullOrEmpty(secret)) text = text.Replace(secret, "[redacted]", StringComparison.Ordinal);
+        return System.Text.RegularExpressions.Regex.Replace(text, @"(?i)(Token|oauth_token|password|auth_data)\s*[=:]\s*[^\s&,}]+", "$1=[redacted]");
     }
 
     private static JsonElement? ExtractJsonResult(string output)
@@ -378,11 +378,11 @@ public static class GooglePhotosSyncEngine
 
             using var process = new Process { StartInfo = psi };
             process.Start();
-            using var stopOnCancellation=cancellationToken.Register(() =>
+            using var stopOnCancellation = cancellationToken.Register(() =>
             {
-                try { if(!process.HasExited) process.Kill(entireProcessTree:true); }
-                catch(InvalidOperationException) { }
-                catch(System.ComponentModel.Win32Exception) { }
+                try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
+                catch (InvalidOperationException) { }
+                catch (System.ComponentModel.Win32Exception) { }
             });
 
             var stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
@@ -411,7 +411,7 @@ public static class GooglePhotosSyncEngine
 
             string combinedError = !string.IsNullOrWhiteSpace(stderr) ? stderr : stdout;
             if (string.IsNullOrWhiteSpace(combinedError)) combinedError = $"进程退出代码: {process.ExitCode}";
-            return new GooglePhotosAuthTestResult(false, null, Redact(combinedError,config));
+            return new GooglePhotosAuthTestResult(false, null, Redact(combinedError, config));
         }
         catch (Exception ex)
         {
@@ -800,11 +800,11 @@ public static class GooglePhotosSyncEngine
 
             using var process = new Process { StartInfo = psi };
             process.Start();
-            using var stopOnCancellation=cancellationToken.Register(() =>
+            using var stopOnCancellation = cancellationToken.Register(() =>
             {
-                try { if(!process.HasExited) process.Kill(entireProcessTree:true); }
-                catch(InvalidOperationException) { }
-                catch(System.ComponentModel.Win32Exception) { }
+                try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
+                catch (InvalidOperationException) { }
+                catch (System.ComponentModel.Win32Exception) { }
             });
 
             int completedCount = 0;
@@ -927,7 +927,7 @@ public static class GooglePhotosSyncEngine
                         {
                             if (!line.Contains("InsecureRequestWarning") && !line.Contains("warnings.warn"))
                             {
-                                onLog?.Invoke($"[gpmc] {Redact(line,config)}");
+                                onLog?.Invoke($"[gpmc] {Redact(line, config)}");
                             }
                         }
                     }
@@ -935,7 +935,7 @@ public static class GooglePhotosSyncEngine
                     {
                         if (!line.Contains("InsecureRequestWarning") && !line.Contains("warnings.warn"))
                         {
-                            onLog?.Invoke($"[gpmc] {Redact(line,config)}");
+                            onLog?.Invoke($"[gpmc] {Redact(line, config)}");
                         }
                     }
                 }
