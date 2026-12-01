@@ -5,6 +5,7 @@ using iMobileDevice.iDevice;
 using iMobileDevice.Lockdown;
 using iMobileDevice.Plist;
 using PicHarbor.Core.Errors;
+using PicHarbor.Core.Platform;
 
 namespace PicHarbor.Core.Device;
 
@@ -21,8 +22,6 @@ public sealed class AfcIPhoneClient : IPhoneClient
 {
     private const string ServiceLabel = "picharbor";
     private const string AfcServiceName = "com.apple.afc";
-
-    private static int nativeLoaded;
 
     private readonly ILibiMobileDevice library = LibiMobileDevice.Instance;
 
@@ -289,25 +288,8 @@ public sealed class AfcIPhoneClient : IPhoneClient
         }
     }
 
-    private static void EnsureNativeLibrariesLoaded()
-    {
-        if (Interlocked.Exchange(ref nativeLoaded, 1) == 1)
-        {
-            return;
-        }
-
-        try
-        {
-            NativeLibraries.Load();
-        }
-        catch (Exception ex)
-        {
-            Interlocked.Exchange(ref nativeLoaded, 0);
-            throw new DeviceException(
-                "Failed to load the native iMobileDevice libraries. Ensure the application is running as " +
-                "win-x64 with the bundled native DLLs present.", ex);
-        }
-    }
+    private static void EnsureNativeLibrariesLoaded() =>
+        PlatformServices.IPhoneUsb.EnsureNativeLibrariesLoaded();
 
     /// <summary>Releases all AFC, lockdown, and device handles in reverse order of acquisition.</summary>
     public void Dispose()

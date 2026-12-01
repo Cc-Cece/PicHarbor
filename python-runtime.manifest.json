@@ -4,38 +4,39 @@
   "releaseTag": "20250212",
   "pythonVersion": "3.12.9",
   "flavor": "install_only_stripped",
+  "checksumSource": "https://github.com/astral-sh/python-build-standalone/releases/download/20250212/SHA256SUMS",
   "runtimes": {
     "win-x64": {
       "platform": "windows",
       "fileName": "cpython-3.12.9+20250212-x86_64-pc-windows-msvc-install_only_stripped.tar.gz",
       "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20250212/cpython-3.12.9%2B20250212-x86_64-pc-windows-msvc-install_only_stripped.tar.gz",
-      "sha256": "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
+      "sha256": "34c63bb7aaf214b4902a7949606c88185afc9ecc5717066b54b8c26b8d1a32e6",
       "relativeExecutablePath": "python/python.exe",
-      "checksumVerified": false
+      "checksumVerified": true
     },
     "linux-x64": {
       "platform": "linux",
       "fileName": "cpython-3.12.9+20250212-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz",
       "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20250212/cpython-3.12.9%2B20250212-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz",
-      "sha256": "b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90a1",
+      "sha256": "537c0fcf8cbbb9129ee94e4fc48f23afe541f4ff91db5a1e678e0fb4780e1084",
       "relativeExecutablePath": "python/bin/python3",
-      "checksumVerified": false
+      "checksumVerified": true
     },
     "osx-arm64": {
       "platform": "macos",
       "fileName": "cpython-3.12.9+20250212-aarch64-apple-darwin-install_only_stripped.tar.gz",
       "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20250212/cpython-3.12.9%2B20250212-aarch64-apple-darwin-install_only_stripped.tar.gz",
-      "sha256": "c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2",
+      "sha256": "3d561e3ec31db3b12c2e1ee2ccfa5dc679683a982de692f9526e19535106d367",
       "relativeExecutablePath": "python/bin/python3",
-      "checksumVerified": false
+      "checksumVerified": true
     },
     "osx-x64": {
       "platform": "macos",
       "fileName": "cpython-3.12.9+20250212-x86_64-apple-darwin-install_only_stripped.tar.gz",
       "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20250212/cpython-3.12.9%2B20250212-x86_64-apple-darwin-install_only_stripped.tar.gz",
-      "sha256": "d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3",
+      "sha256": "f2cee893f20ae6e3dddf5ede8fb782b60d02b3c562cf01f52e67585567595ff9",
       "relativeExecutablePath": "python/bin/python3",
-      "checksumVerified": false
+      "checksumVerified": true
     }
   }
 }

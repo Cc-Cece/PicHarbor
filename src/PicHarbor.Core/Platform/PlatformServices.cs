@@ -12,6 +12,7 @@ public static class PlatformServices
     private static IMachineIdentityProvider machineIdentity = CreateDefaultMachineIdentity();
     private static ISecureDirectoryEnforcer secureDirectory = CreateDefaultSecureDirectory();
     private static IPythonRuntimeProvider pythonRuntime = CreateDefaultPythonRuntime();
+    private static IIPhoneUsbPlatform iphoneUsb = CreateDefaultIPhoneUsb();
 
     /// <summary>Gets or sets the active OS Recycle Bin / Trash service.</summary>
     public static IRecycleBinService RecycleBin
@@ -55,6 +56,13 @@ public static class PlatformServices
         set => pythonRuntime = value ?? throw new ArgumentNullException(nameof(value));
     }
 
+    /// <summary>Gets or sets the active iPhone USB native-library and usbmuxd platform adapter.</summary>
+    public static IIPhoneUsbPlatform IPhoneUsb
+    {
+        get => iphoneUsb;
+        set => iphoneUsb = value ?? throw new ArgumentNullException(nameof(value));
+    }
+
     /// <summary>Restores all platform services to their OS-appropriate default implementations.</summary>
     public static void ResetDefaults()
     {
@@ -64,6 +72,7 @@ public static class PlatformServices
         machineIdentity = CreateDefaultMachineIdentity();
         secureDirectory = CreateDefaultSecureDirectory();
         pythonRuntime = CreateDefaultPythonRuntime();
+        iphoneUsb = CreateDefaultIPhoneUsb();
     }
 
     private static IRecycleBinService CreateDefaultRecycleBin() =>
@@ -83,4 +92,7 @@ public static class PlatformServices
 
     private static IPythonRuntimeProvider CreateDefaultPythonRuntime() =>
         OperatingSystem.IsWindows() ? new WindowsEmbeddedPythonRuntimeProvider() : new StandalonePythonRuntimeProvider();
+
+    private static IIPhoneUsbPlatform CreateDefaultIPhoneUsb() =>
+        OperatingSystem.IsWindows() ? new WindowsIPhoneUsbPlatform() : new UnixIPhoneUsbPlatform();
 }
