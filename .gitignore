@@ -42,3 +42,6 @@ outputs/update-validation/
 # Python adapter verification and packaging caches.
 __pycache__/
 *.pyc
+
+# Local release build outputs
+artifacts/
