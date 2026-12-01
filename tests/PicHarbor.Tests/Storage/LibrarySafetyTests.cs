@@ -23,6 +23,7 @@ public sealed class LibrarySafetyTests
     }
 
     [Fact]
+    [Trait("Platform", "Windows")]
     public void Directory_junction_cannot_escape_the_archive()
     {
         using var archive=new TempDirectory();using var outside=new TempDirectory();

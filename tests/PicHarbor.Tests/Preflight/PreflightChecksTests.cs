@@ -45,6 +45,7 @@ public sealed class PreflightChecksTests : IDisposable
     }
 
     [Fact]
+    [Trait("Platform", "Windows")]
     public void Writable_check_passes_when_the_write_probe_path_exceeds_260_chars()
     {
         // R6 / #39 follow-up: pre-flight is the FIRST destination-root touch, and its write-probe

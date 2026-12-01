@@ -1,0 +1,82 @@
+name: Cross-Platform Subset
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: build + test (${{ matrix.os }}, .NET 10)
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Setup Python for pinned gpmc verification
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+          cache: true
+          cache-dependency-path: |
+            **/*.csproj
+            Directory.Build.props
+
+      - name: Restore cross-platform subset
+        run: dotnet restore PicHarbor.CrossPlatform.slnf
+
+      - name: Build cross-platform subset
+        run: dotnet build PicHarbor.CrossPlatform.slnf -c Release --no-restore
+
+      - name: Test cross-platform subset (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          dotnet test PicHarbor.CrossPlatform.slnf -c Release --no-build `
+            --results-directory TestResults `
+            --filter "Category!=E2E" `
+            --logger "GitHubActions" `
+            --logger "trx" `
+            --blame-hang-timeout 5m `
+            --blame-crash
+
+      - name: Test cross-platform subset (macOS / Linux)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          dotnet test PicHarbor.CrossPlatform.slnf -c Release --no-build \
+            --results-directory TestResults \
+            --filter "Category!=E2E&Platform!=Windows" \
+            --logger "GitHubActions" \
+            --logger "trx" \
+            --blame-hang-timeout 5m \
+            --blame-crash
+
+      - name: Upload test diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: cross-platform-diagnostics-${{ matrix.os }}
+          path: |
+            **/TestResults/**/*.trx
+            **/TestResults/**/*.dmp
+            **/TestResults/**/Sequence_*.xml
+          if-no-files-found: ignore
+          retention-days: 14

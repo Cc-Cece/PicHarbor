@@ -35,7 +35,8 @@
   </ItemGroup>
 
   <PropertyGroup>
-    <GpmcPython Condition="'$(GpmcPython)' == ''">python</GpmcPython>
+    <GpmcPython Condition="'$(GpmcPython)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">python</GpmcPython>
+    <GpmcPython Condition="'$(GpmcPython)' == '' and !$([MSBuild]::IsOSPlatform('Windows'))">python3</GpmcPython>
   </PropertyGroup>
   <Target Name="VerifyPinnedGpmc" BeforeTargets="PrepareForBuild">
     <Exec WorkingDirectory="$(MSBuildProjectDirectory)/../.."

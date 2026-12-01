@@ -32,6 +32,7 @@ public sealed class LibraryStorageServiceTests
     }
 
     [Fact]
+    [Trait("Platform", "Windows")]
     public void Resolves_data_drive_to_pictures_picharbor()
     {
         string path = LibraryStorageService.GetLibraryRootForDrive("Z:");

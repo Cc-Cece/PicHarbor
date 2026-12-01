@@ -12,7 +12,7 @@
       (osx/linux/maccatalyst dylibs) into runtimes/ — exactly what Defender flags (issue #26). A singular
       RID prunes that, the same way PicHarbor.Cli already does. CI runs tests on windows-latest, so safe.
     -->
-    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">win-x64</RuntimeIdentifier>
     <!-- Tests deliberately use start-then-release-then-await read patterns and controlled streams. -->
     <NoWarn>$(NoWarn);CA2022</NoWarn>
   </PropertyGroup>
