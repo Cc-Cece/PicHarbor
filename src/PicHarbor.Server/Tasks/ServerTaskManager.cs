@@ -882,12 +882,12 @@ public sealed class ServerTaskManager : IDisposable
 
             lock (managed.SyncLock)
             {
-                managed.PlannedCount = result.TotalArchived;
+                managed.PlannedCount = result.TotalArchivedCount;
                 managed.CopiedCount = result.CopiedCount;
                 managed.SkippedCount = result.SkippedCount;
                 managed.FailedCount = result.FailedCount;
                 managed.CompletedCount = result.CopiedCount + result.SkippedCount + result.FailedCount;
-                managed.BytesTransferred = result.TotalCopiedBytes;
+                managed.BytesTransferred = result.TotalCopiedSizeBytes;
                 managed.SpeedBytesPerSecond = 0;
                 managed.FinishedAt = timeProvider.GetUtcNow();
                 managed.State = managed.Cts.IsCancellationRequested ? ServerTaskState.Cancelled : ServerTaskState.Completed;

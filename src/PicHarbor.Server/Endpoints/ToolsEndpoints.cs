@@ -58,10 +58,10 @@ public static class ToolsEndpoints
                 return err!;
             }
 
-            OrganizeScheme? scheme = OrganizeSchemeResolver.TryParse(body?.Scheme);
+            OrganizeScheme? scheme = OrganizeSchemes.TryParse(body?.Scheme);
             if (!scheme.HasValue)
             {
-                return ApiError.Result(StatusCodes.Status400BadRequest, "INVALID_REQUEST", "Valid organize scheme (month, year, day, flat) is required.");
+                return ApiError.Result(StatusCodes.Status400BadRequest, "INVALID_REQUEST", "Valid organize scheme (month, year-month, year, flat) is required.");
             }
 
             if (!Directory.Exists(root!.RootPath) || !File.Exists(TransferJournal.ResolveDatabasePath(root.RootPath)))
@@ -75,7 +75,7 @@ public static class ToolsEndpoints
                 return Results.Ok(new
                 {
                     libraryId = root.Id,
-                    scheme = scheme.Value.ToString().ToLowerInvariant(),
+                    scheme = OrganizeSchemes.ToToken(scheme.Value),
                     moveCount = plan.Moves.Count,
                     alreadyPlaced = plan.AlreadyPlaced,
                     collisions = plan.CollisionsResuffixed,
@@ -102,10 +102,10 @@ public static class ToolsEndpoints
                 return err!;
             }
 
-            OrganizeScheme? scheme = OrganizeSchemeResolver.TryParse(body?.Scheme);
+            OrganizeScheme? scheme = OrganizeSchemes.TryParse(body?.Scheme);
             if (!scheme.HasValue)
             {
-                return ApiError.Result(StatusCodes.Status400BadRequest, "INVALID_REQUEST", "Valid organize scheme (month, year, day, flat) is required.");
+                return ApiError.Result(StatusCodes.Status400BadRequest, "INVALID_REQUEST", "Valid organize scheme (month, year-month, year, flat) is required.");
             }
 
             if (!Directory.Exists(root!.RootPath) || !File.Exists(TransferJournal.ResolveDatabasePath(root.RootPath)))
@@ -130,7 +130,7 @@ public static class ToolsEndpoints
                 return Results.Ok(new
                 {
                     libraryId = root.Id,
-                    scheme = scheme.Value.ToString().ToLowerInvariant(),
+                    scheme = OrganizeSchemes.ToToken(scheme.Value),
                     moved = report.Moved,
                     alreadyPlaced = report.AlreadyPlaced,
                     collisions = report.CollisionsResuffixed,

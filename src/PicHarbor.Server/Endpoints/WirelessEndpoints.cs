@@ -66,7 +66,7 @@ public sealed class ServerWirelessLinkService : IAsyncDisposable
         libraryRegistry.Refresh();
         LibraryRoot? primary = libraryRegistry.GetPrimaryRoot();
         ServerPreferences prefs = settingsStore.Snapshot().Preferences ?? new ServerPreferences();
-        OrganizeScheme scheme = OrganizeSchemeResolver.TryParse(prefs.OrganizeScheme) ?? OrganizeScheme.Month;
+        OrganizeScheme scheme = OrganizeSchemes.TryParse(prefs.OrganizeScheme) ?? OrganizeSchemes.Default;
 
         lock (sync)
         {
