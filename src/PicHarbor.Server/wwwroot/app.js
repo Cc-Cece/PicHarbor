@@ -76,24 +76,72 @@
   /* Auth */
   function showLogin() {
     $("loginOverlay").classList.remove("hidden");
+    $("setupForm").classList.add("hidden");
+    $("loginForm").classList.remove("hidden");
     disconnectWs();
     $("loginPassword").focus();
+  }
+
+  function showSetup() {
+    $("loginOverlay").classList.remove("hidden");
+    $("loginForm").classList.add("hidden");
+    $("setupForm").classList.remove("hidden");
+    disconnectWs();
+    $("setupPassword").focus();
   }
 
   function hideLogin() {
     $("loginOverlay").classList.add("hidden");
     $("loginError").textContent = "";
     $("loginPassword").value = "";
+    $("setupError").textContent = "";
+    $("setupPassword").value = "";
+    $("setupPasswordConfirm").value = "";
   }
 
   async function checkSession() {
-    const resp = await fetch("/api/auth/session", { credentials: "same-origin" });
-    if (resp.ok) {
+    const resp = await fetch("/api/auth/status", { credentials: "same-origin" });
+    if (!resp.ok) {
+      showLogin();
+      return;
+    }
+    const status = await resp.json();
+    if (status.setupRequired) {
+      showSetup();
+    } else if (status.authenticated) {
       hideLogin();
       await initWorkspace();
     } else {
       showLogin();
     }
+  }
+
+  async function handleSetup(ev) {
+    ev.preventDefault();
+    $("setupError").textContent = "";
+    const password = $("setupPassword").value;
+    const confirm = $("setupPasswordConfirm").value;
+    if (password.length < 8) {
+      $("setupError").textContent = i18n.tError("PASSWORD_TOO_SHORT");
+      return;
+    }
+    if (password !== confirm) {
+      $("setupError").textContent = i18n.tError("PASSWORD_MISMATCH");
+      return;
+    }
+    const resp = await fetch("/api/auth/setup", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password })
+    });
+    if (!resp.ok) {
+      const body = await resp.json().catch(() => null);
+      $("setupError").textContent = i18n.tError(body?.error?.code);
+      return;
+    }
+    hideLogin();
+    await initWorkspace();
   }
 
   async function handleLogin(ev) {
@@ -580,6 +628,7 @@
     $("themeToggleBtn").addEventListener("click", toggleTheme);
     $("logoutBtn").addEventListener("click", handleLogout);
     $("loginForm").addEventListener("submit", handleLogin);
+    $("setupForm").addEventListener("submit", handleSetup);
 
     document.querySelectorAll("[data-screen]").forEach((el) => {
       el.addEventListener("click", () => switchScreen(el.getAttribute("data-screen")));

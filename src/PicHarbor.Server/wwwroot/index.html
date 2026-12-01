@@ -29,6 +29,21 @@
         <button type="submit" class="tool-btn primary" style="justify-content:center;" data-i18n="LoginSubmit"></button>
       </div>
     </form>
+    <form class="login-card hidden" id="setupForm">
+      <div class="login-head" data-i18n="SetupTitle"></div>
+      <div class="login-body">
+        <div class="field-group">
+          <label for="setupPassword" data-i18n="LoginPassword"></label>
+          <input id="setupPassword" type="password" class="field-input" autocomplete="new-password" minlength="8" required />
+        </div>
+        <div class="field-group">
+          <label for="setupPasswordConfirm" data-i18n="SetupConfirmPassword"></label>
+          <input id="setupPasswordConfirm" type="password" class="field-input" autocomplete="new-password" minlength="8" required />
+        </div>
+        <div class="login-error" id="setupError"></div>
+        <button type="submit" class="tool-btn primary" style="justify-content:center;" data-i18n="SetupSubmit"></button>
+      </div>
+    </form>
   </div>
 
   <header class="titlebar">

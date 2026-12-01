@@ -46,13 +46,16 @@ internal sealed class ServerTestHost : IAsyncDisposable
 
     public static async Task<ServerTestHost> StartAsync(
         CancellationToken ct = default,
-        Action<IServiceCollection>? configureServices = null)
+        Action<IServiceCollection>? configureServices = null,
+        Action<ServerOptions>? configureOptions = null)
     {
         string tempRoot = Path.Combine(Path.GetTempPath(), "picharbor-server-tests-" + Guid.NewGuid().ToString("N"));
         string libraryPath = Path.Combine(tempRoot, "library");
         string thumbnailCacheDir = Path.Combine(tempRoot, "thumb-cache");
+        string dataDir = Path.Combine(tempRoot, "data");
         Directory.CreateDirectory(libraryPath);
         Directory.CreateDirectory(thumbnailCacheDir);
+        Directory.CreateDirectory(dataDir);
 
         string outsideSecretPath = Path.Combine(tempRoot, "secret.txt");
         await File.WriteAllTextAsync(outsideSecretPath, "OUTSIDE-SECRET", ct);
@@ -67,10 +70,12 @@ internal sealed class ServerTestHost : IAsyncDisposable
                 opts.BindMode = ServerOptions.ModeLocal;
                 opts.PasswordHash = passwordHash;
                 opts.ThumbnailCacheDir = thumbnailCacheDir;
+                opts.DataDir = dataDir;
                 opts.Libraries =
                 [
                     new LibraryRootConfig { Id = "main", Name = "Fixture Library", Path = libraryPath }
                 ];
+                configureOptions?.Invoke(opts);
             },
             overrideUrls: ["http://127.0.0.1:0"],
             configureServices: configureServices);

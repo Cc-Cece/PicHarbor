@@ -34,6 +34,8 @@ public static class PicHarborServerApp
         builder.WebHost.UseUrls(urls);
 
         builder.Services.AddSingleton(options);
+        builder.Services.AddSingleton<ISetupOriginChecker, DefaultSetupOriginChecker>();
+        builder.Services.AddSingleton(new ServerPasswordStore(options));
         builder.Services.AddSingleton(new SessionStore(TimeSpan.FromHours(options.SessionTtlHours)));
         builder.Services.AddSingleton(new LibraryRootRegistry(options.Libraries));
         builder.Services.AddSingleton<ISearchCatalogReader, ArchiveSearchCatalogReader>();

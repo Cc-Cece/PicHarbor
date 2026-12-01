@@ -33,9 +33,20 @@ public sealed class ServerOptions
     /// </summary>
     public string ThumbnailCacheDir { get; set; } = "";
 
+    /// <summary>
+    /// Directory for persisted server-local settings (e.g. first-run password hash).
+    /// Defaults to a <c>PicHarbor/server</c> folder under the OS local application data directory.
+    /// </summary>
+    public string DataDir { get; set; } = "";
+
     public List<LibraryRootConfig> Libraries { get; set; } = new();
 
     public bool IsWideBind => string.Equals(BindMode, ModeServer, StringComparison.OrdinalIgnoreCase);
 
     public string ResolveBindHost() => IsWideBind ? "0.0.0.0" : "127.0.0.1";
+
+    public string ResolveDataDir() =>
+        string.IsNullOrWhiteSpace(DataDir)
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PicHarbor", "server")
+            : Path.GetFullPath(DataDir);
 }

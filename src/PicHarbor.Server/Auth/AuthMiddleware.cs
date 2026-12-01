@@ -32,6 +32,8 @@ public sealed class AuthMiddleware(RequestDelegate next, SessionStore sessions)
 
     private static bool IsPublicPath(PathString path) =>
         path.Equals("/api/health", StringComparison.OrdinalIgnoreCase)
+        || path.Equals("/api/auth/status", StringComparison.OrdinalIgnoreCase)
+        || path.Equals("/api/auth/setup", StringComparison.OrdinalIgnoreCase)
         || path.Equals("/api/auth/login", StringComparison.OrdinalIgnoreCase)
         || path.Equals("/", StringComparison.OrdinalIgnoreCase)
         || path.Equals("/index.html", StringComparison.OrdinalIgnoreCase)

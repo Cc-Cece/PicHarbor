@@ -6,6 +6,8 @@ namespace PicHarbor.Server.Endpoints;
 
 public sealed record LoginRequest(string? Password);
 
+public sealed record SetupPasswordRequest(string? Password);
+
 public static class AuthEndpoints
 {
     public static IEndpointRouteBuilder MapAuthEndpoints(this IEndpointRouteBuilder endpoints)
@@ -18,13 +20,77 @@ public static class AuthEndpoints
                 libraryCount = libraries.All.Count
             }));
 
-        endpoints.MapPost("/api/auth/login", (
-            LoginRequest? body,
-            ServerOptions options,
+        endpoints.MapGet("/api/auth/status", (
+            ServerPasswordStore passwordStore,
             SessionStore sessions,
             HttpContext context) =>
         {
-            if (!PasswordHasher.IsValidFormat(options.PasswordHash))
+            string? token = context.Request.Cookies[SessionStore.CookieName];
+            bool authenticated = sessions.TryValidate(token, out _);
+            return Results.Ok(new
+            {
+                setupRequired = passwordStore.IsSetupRequired,
+                authenticated
+            });
+        });
+
+        endpoints.MapPost("/api/auth/setup", (
+            SetupPasswordRequest? body,
+            ServerOptions options,
+            ServerPasswordStore passwordStore,
+            ISetupOriginChecker originChecker,
+            SessionStore sessions,
+            HttpContext context) =>
+        {
+            if (options.IsWideBind || !originChecker.IsLoopback(context))
+            {
+                return ApiError.Result(
+                    StatusCodes.Status403Forbidden,
+                    "AUTH_SETUP_FORBIDDEN",
+                    "First-run password setup is only allowed from localhost in local mode.");
+            }
+
+            if (!passwordStore.IsSetupRequired)
+            {
+                return ApiError.Result(
+                    StatusCodes.Status409Conflict,
+                    "AUTH_ALREADY_CONFIGURED",
+                    "Server password is already configured.");
+            }
+
+            if (body is null || string.IsNullOrEmpty(body.Password) || body.Password.Length < ServerPasswordStore.MinimumPasswordLength)
+            {
+                return ApiError.Result(
+                    StatusCodes.Status400BadRequest,
+                    "PASSWORD_TOO_SHORT",
+                    $"Password must be at least {ServerPasswordStore.MinimumPasswordLength} characters.");
+            }
+
+            if (!passwordStore.TryCompleteSetup(body.Password, out string? errorCode))
+            {
+                int status = errorCode == "AUTH_ALREADY_CONFIGURED"
+                    ? StatusCodes.Status409Conflict
+                    : StatusCodes.Status400BadRequest;
+                return ApiError.Result(status, errorCode ?? "INVALID_REQUEST", "Could not complete password setup.");
+            }
+
+            SessionInfo session = IssueSessionCookie(sessions, context);
+            return Results.Ok(new
+            {
+                setupRequired = false,
+                authenticated = true,
+                expiresAt = session.ExpiresAt
+            });
+        });
+
+        endpoints.MapPost("/api/auth/login", (
+            LoginRequest? body,
+            ServerPasswordStore passwordStore,
+            SessionStore sessions,
+            HttpContext context) =>
+        {
+            string activeHash = passwordStore.CurrentHash;
+            if (!PasswordHasher.IsValidFormat(activeHash))
             {
                 return ApiError.Result(
                     StatusCodes.Status503ServiceUnavailable,
@@ -32,7 +98,7 @@ public static class AuthEndpoints
                     "Server password hash is not configured.");
             }
 
-            if (body is null || string.IsNullOrEmpty(body.Password) || !PasswordHasher.Verify(body.Password, options.PasswordHash))
+            if (body is null || string.IsNullOrEmpty(body.Password) || !PasswordHasher.Verify(body.Password, activeHash))
             {
                 return ApiError.Result(
                     StatusCodes.Status401Unauthorized,
@@ -40,16 +106,7 @@ public static class AuthEndpoints
                     "Invalid password.");
             }
 
-            SessionInfo session = sessions.Create();
-            context.Response.Cookies.Append(SessionStore.CookieName, session.Token, new CookieOptions
-            {
-                HttpOnly = true,
-                SameSite = SameSiteMode.Lax,
-                Secure = false, // Plain HTTP must remain supported on LAN/localhost.
-                Path = "/",
-                Expires = session.ExpiresAt
-            });
-
+            SessionInfo session = IssueSessionCookie(sessions, context);
             return Results.Ok(new
             {
                 authenticated = true,
@@ -81,5 +138,19 @@ public static class AuthEndpoints
         });
 
         return endpoints;
+    }
+
+    private static SessionInfo IssueSessionCookie(SessionStore sessions, HttpContext context)
+    {
+        SessionInfo session = sessions.Create();
+        context.Response.Cookies.Append(SessionStore.CookieName, session.Token, new CookieOptions
+        {
+            HttpOnly = true,
+            SameSite = SameSiteMode.Lax,
+            Secure = false, // Plain HTTP must remain supported on LAN/localhost.
+            Path = "/",
+            Expires = session.ExpiresAt
+        });
+        return session;
     }
 }

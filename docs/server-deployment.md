@@ -20,7 +20,10 @@ Plain HTTP is supported directly (no forced HTTPS redirect). For remote access o
 
 ## 2. First-Run Password Setup
 
-Never store plaintext passwords in config files or git. Generate a PBKDF2-SHA256 hash using `--hash-password` (prints the hash to stdout and exits immediately):
+- **Desktop-Local mode (`BindMode=local`, `127.0.0.1`)**: When no `PicHarbor__PasswordHash` is configured, opening `http://127.0.0.1:5080/` shows a one-time **Set access password** screen (minimum 8 characters, localhost-only). The server hashes the password with PBKDF2-SHA256, persists it atomically to `server-settings.json` inside `PicHarbor__DataDir` (default: OS local app-data `PicHarbor/server`), and signs you in automatically. An explicit `PicHarbor__PasswordHash` from environment or config always takes precedence over the persisted file.
+- **NAS / Server mode (`BindMode=server`, `0.0.0.0`)**: Web-based first-run setup is disabled; you **must** preconfigure `PicHarbor__PasswordHash` before starting the server.
+
+Never store plaintext passwords in config files or git. To pre-generate a PBKDF2-SHA256 hash using `--hash-password` (prints the hash to stdout and exits immediately):
 
 ```bash
 # Linux / macOS

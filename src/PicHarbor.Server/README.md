@@ -11,7 +11,10 @@ Plain HTTP is supported directly (no forced HTTPS redirect) so local networks, D
 
 ## Generating and Configuring the Password Hash
 
-Never store plaintext passwords in config files or source control. Generate a PBKDF2-SHA256 hash using the built-in helper (the server exits immediately after printing the hash):
+- **Local mode (`127.0.0.1`) first run:** If no `PicHarbor:PasswordHash` is configured, opening the web UI on localhost guides you through setting an access password (minimum 8 characters), stores its PBKDF2-SHA256 hash atomically in `server-settings.json` under `PicHarbor:DataDir` (default: OS local app-data `PicHarbor/server`), and signs you in automatically. Explicit env/config `PicHarbor:PasswordHash` always takes precedence when present.
+- **Server mode (`0.0.0.0`)**: First-run web setup is disabled and the server refuses to start without a preconfigured `PicHarbor:PasswordHash`.
+
+Never store plaintext passwords in config files or source control. To pre-generate a PBKDF2-SHA256 hash using the built-in helper (the server exits immediately after printing the hash):
 
 ```bash
 # Via stdin
