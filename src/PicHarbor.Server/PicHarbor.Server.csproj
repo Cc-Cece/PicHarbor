@@ -17,6 +17,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Content Update="wwwroot\**\*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
     <!-- Reuse the existing gallery WebAssets from PicHarbor.Gui without duplicating or modifying them. -->
     <Content Include="..\PicHarbor.Gui\WebAssets\gallery\**\*">
       <Link>WebAssets\gallery\%(RecursiveDir)%(Filename)%(Extension)</Link>

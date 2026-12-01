@@ -62,6 +62,20 @@ public static class PicHarborServerApp
         app.UseWebSockets();
         app.UseMiddleware<AuthMiddleware>();
 
+        string wwwrootDir = Path.Combine(AppContext.BaseDirectory, "wwwroot");
+        if (Directory.Exists(wwwrootDir))
+        {
+            var wwwrootProvider = new PhysicalFileProvider(wwwrootDir);
+            app.UseDefaultFiles(new DefaultFilesOptions
+            {
+                FileProvider = wwwrootProvider
+            });
+            app.UseStaticFiles(new StaticFileOptions
+            {
+                FileProvider = wwwrootProvider
+            });
+        }
+
         string galleryAssetsDir = Path.Combine(AppContext.BaseDirectory, "WebAssets", "gallery");
         if (Directory.Exists(galleryAssetsDir))
         {

@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PicHarbor</title>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("picharbor-theme");
+        if (saved === "light" || saved === "dark") {
+          document.documentElement.setAttribute("data-theme", saved);
+        }
+      } catch (_) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="/app.css" />
+</head>
+<body>
+  <div class="login-overlay hidden" id="loginOverlay">
+    <form class="login-card" id="loginForm">
+      <div class="login-head" data-i18n="LoginTitle"></div>
+      <div class="login-body">
+        <div class="field-group">
+          <label for="loginPassword" data-i18n="LoginPassword"></label>
+          <input id="loginPassword" type="password" class="field-input" autocomplete="current-password" required />
+        </div>
+        <div class="login-error" id="loginError"></div>
+        <button type="submit" class="tool-btn primary" style="justify-content:center;" data-i18n="LoginSubmit"></button>
+      </div>
+    </form>
+  </div>
+
+  <header class="titlebar">
+    <div class="tb-left">
+      <div class="tb-logo" aria-hidden="true">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
+          <rect x="3" y="5" width="18" height="14" rx="2.5"/>
+          <circle cx="9" cy="10.5" r="1.5"/>
+          <path d="M21 16l-5.2-5.2a1.5 1.5 0 0 0-2.1 0L6 19"/>
+        </svg>
+      </div>
+      <span class="tb-title" data-i18n="AppTitle"></span>
+    </div>
+
+    <div class="screen-tabs" role="tablist">
+      <button class="screen-tab active" data-screen="gallery" data-i18n="TabGallery"></button>
+      <button class="screen-tab" data-screen="viewer" data-i18n="TabViewer"></button>
+      <button class="screen-tab" data-screen="backup" data-i18n="TabBackup"></button>
+    </div>
+
+    <div class="tb-right">
+      <select class="tb-ctrl tb-select" id="langSelect" aria-label="Language">
+        <option value="zh-CN">简体中文</option>
+        <option value="en-US">English</option>
+        <option value="zh-HK">繁體中文 (香港)</option>
+      </select>
+      <button class="tb-ctrl" id="themeToggleBtn" data-i18n-title="ThemeToggle">
+        <span id="themeLabel"></span>
+      </button>
+      <button class="tb-ctrl" id="logoutBtn" data-i18n="SignOut"></button>
+    </div>
+  </header>
+
+  <div class="app-frame">
+    <div class="workspace-row">
+      <aside class="left-pane">
+        <button class="nav-item active" data-screen="gallery" data-i18n="TabGallery"></button>
+        <button class="nav-item" data-screen="viewer" data-i18n="TabViewer"></button>
+        <button class="nav-item" data-screen="backup" data-i18n="TabBackup"></button>
+
+        <div class="pane-sep"></div>
+        <div class="pane-group-title" data-i18n="NavLibraries"></div>
+        <div id="libraryList"></div>
+
+        <div class="pane-sep"></div>
+        <div class="pane-group-title" data-i18n="NavCategory"></div>
+        <button class="nav-item active" data-category="all" data-i18n="FilterAllTypes"></button>
+        <button class="nav-item" data-category="photos" data-i18n="FilterPhotos"></button>
+        <button class="nav-item" data-category="videos" data-i18n="FilterVideos"></button>
+        <button class="nav-item" data-category="screenshots" data-i18n="FilterScreenshots"></button>
+      </aside>
+
+      <main class="content-pane">
+        <!-- SCREEN 1: GALLERY -->
+        <section class="screen active" id="screen-gallery">
+          <div class="toolbar">
+            <div class="tb-group">
+              <input type="text" class="search-input" id="searchInput" data-i18n-placeholder="SearchPlaceholder" />
+              <select class="tool-select" id="cameraSelect"></select>
+              <select class="tool-select" id="sortSelect">
+                <option value="captured" data-i18n="SortByCaptured"></option>
+                <option value="name" data-i18n="SortByName"></option>
+                <option value="size" data-i18n="SortBySize"></option>
+                <option value="camera" data-i18n="SortByCamera"></option>
+              </select>
+              <button class="tool-btn" id="sortDirBtn"></button>
+              <button class="tool-btn" id="resetFilterBtn" data-i18n="BtnResetFilters"></button>
+              <div class="tb-sep"></div>
+              <button class="tool-btn" id="btnSelectMode" data-i18n="BtnSelectMode"></button>
+              <button class="tool-btn" id="btnSelectAll" data-i18n="BtnSelectAll"></button>
+              <button class="tool-btn" id="btnInvertSel" data-i18n="BtnInvertSel"></button>
+              <button class="tool-btn" id="btnRefresh" data-i18n="BtnRefresh"></button>
+            </div>
+            <div class="tb-group">
+              <label class="zoom-wrap">
+                <span data-i18n="ThumbSize"></span>
+                <input type="range" id="thumbSizeSlider" min="120" max="220" value="148" />
+              </label>
+            </div>
+          </div>
+
+          <div class="selection-strip hidden" id="selectionStrip">
+            <span class="sel-badge" id="selCountBadge"></span>
+            <div class="tb-group">
+              <button class="tool-btn primary" id="msDownload" data-i18n="BtnDownloadOriginal"></button>
+              <button class="tool-btn" id="msClear" data-i18n="BtnClearSelection"></button>
+            </div>
+          </div>
+
+          <div class="gallery-body">
+            <div id="photoWall"></div>
+            <div class="load-more-wrap hidden" id="loadMoreWrap">
+              <button class="tool-btn" id="loadMoreBtn" data-i18n="BtnLoadMore"></button>
+            </div>
+          </div>
+        </section>
+
+        <!-- SCREEN 2: VIEWER -->
+        <section class="screen" id="screen-viewer">
+          <div class="toolbar">
+            <div class="tb-group">
+              <button class="tool-btn" data-screen="gallery" data-i18n="BtnBack"></button>
+              <div class="tb-sep"></div>
+              <button class="tool-btn" id="vPrev" data-i18n="BtnPrev"></button>
+              <button class="tool-btn" id="vNext" data-i18n="BtnNext"></button>
+              <div class="tb-sep"></div>
+              <button class="tool-btn primary" id="vDownloadBtn" data-i18n="BtnDownloadOriginal"></button>
+              <button class="tool-btn" id="vCopyPathBtn" data-i18n="BtnCopyPath"></button>
+            </div>
+            <div class="tb-group" style="font-size:12px;color:var(--text-2);font-variant-numeric:tabular-nums;">
+              <span id="vIndexText">0 / 0</span>
+            </div>
+          </div>
+
+          <div class="viewer-split">
+            <div class="viewer-canvas-col">
+              <div class="viewer-stage">
+                <button class="v-arrow prev" id="vPrevStage" aria-label="Prev">‹</button>
+                <img id="vMainImg" class="hidden" src="" alt="" />
+                <video id="vMainVideo" class="hidden" controls playsinline preload="metadata"></video>
+                <button class="v-arrow next" id="vNextStage" aria-label="Next">›</button>
+              </div>
+              <div class="filmstrip" id="vFilmstrip"></div>
+            </div>
+
+            <aside class="prop-pane">
+              <div class="prop-head">
+                <span data-i18n="PropHeader"></span>
+                <span class="st-tag idle" id="vMediaTypeTag"></span>
+              </div>
+              <div class="prop-sec" data-i18n="PropSectionFile"></div>
+              <table class="prop-table">
+                <tr><th data-i18n="PropFileName"></th><td class="mono" id="vFilename">—</td></tr>
+                <tr><th data-i18n="PropCapturedAt"></th><td id="vTime">—</td></tr>
+                <tr><th data-i18n="PropSize"></th><td id="vSize">—</td></tr>
+                <tr><th data-i18n="PropPath"></th><td class="mono" id="vPath">—</td></tr>
+                <tr><th data-i18n="PropStatus"></th><td id="vOnline">—</td></tr>
+              </table>
+
+              <div class="prop-sec" data-i18n="PropSectionLocation"></div>
+              <table class="prop-table">
+                <tr><th data-i18n="PropCoords"></th><td class="mono" id="vCoords">—</td></tr>
+              </table>
+
+              <div class="prop-sec" data-i18n="PropSectionCamera"></div>
+              <table class="prop-table">
+                <tr><th data-i18n="PropCamera"></th><td id="vCamera">—</td></tr>
+              </table>
+            </aside>
+          </div>
+        </section>
+
+        <!-- SCREEN 3: BACKUP / TASKS -->
+        <section class="screen" id="screen-backup">
+          <div class="toolbar">
+            <div class="tb-group">
+              <button class="tool-btn" id="refreshTasksBtn" data-i18n="BtnRefresh"></button>
+            </div>
+            <div class="tb-group" style="font-size:12px;color:var(--text-2);" id="wsStatusLabel"></div>
+          </div>
+
+          <div class="backup-body">
+            <div class="panel" id="activeTaskPanel">
+              <div class="panel-header">
+                <span id="activeTaskTitle" data-i18n="TaskActiveTitle"></span>
+                <div class="tb-group" id="activeTaskControls"></div>
+              </div>
+              <div class="running-inner" id="activeTaskBody"></div>
+            </div>
+
+            <div class="source-grid">
+              <form class="src-card" id="androidBackupForm">
+                <div class="src-card-head" data-i18n="TaskKindAndroidBackup"></div>
+                <div class="src-card-body">
+                  <div class="field-group full">
+                    <label for="abLibrary" data-i18n="FieldLibrary"></label>
+                    <select id="abLibrary" class="tool-select"></select>
+                  </div>
+                  <div class="field-group">
+                    <label for="abHost" data-i18n="FieldHost"></label>
+                    <input id="abHost" class="field-input" required />
+                  </div>
+                  <div class="field-group">
+                    <label for="abPort" data-i18n="FieldPort"></label>
+                    <input id="abPort" type="number" class="field-input" value="2121" required />
+                  </div>
+                  <div class="field-group">
+                    <label for="abUser" data-i18n="FieldUsername"></label>
+                    <input id="abUser" class="field-input" />
+                  </div>
+                  <div class="field-group">
+                    <label for="abPass" data-i18n="FieldPassword"></label>
+                    <input id="abPass" type="password" class="field-input" />
+                  </div>
+                  <div class="field-group">
+                    <label for="abDevice" data-i18n="FieldDeviceModel"></label>
+                    <input id="abDevice" class="field-input" value="Android" />
+                  </div>
+                  <div class="field-group">
+                    <label for="abAlbums" data-i18n="FieldAlbums"></label>
+                    <input id="abAlbums" class="field-input" value="/DCIM/Camera" required />
+                  </div>
+                </div>
+                <div class="src-card-foot">
+                  <button type="submit" class="tool-btn primary" data-i18n="BtnStartBackup"></button>
+                </div>
+              </form>
+
+              <form class="src-card" id="googleSyncForm">
+                <div class="src-card-head" data-i18n="TaskKindGooglePhotosSync"></div>
+                <div class="src-card-body">
+                  <div class="field-group full">
+                    <label for="gpLibrary" data-i18n="FieldLibrary"></label>
+                    <select id="gpLibrary" class="tool-select"></select>
+                  </div>
+                  <div class="field-group full">
+                    <label for="gpAuthData" data-i18n="FieldAuthData"></label>
+                    <input id="gpAuthData" type="password" class="field-input" />
+                  </div>
+                  <div class="field-group">
+                    <label for="gpProxy" data-i18n="FieldProxy"></label>
+                    <input id="gpProxy" class="field-input" />
+                  </div>
+                  <div class="field-group">
+                    <label for="gpThreads" data-i18n="FieldThreads"></label>
+                    <input id="gpThreads" type="number" class="field-input" value="2" min="1" max="16" />
+                  </div>
+                </div>
+                <div class="src-card-foot">
+                  <button type="submit" class="tool-btn primary" data-i18n="BtnStartSync"></button>
+                </div>
+              </form>
+            </div>
+
+            <div class="panel">
+              <div class="panel-header" data-i18n="TaskHistoryTitle"></div>
+              <div class="grid-wrap">
+                <table class="data-grid">
+                  <thead>
+                    <tr>
+                      <th data-i18n="TaskColKind"></th>
+                      <th data-i18n="TaskColLibrary"></th>
+                      <th data-i18n="TaskColState"></th>
+                      <th data-i18n="TaskColProgress"></th>
+                      <th data-i18n="TaskColResult"></th>
+                      <th data-i18n="TaskColStarted"></th>
+                      <th data-i18n="TaskColActions"></th>
+                    </tr>
+                  </thead>
+                  <tbody id="taskHistoryBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <footer class="statusbar">
+    <div class="sb-left">
+      <span id="sbLibrary">—</span>
+      <span class="sb-sep"></span>
+      <span id="sbCount">0</span>
+    </div>
+    <div class="sb-right">
+      <span id="sbWs"></span>
+    </div>
+  </footer>
+
+  <nav class="mobile-nav">
+    <button class="m-btn active" data-screen="gallery" data-i18n="TabGallery"></button>
+    <button class="m-btn" data-screen="viewer" data-i18n="TabViewer"></button>
+    <button class="m-btn" data-screen="backup" data-i18n="TabBackup"></button>
+  </nav>
+
+  <div class="toast" id="toast"></div>
+
+  <script src="/i18n.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -3,15 +3,16 @@ using PicHarbor.Server.Endpoints;
 namespace PicHarbor.Server.Auth;
 
 /// <summary>
-/// Enforces HttpOnly session-cookie authentication on all endpoints except <c>/api/health</c>
-/// and <c>/api/auth/login</c>.
+/// Enforces HttpOnly session-cookie authentication on all API endpoints (except <c>/api/health</c>
+/// and <c>/api/auth/login</c>) and <c>/gallery-assets/*</c>, while allowing the static web UI shell
+/// and locale files so unauthenticated users can reach the login screen.
 /// </summary>
 public sealed class AuthMiddleware(RequestDelegate next, SessionStore sessions)
 {
     public async Task InvokeAsync(HttpContext context)
     {
         PathString path = context.Request.Path;
-        if (IsPublicEndpoint(path))
+        if (IsPublicPath(path))
         {
             await next(context);
             return;
@@ -29,7 +30,13 @@ public sealed class AuthMiddleware(RequestDelegate next, SessionStore sessions)
         await next(context);
     }
 
-    private static bool IsPublicEndpoint(PathString path) =>
+    private static bool IsPublicPath(PathString path) =>
         path.Equals("/api/health", StringComparison.OrdinalIgnoreCase)
-        || path.Equals("/api/auth/login", StringComparison.OrdinalIgnoreCase);
+        || path.Equals("/api/auth/login", StringComparison.OrdinalIgnoreCase)
+        || path.Equals("/", StringComparison.OrdinalIgnoreCase)
+        || path.Equals("/index.html", StringComparison.OrdinalIgnoreCase)
+        || path.Equals("/app.css", StringComparison.OrdinalIgnoreCase)
+        || path.Equals("/app.js", StringComparison.OrdinalIgnoreCase)
+        || path.Equals("/i18n.js", StringComparison.OrdinalIgnoreCase)
+        || path.StartsWithSegments("/locales", StringComparison.OrdinalIgnoreCase);
 }
