@@ -1,0 +1,305 @@
+using Microsoft.AspNetCore.StaticFiles;
+using PicHarbor.AppServices.Search;
+using PicHarbor.Core.Journal;
+using PicHarbor.Core.Search;
+using PicHarbor.Core.Storage;
+using PicHarbor.Core.Util;
+using PicHarbor.Server.Storage;
+
+namespace PicHarbor.Server.Endpoints;
+
+public static class LibraryEndpoints
+{
+    private const int DefaultPageSize = 50;
+    private const int MaxPageSize = 500;
+    private static readonly FileExtensionContentTypeProvider ContentTypes = new();
+
+    public static IEndpointRouteBuilder MapLibraryEndpoints(this IEndpointRouteBuilder endpoints)
+    {
+        endpoints.MapGet("/api/libraries", (LibraryRootRegistry registry, ISearchCatalogReader catalogReader) =>
+        {
+            var items = registry.All.Select(root => new
+            {
+                id = root.Id,
+                name = root.Name,
+                available = catalogReader.HasArchiveOrCatalog(root.RootPath)
+            });
+
+            return Results.Ok(new { libraries = items });
+        });
+
+        endpoints.MapGet("/api/libraries/{libraryId}/gallery", (
+            string libraryId,
+            int? page,
+            int? pageSize,
+            string? sort,
+            bool? desc,
+            string? category,
+            LibraryRootRegistry registry,
+            ISearchCatalogReader catalogReader) =>
+        {
+            return ExecutePagedQuery(
+                libraryId,
+                registry,
+                catalogReader,
+                q: null,
+                from: null,
+                to: null,
+                type: "All (全部)",
+                camera: null,
+                hasGps: false,
+                includeHeic: true,
+                category: category,
+                sort: sort,
+                desc: desc ?? true,
+                page: page ?? 1,
+                pageSize: pageSize ?? DefaultPageSize);
+        });
+
+        endpoints.MapGet("/api/libraries/{libraryId}/search", (
+            string libraryId,
+            string? q,
+            string? from,
+            string? to,
+            string? type,
+            string? camera,
+            bool? hasGps,
+            bool? includeHeic,
+            string? category,
+            string? sort,
+            bool? desc,
+            int? page,
+            int? pageSize,
+            LibraryRootRegistry registry,
+            ISearchCatalogReader catalogReader) =>
+        {
+            return ExecutePagedQuery(
+                libraryId,
+                registry,
+                catalogReader,
+                q: q,
+                from: from,
+                to: to,
+                type: string.IsNullOrWhiteSpace(type) ? "All (全部)" : type,
+                camera: camera,
+                hasGps: hasGps ?? false,
+                includeHeic: includeHeic ?? true,
+                category: category,
+                sort: sort,
+                desc: desc ?? true,
+                page: page ?? 1,
+                pageSize: pageSize ?? DefaultPageSize);
+        });
+
+        endpoints.MapGet("/api/libraries/{libraryId}/items/{*relativePath}", (
+            string libraryId,
+            string? relativePath,
+            LibraryRootRegistry registry,
+            ISearchCatalogReader catalogReader) =>
+        {
+            if (!registry.TryGet(libraryId, out LibraryRoot? root))
+            {
+                return ApiError.Result(StatusCodes.Status404NotFound, "LIBRARY_NOT_FOUND", $"Library '{libraryId}' not found.");
+            }
+
+            if (!SafePathGuard.TryResolveInsideRoot(root!.RootPath, relativePath, out string resolvedPath))
+            {
+                return ApiError.Result(StatusCodes.Status400BadRequest, "PATH_TRAVERSAL_REJECTED", "Invalid or out-of-root item path.");
+            }
+
+            IReadOnlyList<ManifestSearchRow> rows;
+            try
+            {
+                rows = catalogReader.ReadLibrarySearchRows(root.RootPath);
+            }
+            catch (FileNotFoundException)
+            {
+                return ApiError.Result(StatusCodes.Status404NotFound, "DATABASE_NOT_FOUND", "Library catalog database not found.");
+            }
+
+            string normalizedTarget = NormalizeRelative(relativePath!);
+            ManifestSearchRow? match = rows.FirstOrDefault(r =>
+                string.Equals(NormalizeRelative(r.RelativePath), normalizedTarget, StringComparison.OrdinalIgnoreCase));
+
+            if (match is null)
+            {
+                return ApiError.Result(StatusCodes.Status404NotFound, "ITEM_NOT_FOUND", "Media item not found in library catalog.");
+            }
+
+            MediaType mediaType = MediaTypeClassifier.Classify(match.RelativePath);
+            return Results.Ok(new
+            {
+                libraryId = root.Id,
+                relativePath = NormalizeRelative(match.RelativePath),
+                fileName = Path.GetFileName(match.RelativePath),
+                mediaId = match.MediaId,
+                mediaType = mediaType.ToString().ToLowerInvariant(),
+                capturedAt = match.CapturedAt,
+                sizeBytes = match.SizeBytes,
+                sizeText = ByteSize.Humanize(match.SizeBytes),
+                cameraMake = match.CameraMake,
+                cameraModel = match.CameraModel,
+                gpsLatitude = match.GpsLatitude,
+                gpsLongitude = match.GpsLongitude,
+                isOffline = match.Availability != ReplicaState.Available,
+                fileExists = File.Exists(resolvedPath)
+            });
+        });
+
+        endpoints.MapGet("/api/libraries/{libraryId}/files/{*relativePath}", (
+            string libraryId,
+            string? relativePath,
+            LibraryRootRegistry registry,
+            HttpContext context) =>
+        {
+            if (!registry.TryGet(libraryId, out LibraryRoot? root))
+            {
+                return ApiError.Result(StatusCodes.Status404NotFound, "LIBRARY_NOT_FOUND", $"Library '{libraryId}' not found.");
+            }
+
+            if (!SafePathGuard.TryResolveInsideRoot(root!.RootPath, relativePath, out string resolvedPath))
+            {
+                return ApiError.Result(StatusCodes.Status400BadRequest, "PATH_TRAVERSAL_REJECTED", "Invalid or out-of-root file path.");
+            }
+
+            if (!File.Exists(resolvedPath))
+            {
+                return ApiError.Result(StatusCodes.Status404NotFound, "ITEM_NOT_FOUND", "File not found.");
+            }
+
+            string contentType = ContentTypes.TryGetContentType(resolvedPath, out string? detected)
+                ? detected
+                : "application/octet-stream";
+
+            context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+            return Results.File(
+                resolvedPath,
+                contentType: contentType,
+                fileDownloadName: Path.GetFileName(resolvedPath),
+                enableRangeProcessing: false);
+        });
+
+        return endpoints;
+    }
+
+    private static IResult ExecutePagedQuery(
+        string libraryId,
+        LibraryRootRegistry registry,
+        ISearchCatalogReader catalogReader,
+        string? q,
+        string? from,
+        string? to,
+        string type,
+        string? camera,
+        bool hasGps,
+        bool includeHeic,
+        string? category,
+        string? sort,
+        bool desc,
+        int page,
+        int pageSize)
+    {
+        if (!registry.TryGet(libraryId, out LibraryRoot? root))
+        {
+            return ApiError.Result(StatusCodes.Status404NotFound, "LIBRARY_NOT_FOUND", $"Library '{libraryId}' not found.");
+        }
+
+        if (page < 1 || pageSize < 1 || pageSize > MaxPageSize)
+        {
+            return ApiError.Result(StatusCodes.Status400BadRequest, "INVALID_QUERY", $"page must be >= 1 and pageSize must be between 1 and {MaxPageSize}.");
+        }
+
+        if (!catalogReader.HasArchiveOrCatalog(root!.RootPath))
+        {
+            return ApiError.Result(StatusCodes.Status404NotFound, "LIBRARY_UNAVAILABLE", "Library root directory is unavailable.");
+        }
+
+        IReadOnlyList<ManifestSearchRow> rows;
+        try
+        {
+            rows = catalogReader.ReadLibrarySearchRows(root.RootPath);
+        }
+        catch (FileNotFoundException)
+        {
+            return ApiError.Result(StatusCodes.Status404NotFound, "DATABASE_NOT_FOUND", "Library catalog database not found.");
+        }
+
+        SearchViewCategory viewCategory = ParseCategory(category);
+        SearchSortMode sortMode = ParseSortMode(sort);
+
+        var request = new SearchQueryRequest(
+            ArchivePath: root.RootPath,
+            FromDate: from,
+            ToDate: to,
+            SelectedType: type,
+            CameraFilter: camera,
+            HasGpsOnly: hasGps,
+            IncludeHeic: includeHeic,
+            FileNameKeyword: q,
+            Category: viewCategory);
+
+        SearchQuerySnapshot snapshot = SearchQueryService.ExecuteQuery(rows, request);
+        SearchQueryService.SortHits(snapshot.Hits, snapshot.DisplayByPath, sortMode, desc);
+
+        int total = snapshot.Hits.Count;
+        int offset = (page - 1) * pageSize;
+        int take = offset >= total ? 0 : Math.Min(pageSize, total - offset);
+
+        var pageHits = new List<object>(take);
+        for (int i = 0; i < take; i++)
+        {
+            MediaSearchHit hit = snapshot.Hits[offset + i];
+            string rel = NormalizeRelative(hit.RelativePath);
+            snapshot.DisplayByPath.TryGetValue(hit.RelativePath, out SearchDisplayMeta? meta);
+
+            pageHits.Add(new
+            {
+                relativePath = rel,
+                fileName = Path.GetFileName(hit.RelativePath),
+                mediaId = hit.MediaId,
+                selectionKey = hit.SelectionKey,
+                capturedAt = hit.CapturedAt,
+                sizeBytes = hit.SizeBytes,
+                sizeText = ByteSize.Humanize(hit.SizeBytes),
+                mediaType = hit.Type.ToString().ToLowerInvariant(),
+                cameraModel = meta?.Camera ?? "",
+                gpsCoordinates = meta?.Gps ?? "",
+                isLivePhoto = snapshot.LivePairKeys.Contains(hit.SelectionKey),
+                isOffline = hit.Availability != ReplicaState.Available
+            });
+        }
+
+        return Results.Ok(new
+        {
+            libraryId = root.Id,
+            page,
+            pageSize,
+            totalCount = total,
+            hasMore = offset + take < total,
+            cameraModels = snapshot.CameraModels,
+            items = pageHits
+        });
+    }
+
+    private static SearchViewCategory ParseCategory(string? value) =>
+        value?.Trim().ToLowerInvariant() switch
+        {
+            "video" or "videos" or "videoonly" => SearchViewCategory.VideoOnly,
+            "photo" or "photos" or "photoandlive" => SearchViewCategory.PhotoAndLive,
+            "screenshot" or "screenshots" => SearchViewCategory.Screenshot,
+            _ => SearchViewCategory.All
+        };
+
+    private static SearchSortMode ParseSortMode(string? value) =>
+        value?.Trim().ToLowerInvariant() switch
+        {
+            "name" or "filename" => SearchSortMode.FileName,
+            "size" => SearchSortMode.Size,
+            "type" or "mediatype" => SearchSortMode.MediaType,
+            "camera" => SearchSortMode.Camera,
+            _ => SearchSortMode.Captured
+        };
+
+    private static string NormalizeRelative(string path) =>
+        path.Replace('\\', '/').TrimStart('/');
+}

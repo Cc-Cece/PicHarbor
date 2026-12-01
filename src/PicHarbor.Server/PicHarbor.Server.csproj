@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>PicHarbor.Server</RootNamespace>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">win-x64</RuntimeIdentifier>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PicHarbor.AppServices\PicHarbor.AppServices.csproj" />
+    <ProjectReference Include="..\PicHarbor.Core\PicHarbor.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Reuse the existing gallery WebAssets from PicHarbor.Gui without duplicating or modifying them. -->
+    <Content Include="..\PicHarbor.Gui\WebAssets\gallery\**\*">
+      <Link>WebAssets\gallery\%(RecursiveDir)%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+</Project>
