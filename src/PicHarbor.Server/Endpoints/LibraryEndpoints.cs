@@ -196,6 +196,77 @@ public static class LibraryEndpoints
                 enableRangeProcessing: false);
         });
 
+        endpoints.MapGet("/api/libraries/{libraryId}/pending", (
+            string libraryId,
+            LibraryRootRegistry registry,
+            ISearchCatalogReader catalogReader) =>
+        {
+            if (!registry.TryGet(libraryId, out LibraryRoot? root))
+            {
+                return ApiError.Result(StatusCodes.Status404NotFound, "LIBRARY_NOT_FOUND", $"Library '{libraryId}' not found.");
+            }
+
+            return Results.Ok(BuildPendingListResponse(root!, catalogReader));
+        });
+
+        endpoints.MapPut("/api/libraries/{libraryId}/pending", (
+            string libraryId,
+            UpdatePendingListRequest? request,
+            LibraryRootRegistry registry,
+            ISearchCatalogReader catalogReader) =>
+        {
+            if (!registry.TryGet(libraryId, out LibraryRoot? root))
+            {
+                return ApiError.Result(StatusCodes.Status404NotFound, "LIBRARY_NOT_FOUND", $"Library '{libraryId}' not found.");
+            }
+
+            if (request is null)
+            {
+                return ApiError.Result(StatusCodes.Status400BadRequest, "INVALID_REQUEST", "Request body is required.");
+            }
+
+            if (!Directory.Exists(root!.RootPath))
+            {
+                return ApiError.Result(StatusCodes.Status404NotFound, "LIBRARY_UNAVAILABLE", "Library root directory is unavailable.");
+            }
+
+            using TransferJournal journal = TransferJournal.Open(root.RootPath);
+
+            if (request.Clear)
+            {
+                journal.ClearGooglePhotosManualSelections();
+            }
+
+            if (request.Remove is { Length: > 0 })
+            {
+                string[] toRemove = request.Remove
+                    .Where(p => !string.IsNullOrWhiteSpace(p))
+                    .Select(NormalizePendingKey)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToArray();
+                if (toRemove.Length > 0)
+                {
+                    journal.BatchRemoveGooglePhotosManualSelections(toRemove);
+                    journal.CascadeRemoveOrphanedGooglePhotosAutofills();
+                }
+            }
+
+            if (request.Add is { Length: > 0 })
+            {
+                string[] toAdd = request.Add
+                    .Where(p => !string.IsNullOrWhiteSpace(p))
+                    .Select(NormalizePendingKey)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToArray();
+                if (toAdd.Length > 0)
+                {
+                    journal.BatchAddGooglePhotosManualSelections(toAdd, isAutofilled: false);
+                }
+            }
+
+            return Results.Ok(BuildPendingListResponse(root, catalogReader));
+        });
+
         return endpoints;
     }
 
@@ -243,6 +314,9 @@ public static class LibraryEndpoints
 
         SearchViewCategory viewCategory = ParseCategory(category);
         SearchSortMode sortMode = ParseSortMode(sort);
+        IReadOnlySet<string>? pendingKeys = viewCategory == SearchViewCategory.PendingTransfer
+            ? ReadPendingSelectionKeys(root.RootPath)
+            : null;
 
         var request = new SearchQueryRequest(
             ArchivePath: root.RootPath,
@@ -253,7 +327,8 @@ public static class LibraryEndpoints
             HasGpsOnly: hasGps,
             IncludeHeic: includeHeic,
             FileNameKeyword: q,
-            Category: viewCategory);
+            Category: viewCategory,
+            PendingSelectionKeys: pendingKeys);
 
         SearchQuerySnapshot snapshot = SearchQueryService.ExecuteQuery(rows, request);
         SearchQueryService.SortHits(snapshot.Hits, snapshot.DisplayByPath, sortMode, desc);
@@ -307,6 +382,7 @@ public static class LibraryEndpoints
             "video" or "videos" or "videoonly" => SearchViewCategory.VideoOnly,
             "photo" or "photos" or "photoandlive" => SearchViewCategory.PhotoAndLive,
             "screenshot" or "screenshots" => SearchViewCategory.Screenshot,
+            "pending" or "pendingtransfer" => SearchViewCategory.PendingTransfer,
             _ => SearchViewCategory.All
         };
 
@@ -364,4 +440,112 @@ public static class LibraryEndpoints
             streamUrl = $"/api/libraries/{Uri.EscapeDataString(libraryId)}/stream/{encodedPath}"
         };
     }
+
+    private static string NormalizePendingKey(string key)
+    {
+        string trimmed = key.Trim();
+        return trimmed.StartsWith("#media/", StringComparison.OrdinalIgnoreCase)
+            ? trimmed
+            : NormalizeRelative(trimmed);
+    }
+
+    private static HashSet<string> ReadPendingSelectionKeys(string rootPath)
+    {
+        if (!Directory.Exists(rootPath))
+        {
+            return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        try
+        {
+            using TransferJournal journal = TransferJournal.OpenReadOnly(rootPath);
+            return journal.GetGooglePhotosManualSelections();
+        }
+        catch (FileNotFoundException)
+        {
+            return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        }
+    }
+
+    private static object BuildPendingListResponse(LibraryRoot root, ISearchCatalogReader catalogReader)
+    {
+        Dictionary<string, bool> autofilledMap;
+        if (!Directory.Exists(root.RootPath))
+        {
+            autofilledMap = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        }
+        else
+        {
+            try
+            {
+                using TransferJournal journal = TransferJournal.OpenReadOnly(root.RootPath);
+                autofilledMap = journal.GetGooglePhotosManualSelectionsWithAutofilled();
+            }
+            catch (FileNotFoundException)
+            {
+                autofilledMap = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            }
+        }
+
+        var rowByKey = new Dictionary<string, ManifestSearchRow>(StringComparer.OrdinalIgnoreCase);
+        var rowByPath = new Dictionary<string, ManifestSearchRow>(StringComparer.OrdinalIgnoreCase);
+        if (autofilledMap.Count > 0 && catalogReader.HasArchiveOrCatalog(root.RootPath))
+        {
+            try
+            {
+                foreach (ManifestSearchRow row in catalogReader.ReadLibrarySearchRows(root.RootPath))
+                {
+                    rowByKey.TryAdd(SelectionKeyOf(row), row);
+                    rowByPath.TryAdd(NormalizeRelative(row.RelativePath), row);
+                }
+            }
+            catch (FileNotFoundException)
+            {
+            }
+        }
+
+        var keys = new List<string>(autofilledMap.Count);
+        var items = new List<object>(autofilledMap.Count);
+        foreach ((string rawKey, bool isAutofilled) in autofilledMap.OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            string key = NormalizePendingKey(rawKey);
+            keys.Add(key);
+
+            ManifestSearchRow? row = null;
+            if (!rowByKey.TryGetValue(key, out row))
+            {
+                rowByPath.TryGetValue(key, out row);
+            }
+
+            string rel = row is not null ? NormalizeRelative(row.RelativePath) : key;
+            MediaType mediaType = MediaTypeClassifier.Classify(rel);
+            long sizeBytes = row?.SizeBytes ?? 0;
+
+            items.Add(new
+            {
+                selectionKey = row is not null ? SelectionKeyOf(row) : key,
+                key,
+                relativePath = rel,
+                fileName = Path.GetFileName(rel),
+                mediaType = mediaType.ToString().ToLowerInvariant(),
+                capturedAt = row?.CapturedAt,
+                sizeBytes,
+                sizeText = ByteSize.Humanize(sizeBytes),
+                isAutofilled
+            });
+        }
+
+        return new
+        {
+            libraryId = root.Id,
+            count = keys.Count,
+            keys,
+            items
+        };
+    }
+
+    public sealed record UpdatePendingListRequest(
+        string[]? Add = null,
+        string[]? Remove = null,
+        bool Clear = false);
 }

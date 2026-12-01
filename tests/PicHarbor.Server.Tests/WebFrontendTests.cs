@@ -31,7 +31,10 @@ public sealed class WebFrontendTests
             "/js/api.js",
             "/js/i18n.js",
             "/js/shell-store.js",
-            "/js/views/settings-view.js"
+            "/js/views/gallery-view.js",
+            "/js/views/settings-view.js",
+            "/js/components/lightbox.js",
+            "/js/components/manual-modal.js"
         })
         {
             HttpResponseMessage resp = await client.GetAsync(asset, ct);
@@ -204,8 +207,46 @@ public sealed class WebFrontendTests
         apiJs.ShouldContain("/api/settings");
         apiJs.ShouldContain("/api/settings/preferences");
         apiJs.ShouldContain("/api/auth/change-password");
+        apiJs.ShouldContain("/pending");
         storeJs.ShouldContain("showTaskBall");
         storeJs.ShouldContain("setTheme");
         storeJs.ShouldContain("updatePreferences");
+        storeJs.ShouldContain("loadPending");
+    }
+
+    [Fact]
+    public async Task GalleryView_BridgesSweetAlbumPendingListLightboxAndH264Compat()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        await using ServerTestHost host = await ServerTestHost.StartAsync(ct);
+        using HttpClient client = host.CreateClient(out _);
+
+        string galleryJs = await (await client.GetAsync("/js/views/gallery-view.js", ct)).Content.ReadAsStringAsync(ct);
+        string lightboxJs = await (await client.GetAsync("/js/components/lightbox.js", ct)).Content.ReadAsStringAsync(ct);
+        string manualJs = await (await client.GetAsync("/js/components/manual-modal.js", ct)).Content.ReadAsStringAsync(ct);
+        string storeJs = await (await client.GetAsync("/js/shell-store.js", ct)).Content.ReadAsStringAsync(ct);
+
+        // Gallery bridges /gallery-assets/sweet-album.js + preserves scroll + subscribes to ShellStore events
+        galleryJs.ShouldContain("/gallery-assets/sweet-album.js");
+        galleryJs.ShouldContain("/gallery-assets/sweet-album.css");
+        galleryJs.ShouldContain("store.on(\"nav\"");
+        galleryJs.ShouldContain("store.on(\"root\"");
+        galleryJs.ShouldContain("store.on(\"lang\"");
+        galleryJs.ShouldContain("store.on(\"pending\"");
+        galleryJs.ShouldContain("savedGridScroll");
+
+        // Lightbox supports HEVC -> ?compat=h264 fallback, Live Photo playback, filmstrip, and properties panel
+        lightboxJs.ShouldContain("compat=h264");
+        lightboxJs.ShouldContain("hvc1");
+        lightboxJs.ShouldContain("lb-filmstrip");
+        lightboxJs.ShouldContain("lb-props");
+        lightboxJs.ShouldContain("liveVideo");
+
+        // Unified pending modal wired to ShellStore persistence
+        manualJs.ShouldContain("store.removePending");
+        manualJs.ShouldContain("store.clearPending");
+
+        // Task ball strictly hidden on gallery tab
+        storeJs.ShouldContain("this.tab !== \"gallery\"");
     }
 }

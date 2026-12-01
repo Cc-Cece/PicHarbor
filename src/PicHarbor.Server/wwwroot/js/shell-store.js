@@ -1,4 +1,4 @@
-import { settingsApi } from "./api.js";
+import { libraryApi, settingsApi } from "./api.js";
 
 const THEME_KEY = "picharbor-theme";
 const VALID_TABS = new Set(["backup", "gallery", "sync", "settings"]);
@@ -57,6 +57,7 @@ class ShellStore extends EventTarget {
 
     // Cross-page coordination state (shared with Rounds 2-4)
     this.pendingKeys = new Set();
+    this.pendingItems = [];
     this.activeModals = new Set();
     this.hasVisibleTaskCard = false;
 
@@ -216,6 +217,76 @@ class ShellStore extends EventTarget {
   setProxyValue(proxy) {
     this.preferences = { ...this.preferences, googlePhotosProxy: proxy || "" };
     this.emit("preferences", this.preferences);
+  }
+
+  isPending(itemOrKey) {
+    if (!itemOrKey) return false;
+    if (typeof itemOrKey === "string") {
+      return this.pendingKeys.has(itemOrKey);
+    }
+    return (
+      (itemOrKey.selectionKey && this.pendingKeys.has(itemOrKey.selectionKey)) ||
+      (itemOrKey.relativePath && this.pendingKeys.has(itemOrKey.relativePath))
+    );
+  }
+
+  async loadPending(libraryId = this.primaryRootId) {
+    if (!libraryId) {
+      this.#applyPendingResponse({ keys: [], items: [] });
+      return this.pendingItems;
+    }
+    const data = await libraryApi.getPending(libraryId);
+    this.#applyPendingResponse(data);
+    return this.pendingItems;
+  }
+
+  async addPending(keys, libraryId = this.primaryRootId) {
+    if (!libraryId || !keys?.length) return this.pendingItems;
+    const data = await libraryApi.updatePending(libraryId, { add: keys });
+    this.#applyPendingResponse(data);
+    return this.pendingItems;
+  }
+
+  async removePending(keys, libraryId = this.primaryRootId) {
+    if (!libraryId || !keys?.length) return this.pendingItems;
+    const data = await libraryApi.updatePending(libraryId, { remove: keys });
+    this.#applyPendingResponse(data);
+    return this.pendingItems;
+  }
+
+  async togglePending(itemOrKey, libraryId = this.primaryRootId) {
+    if (!libraryId || !itemOrKey) return this.pendingItems;
+    const key = typeof itemOrKey === "string" ? itemOrKey : itemOrKey.selectionKey || itemOrKey.relativePath;
+    if (!key) return this.pendingItems;
+    if (this.isPending(itemOrKey)) {
+      const toRemove = typeof itemOrKey === "string"
+        ? [key]
+        : [itemOrKey.selectionKey, itemOrKey.relativePath].filter(Boolean);
+      return this.removePending(toRemove, libraryId);
+    }
+    return this.addPending([key], libraryId);
+  }
+
+  async clearPending(libraryId = this.primaryRootId) {
+    if (!libraryId) return this.pendingItems;
+    const data = await libraryApi.updatePending(libraryId, { clear: true });
+    this.#applyPendingResponse(data);
+    return this.pendingItems;
+  }
+
+  #applyPendingResponse(data) {
+    const keys = Array.isArray(data?.keys) ? data.keys : [];
+    const items = Array.isArray(data?.items) ? data.items : [];
+    const nextSet = new Set();
+    for (const k of keys) nextSet.add(k);
+    for (const it of items) {
+      if (it.key) nextSet.add(it.key);
+      if (it.selectionKey) nextSet.add(it.selectionKey);
+      if (it.relativePath) nextSet.add(it.relativePath);
+    }
+    this.pendingKeys = nextSet;
+    this.pendingItems = items;
+    this.emit("pending", { count: items.length, keys: this.pendingKeys, items: this.pendingItems });
   }
 
   openModal(name) {

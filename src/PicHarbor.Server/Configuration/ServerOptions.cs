@@ -34,6 +34,11 @@ public sealed class ServerOptions
     public string ThumbnailCacheDir { get; set; } = "";
 
     /// <summary>
+    /// Maximum on-disk size in bytes for the H.264 compatibility transcode cache (default 2 GiB).
+    /// </summary>
+    public long TranscodeCacheMaxBytes { get; set; } = 2L * 1024 * 1024 * 1024;
+
+    /// <summary>
     /// Directory for persisted server-local settings (e.g. first-run password hash).
     /// Defaults to a <c>PicHarbor/server</c> folder under the OS local application data directory.
     /// </summary>

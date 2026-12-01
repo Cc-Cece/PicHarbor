@@ -52,10 +52,18 @@ public sealed class DeploymentPackagingTests
         dockerfile.ShouldContain("USER app");
         dockerfile.ShouldContain("HEALTHCHECK");
         dockerfile.ShouldContain("/api/health");
-        dockerfile.ShouldContain("libheif-examples");
+        dockerfile.ShouldContain("libheif1");
+        dockerfile.ShouldContain("ffmpeg");
         dockerfile.ShouldContain("fetch_python_runtime.py");
         dockerfile.ShouldContain("PicHarbor__DataDir=/data/config");
         dockerfile.ShouldContain("VOLUME");
+
+        string noticesPath = Path.Combine(repoRoot, "THIRD_PARTY_NOTICES.md");
+        File.Exists(noticesPath).ShouldBeTrue();
+        string notices = File.ReadAllText(noticesPath);
+        notices.ShouldContain("libheif");
+        notices.ShouldContain("libde265");
+        notices.ShouldContain("FFmpeg");
 
         string composePath = Path.Combine(repoRoot, "docker-compose.yml");
         File.Exists(composePath).ShouldBeTrue();

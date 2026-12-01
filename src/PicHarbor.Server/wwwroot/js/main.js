@@ -1,6 +1,7 @@
 import { authApi, runCommand, setUnauthorizedHandler } from "./api.js";
 import { detectDefaultLocale, loadLocale, onLocaleChange, t, tError } from "./i18n.js";
 import { store } from "./shell-store.js";
+import { initGalleryView } from "./views/gallery-view.js";
 import { initSettingsView } from "./views/settings-view.js";
 
 function renderShellNav() {
@@ -58,6 +59,7 @@ function renderAuthOverlay() {
 
 async function bootstrapAuthenticatedData() {
   await Promise.all([store.loadSettings(), store.loadPreferences()]);
+  await store.loadPending().catch(() => {});
 }
 
 function initAuthOverlay() {
@@ -152,12 +154,19 @@ async function boot() {
 
   initTopBar();
   initAuthOverlay();
+  initGalleryView();
   initSettingsView();
 
   store.on("nav", renderShellNav);
   store.on("theme", renderThemeButton);
   store.on("auth", renderAuthOverlay);
-  onLocaleChange(renderThemeButton);
+  store.on("root", () => {
+    if (store.authenticated) store.loadPending().catch(() => {});
+  });
+  onLocaleChange((lang) => {
+    renderThemeButton();
+    store.emit("lang", lang);
+  });
 
   setUnauthorizedHandler(() => {
     store.setAuthState({ authenticated: false, setupRequired: false });

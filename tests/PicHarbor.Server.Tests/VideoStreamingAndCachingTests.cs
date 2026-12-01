@@ -1,6 +1,9 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using PicHarbor.Server.Media;
 using Shouldly;
 using Xunit;
 
@@ -84,5 +87,54 @@ public sealed class VideoStreamingAndCachingTests
         secondReq.Headers.IfNoneMatch.Add(new EntityTagHeaderValue(first.Headers.ETag!.Tag));
         HttpResponseMessage second = await client.SendAsync(secondReq, ct);
         second.StatusCode.ShouldBe(HttpStatusCode.NotModified);
+    }
+
+    [Fact]
+    public async Task StreamEndpoint_CompatH264_TranscodesHevcCachesAndSupportsRangeRequests()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        byte[] fakeMp4Bytes = Enumerable.Range(0, 512).Select(i => (byte)((i * 7) & 0xFF)).ToArray();
+        var fakeProcessor = new FakeTranscodeProcessor(fakeMp4Bytes);
+
+        await using ServerTestHost host = await ServerTestHost.StartAsync(
+            ct,
+            configureServices: services => services.Replace(ServiceDescriptor.Singleton<IVideoMediaProcessor>(fakeProcessor)));
+        using HttpClient client = host.CreateClient(out _);
+
+        (await host.LoginAsync(client, ServerTestHost.TestPassword, ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        // First ?compat=h264 request triggers lazy transcode and returns video/mp4
+        HttpResponseMessage first = await client.GetAsync("/api/libraries/main/stream/2024-09/B.MOV?compat=h264", ct);
+        first.StatusCode.ShouldBe(HttpStatusCode.OK);
+        first.Content.Headers.ContentType!.MediaType.ShouldBe("video/mp4");
+        (await first.Content.ReadAsByteArrayAsync(ct)).ShouldBe(fakeMp4Bytes);
+        fakeProcessor.TranscodeCalls.ShouldBe(1);
+
+        // Second request hits disk transcode cache and serves HTTP 206 Range without re-transcoding
+        using var rangeReq = new HttpRequestMessage(HttpMethod.Get, "/api/libraries/main/stream/2024-09/B.MOV?compat=h264");
+        rangeReq.Headers.Range = new RangeHeaderValue(64, 127);
+        HttpResponseMessage partial = await client.SendAsync(rangeReq, ct);
+        partial.StatusCode.ShouldBe(HttpStatusCode.PartialContent);
+        partial.Content.Headers.ContentType!.MediaType.ShouldBe("video/mp4");
+        (await partial.Content.ReadAsByteArrayAsync(ct)).ShouldBe(fakeMp4Bytes[64..128]);
+        fakeProcessor.TranscodeCalls.ShouldBe(1);
+    }
+
+    private sealed class FakeTranscodeProcessor(byte[] transcodedMp4) : IVideoMediaProcessor
+    {
+        public int TranscodeCalls { get; private set; }
+
+        public bool IsAvailable => true;
+
+        public DetectedVideoCodec ProbeVideoCodec(string videoPath) => DetectedVideoCodec.Hevc;
+
+        public bool TryExtractPosterFrame(string videoPath, Stream outputJpegStream) => false;
+
+        public async Task<bool> TranscodeToH264Async(string inputPath, string outputMp4Path, CancellationToken ct)
+        {
+            TranscodeCalls++;
+            await File.WriteAllBytesAsync(outputMp4Path, transcodedMp4, ct);
+            return true;
+        }
     }
 }

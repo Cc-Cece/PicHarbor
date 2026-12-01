@@ -1,0 +1,820 @@
+import { libraryApi, runCommand } from "../api.js";
+import { applyDom, getLocale, t, tError } from "../i18n.js";
+import { store } from "../shell-store.js";
+import { bindVideoCompatFallback, openLightbox } from "../components/lightbox.js";
+import { openManualModal } from "../components/manual-modal.js";
+
+const PAGE_SIZE = 200;
+
+let SweetAlbumCtor = null;
+let sweetCssLoaded = false;
+
+async function ensureSweetAlbum() {
+  if (!sweetCssLoaded) {
+    sweetCssLoaded = true;
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = "/gallery-assets/sweet-album.css";
+    document.head.appendChild(link);
+  }
+  if (!SweetAlbumCtor) {
+    const mod = await import("/gallery-assets/sweet-album.js");
+    SweetAlbumCtor = mod.SweetAlbum;
+  }
+  return SweetAlbumCtor;
+}
+
+function toSweetLocale(lang) {
+  if (!lang) return "zh-CN";
+  if (lang.startsWith("en")) return "en";
+  if (lang === "zh-HK") return "zh-HK";
+  return "zh-CN";
+}
+
+function resolveEffectiveTheme() {
+  if (store.theme === "dark" || store.theme === "light") return store.theme;
+  return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
+function computeDateRange(preset, customFrom, customTo) {
+  const now = new Date();
+  const fmt = (d) => d.toISOString().slice(0, 10);
+  if (preset === "thisYear") {
+    return { from: `${now.getFullYear()}-01-01`, to: fmt(now) };
+  }
+  if (preset === "lastYear") {
+    const y = now.getFullYear() - 1;
+    return { from: `${y}-01-01`, to: `${y}-12-31` };
+  }
+  if (preset === "last90") {
+    const d = new Date(now);
+    d.setDate(d.getDate() - 90);
+    return { from: fmt(d), to: fmt(now) };
+  }
+  if (preset === "last30") {
+    const d = new Date(now);
+    d.setDate(d.getDate() - 30);
+    return { from: fmt(d), to: fmt(now) };
+  }
+  if (preset === "custom") {
+    return { from: customFrom || "", to: customTo || "" };
+  }
+  return { from: "", to: "" };
+}
+
+function albumSortOptions(sort, desc) {
+  const flat = sort !== "captured";
+  return {
+    order: flat ? "keep" : desc ? "desc" : "asc",
+    headerHeight: flat ? 0 : 40,
+    groupSpacing: flat ? 8 : 18
+  };
+}
+
+function mapApiItemToAlbumPhoto(libraryId, item) {
+  const ext = (item.fileName || item.relativePath || "").split(".").pop()?.toUpperCase() || "IMG";
+  return {
+    id: item.selectionKey || item.relativePath,
+    selectionKey: item.selectionKey || item.relativePath,
+    relativePath: item.relativePath,
+    fileName: item.fileName,
+    mediaType: item.mediaType,
+    capturedAt: item.capturedAt,
+    takenAt: item.capturedAt || "1970-01-01T00:00:00Z",
+    sizeBytes: item.sizeBytes,
+    sizeText: item.sizeText,
+    cameraModel: item.cameraModel || "",
+    gpsCoordinates: item.gpsCoordinates || "",
+    isLivePhoto: Boolean(item.isLivePhoto),
+    liveVideo: item.liveVideo || null,
+    isVideo: item.mediaType === "video",
+    isOffline: Boolean(item.isOffline),
+    format: ext,
+    width: 400,
+    height: 300,
+    thumbUrl: libraryApi.thumbUrl(libraryId, item.relativePath, "md"),
+    url: libraryApi.thumbUrl(libraryId, item.relativePath, "xl"),
+    isPending: store.isPending(item)
+  };
+}
+
+export function initGalleryView() {
+  const sidebar = document.getElementById("gallerySidebar");
+  const canvas = document.getElementById("galleryCanvas");
+  if (!sidebar || !canvas) return;
+
+  const state = {
+    libraryId: null,
+    loadedForRoot: null,
+    category: "all",
+    q: "",
+    type: "",
+    datePreset: "all",
+    fromDate: "",
+    toDate: "",
+    camera: "",
+    sort: "captured",
+    desc: true,
+    viewMode: "grid",
+    page: 1,
+    totalCount: 0,
+    hasMore: false,
+    loading: false,
+    cameraModels: [],
+    items: [],
+    savedGridScroll: 0,
+    savedTableScroll: 0,
+    wasActive: false,
+    querySeq: 0
+  };
+
+  let album = null;
+  let searchTimer = null;
+  let livePreviewEl = null;
+  let livePreviewCleanup = null;
+
+  // Build Sidebar DOM
+  sidebar.innerHTML = `
+    <div class="side-head" data-i18n="GalleryNavHeader"></div>
+    <button type="button" class="side-item active" data-gallery-cat="all" data-i18n="CatAll"></button>
+    <button type="button" class="side-item" data-gallery-cat="video" data-i18n="CatVideos"></button>
+    <button type="button" class="side-item" data-gallery-cat="photo" data-i18n="CatPhotosLive"></button>
+    <button type="button" class="side-item" data-gallery-cat="screenshot" data-i18n="CatScreenshots"></button>
+    <button type="button" class="side-item" data-gallery-cat="pending" id="galCatPendingBtn"></button>
+    <div class="side-spacer"></div>
+    <div class="side-foot">
+      <button type="button" class="tool-btn full-width" id="galOpenPendingModalBtn"></button>
+    </div>
+  `;
+
+  // Build Canvas DOM
+  canvas.innerHTML = `
+    <div class="gal-shell">
+      <div class="gal-toolbar">
+        <div class="gal-row">
+          <input type="search" class="field-input gal-search" id="galSearchInput" data-i18n-placeholder="SearchBoxHint" />
+          <span class="gal-summary mono" id="galSummary"></span>
+          <select class="field-select" id="galSortSelect">
+            <option value="captured" data-i18n="SortByCaptured"></option>
+            <option value="name" data-i18n="SortByName"></option>
+            <option value="size" data-i18n="SortBySize"></option>
+            <option value="type" data-i18n="SortByType"></option>
+            <option value="camera" data-i18n="SortByCamera"></option>
+          </select>
+          <button type="button" class="tool-btn" id="galSortDirBtn"></button>
+          <div class="btn-group">
+            <button type="button" class="tool-btn active" data-gal-view="grid" data-i18n="TabGalleryView"></button>
+            <button type="button" class="tool-btn" data-gal-view="table" data-i18n="TabTableView"></button>
+          </div>
+          <button type="button" class="tool-btn" id="galRefreshBtn" data-i18n="BtnRefresh"></button>
+        </div>
+        <div class="gal-row gal-filters">
+          <label class="gal-filter-item">
+            <span data-i18n="FilterTypeLabelShort"></span>
+            <select class="field-select" id="galTypeSelect">
+              <option value="" data-i18n="FilterAllTypes"></option>
+              <option value="Photo" data-i18n="FilterPhotos"></option>
+              <option value="Video" data-i18n="FilterVideos"></option>
+              <option value="Live" data-i18n="FilterLivePhotos"></option>
+              <option value="Screenshot" data-i18n="FilterScreenshots"></option>
+            </select>
+          </label>
+          <label class="gal-filter-item">
+            <span data-i18n="FilterDateLabelShort"></span>
+            <select class="field-select" id="galDatePresetSelect">
+              <option value="all" data-i18n="DatePresetAll"></option>
+              <option value="thisYear" data-i18n="DatePresetThisYear"></option>
+              <option value="lastYear" data-i18n="DatePresetLastYear"></option>
+              <option value="last90" data-i18n="DatePreset90"></option>
+              <option value="last30" data-i18n="DatePreset30"></option>
+              <option value="custom" data-i18n="DatePresetCustom"></option>
+            </select>
+          </label>
+          <div class="gal-custom-dates hidden" id="galCustomDates">
+            <input type="date" class="field-input" id="galFromDate" />
+            <span>–</span>
+            <input type="date" class="field-input" id="galToDate" />
+          </div>
+          <label class="gal-filter-item">
+            <span data-i18n="FilterDeviceLabelShort"></span>
+            <select class="field-select" id="galCameraSelect">
+              <option value="" data-i18n="CameraAllModels"></option>
+            </select>
+          </label>
+          <button type="button" class="tool-btn" id="galResetBtn" data-i18n="BtnResetFilters"></button>
+        </div>
+      </div>
+
+      <div class="gal-stage">
+        <div class="gal-status hidden" id="galStatus"></div>
+        <div class="gal-album-host" id="galleryAlbumHost"></div>
+        <div class="gal-table-wrap hidden" id="galTableWrap">
+          <table class="data-table gal-table">
+            <thead>
+              <tr>
+                <th></th>
+                <th data-i18n="PropFileName"></th>
+                <th data-i18n="PropCapturedAt"></th>
+                <th class="num" data-i18n="PropSize"></th>
+                <th data-i18n="PropCamera"></th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="galTableBody"></tbody>
+          </table>
+          <div class="gal-table-foot hidden" id="galTableFoot">
+            <button type="button" class="tool-btn" id="galLoadMoreBtn" data-i18n="BtnLoadMore"></button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  applyDom(sidebar);
+  applyDom(canvas);
+
+  const els = {
+    pendingCatBtn: document.getElementById("galCatPendingBtn"),
+    openPendingModalBtn: document.getElementById("galOpenPendingModalBtn"),
+    searchInput: document.getElementById("galSearchInput"),
+    summary: document.getElementById("galSummary"),
+    sortSelect: document.getElementById("galSortSelect"),
+    sortDirBtn: document.getElementById("galSortDirBtn"),
+    refreshBtn: document.getElementById("galRefreshBtn"),
+    typeSelect: document.getElementById("galTypeSelect"),
+    datePresetSelect: document.getElementById("galDatePresetSelect"),
+    customDates: document.getElementById("galCustomDates"),
+    fromDate: document.getElementById("galFromDate"),
+    toDate: document.getElementById("galToDate"),
+    cameraSelect: document.getElementById("galCameraSelect"),
+    resetBtn: document.getElementById("galResetBtn"),
+    status: document.getElementById("galStatus"),
+    albumHost: document.getElementById("galleryAlbumHost"),
+    tableWrap: document.getElementById("galTableWrap"),
+    tableBody: document.getElementById("galTableBody"),
+    tableFoot: document.getElementById("galTableFoot"),
+    loadMoreBtn: document.getElementById("galLoadMoreBtn")
+  };
+
+  function renderStaticTexts() {
+    applyDom(sidebar);
+    applyDom(canvas);
+    const pendingCount = store.pendingItems.length;
+    els.pendingCatBtn.textContent = `${t("PendingList")} (${pendingCount})`;
+    els.openPendingModalBtn.textContent = `${t("BtnViewTransferQueue")} (${pendingCount})`;
+    els.sortDirBtn.textContent = state.desc ? t("SortDescending") : t("SortAscending");
+    els.summary.textContent = state.totalCount > 0 ? t("StatusItems", state.totalCount) : "";
+    renderCameraOptions();
+  }
+
+  function renderCameraOptions() {
+    const current = state.camera;
+    els.cameraSelect.innerHTML = "";
+    const allOpt = document.createElement("option");
+    allOpt.value = "";
+    allOpt.textContent = t("CameraAllModels");
+    els.cameraSelect.appendChild(allOpt);
+    for (const cam of state.cameraModels) {
+      const opt = document.createElement("option");
+      opt.value = cam;
+      opt.textContent = cam;
+      els.cameraSelect.appendChild(opt);
+    }
+    els.cameraSelect.value = current;
+  }
+
+  function setStatusMessage(msg) {
+    if (!msg) {
+      els.status.classList.add("hidden");
+      els.status.textContent = "";
+      return;
+    }
+    els.status.textContent = msg;
+    els.status.classList.remove("hidden");
+  }
+
+  function stopInlineLivePreview() {
+    if (livePreviewCleanup) {
+      livePreviewCleanup();
+      livePreviewCleanup = null;
+    }
+    if (livePreviewEl) {
+      livePreviewEl.pause();
+      livePreviewEl.remove();
+      livePreviewEl = null;
+    }
+  }
+
+  function startInlineLivePreview(tileEl, item) {
+    if (!tileEl || !item?.liveVideo?.streamUrl) return;
+    stopInlineLivePreview();
+    const v = document.createElement("video");
+    v.className = "gal-tile-live-video";
+    v.muted = true;
+    v.loop = true;
+    v.playsInline = true;
+    livePreviewCleanup = bindVideoCompatFallback(v, item.liveVideo.streamUrl);
+    tileEl.appendChild(v);
+    livePreviewEl = v;
+    v.play().catch(() => {});
+  }
+
+  function buildBadges(item) {
+    const list = [];
+    if (store.isPending(item)) {
+      list.push({
+        id: "badge-pending",
+        corner: "topRight",
+        className: "gal-badge gal-badge-pending",
+        content: t("PendingBadgeText"),
+        onClick: (it) => store.togglePending(it, state.libraryId)
+      });
+    }
+    if (item.isLivePhoto) {
+      list.push({
+        id: "badge-live",
+        corner: "bottomLeft",
+        className: "gal-badge gal-badge-live",
+        content: t("BadgeLive")
+      });
+    } else if (item.isVideo) {
+      list.push({
+        id: "badge-video",
+        corner: "bottomLeft",
+        className: "gal-badge gal-badge-meta",
+        content: item.format || "VIDEO"
+      });
+    }
+    return list;
+  }
+
+  function buildContextMenu({ item, selected }) {
+    if (!item) return false;
+    const targets = selected?.some((p) => p.id === item.id) && selected.length > 1 ? selected : [item];
+    const keys = targets.map((x) => x.selectionKey || x.relativePath);
+    return [
+      {
+        id: "ctx-add-pending",
+        label: `${t("BtnAddPending")} (${targets.length})`,
+        onClick: () => store.addPending(keys, state.libraryId)
+      },
+      {
+        id: "ctx-rm-pending",
+        label: `${t("BtnRemove")} (${targets.length})`,
+        onClick: () => store.removePending(keys, state.libraryId)
+      },
+      { id: "ctx-sep", divider: true },
+      {
+        id: "ctx-download",
+        label: t("BtnDownloadOriginal"),
+        onClick: () => {
+          const a = document.createElement("a");
+          a.href = libraryApi.fileUrl(state.libraryId, item.relativePath);
+          a.download = item.fileName || "";
+          a.click();
+        }
+      },
+      {
+        id: "ctx-copy-path",
+        label: t("BtnCopyPath"),
+        onClick: () => navigator.clipboard?.writeText(item.relativePath).catch(() => {})
+      }
+    ];
+  }
+
+  function buildSelectionActions(selected) {
+    return [
+      {
+        id: "batch-add",
+        label: `${t("BtnAddPending")} (${selected.length})`,
+        onClick: ({ selected: sel, clearSelection }) => {
+          store.addPending(sel.map((s) => s.selectionKey || s.relativePath), state.libraryId);
+          clearSelection();
+        }
+      },
+      {
+        id: "batch-remove",
+        label: `${t("BtnRemove")} (${selected.length})`,
+        danger: true,
+        onClick: ({ selected: sel, clearSelection }) => {
+          store.removePending(sel.map((s) => s.selectionKey || s.relativePath), state.libraryId);
+          clearSelection();
+        }
+      }
+    ];
+  }
+
+  async function syncAlbum(resetScroll) {
+    const Ctor = await ensureSweetAlbum();
+    const sortOpts = albumSortOptions(state.sort, state.desc);
+    const sweetLocale = toSweetLocale(getLocale());
+    const theme = resolveEffectiveTheme();
+
+    if (!album) {
+      album = new Ctor(els.albumHost, {
+        data: state.items,
+        order: sortOpts.order,
+        locale: sweetLocale,
+        theme,
+        gap: 6,
+        targetRowHeight: 196,
+        headerHeight: sortOpts.headerHeight,
+        groupSpacing: sortOpts.groupSpacing,
+        favorite: false,
+        viewer: false,
+        badges: buildBadges,
+        contextMenu: buildContextMenu,
+        selectionActions: buildSelectionActions,
+        onItemClick: (rawItem, idx, ev) => {
+          if (ev) ev.preventDefault();
+          const itemIdx = state.items.findIndex((x) => x.id === rawItem.id);
+          openLightbox({
+            libraryId: state.libraryId,
+            items: state.items,
+            index: itemIdx >= 0 ? itemIdx : idx
+          });
+        }
+      });
+
+      const scroller = album.scroller;
+      if (scroller) {
+        scroller.addEventListener(
+          "scroll",
+          () => {
+            state.savedGridScroll = scroller.scrollTop;
+            if (
+              state.hasMore &&
+              !state.loading &&
+              scroller.scrollHeight - (scroller.scrollTop + scroller.clientHeight) < 420
+            ) {
+              loadNextPage();
+            }
+          },
+          { passive: true }
+        );
+
+        // Live Photo hover & long-press preview on LIVE badge in grid
+        scroller.addEventListener("pointerover", (e) => {
+          const badge = e.target?.closest('[data-badge="badge-live"]');
+          if (!badge || e.pointerType !== "mouse") return;
+          const tileEl = badge.closest(".sp-tile");
+          const img = tileEl?.querySelector("img");
+          if (!tileEl) return;
+          const item = findItemByTile(tileEl, img);
+          if (item?.isLivePhoto) startInlineLivePreview(tileEl, item);
+        });
+        scroller.addEventListener("pointerout", (e) => {
+          if (e.target?.closest('[data-badge="badge-live"]')) {
+            stopInlineLivePreview();
+          }
+        });
+        scroller.addEventListener("pointerdown", (e) => {
+          const badge = e.target?.closest('[data-badge="badge-live"]');
+          if (!badge) return;
+          const tileEl = badge.closest(".sp-tile");
+          const item = findItemByTile(tileEl, tileEl?.querySelector("img"));
+          if (item?.isLivePhoto) startInlineLivePreview(tileEl, item);
+        });
+        scroller.addEventListener("pointerup", stopInlineLivePreview);
+        scroller.addEventListener("pointercancel", stopInlineLivePreview);
+      }
+      return;
+    }
+
+    const prevScroll = album.scroller ? album.scroller.scrollTop : 0;
+    album.setOptions({
+      order: sortOpts.order,
+      headerHeight: sortOpts.headerHeight,
+      groupSpacing: sortOpts.groupSpacing,
+      locale: sweetLocale,
+      theme
+    });
+    await album.setData(state.items);
+    if (album.scroller) {
+      album.scroller.scrollTop = resetScroll ? 0 : prevScroll;
+      state.savedGridScroll = album.scroller.scrollTop;
+    }
+  }
+
+  function findItemByTile(tileEl) {
+    if (!album || !tileEl) return null;
+    for (const tile of album.renderer.mountedTiles.values()) {
+      if (tile.root === tileEl) return tile.photo?.raw || null;
+    }
+    return null;
+  }
+
+  function renderTable() {
+    els.tableBody.innerHTML = "";
+    const frag = document.createDocumentFragment();
+    state.items.forEach((item, idx) => {
+      const tr = document.createElement("tr");
+      tr.className = "gal-tr";
+
+      const tdThumb = document.createElement("td");
+      const img = document.createElement("img");
+      img.className = "gal-table-thumb";
+      img.loading = "lazy";
+      img.src = libraryApi.thumbUrl(state.libraryId, item.relativePath, "sm");
+      img.alt = "";
+      tdThumb.appendChild(img);
+
+      const tdName = document.createElement("td");
+      tdName.className = "mono";
+      tdName.textContent = item.fileName || item.relativePath;
+
+      const tdDate = document.createElement("td");
+      tdDate.className = "mono";
+      tdDate.textContent = item.capturedAt ? new Date(item.capturedAt).toLocaleString() : t("Undated");
+
+      const tdSize = document.createElement("td");
+      tdSize.className = "num mono";
+      tdSize.textContent = item.sizeText || "—";
+
+      const tdCam = document.createElement("td");
+      tdCam.textContent = item.cameraModel || "—";
+
+      const tdAct = document.createElement("td");
+      const pendBtn = document.createElement("button");
+      pendBtn.type = "button";
+      const inPend = store.isPending(item);
+      pendBtn.className = `tool-btn${inPend ? " primary" : ""}`;
+      pendBtn.textContent = inPend ? t("PendingBadgeText") : t("BtnAddPending");
+      pendBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        store.togglePending(item, state.libraryId);
+      });
+      tdAct.appendChild(pendBtn);
+
+      tr.addEventListener("click", () => {
+        openLightbox({ libraryId: state.libraryId, items: state.items, index: idx });
+      });
+
+      tr.append(tdThumb, tdName, tdDate, tdSize, tdCam, tdAct);
+      frag.appendChild(tr);
+    });
+    els.tableBody.appendChild(frag);
+    els.tableFoot.classList.toggle("hidden", !state.hasMore);
+  }
+
+  function applyViewMode() {
+    const isGrid = state.viewMode === "grid";
+    els.albumHost.classList.toggle("hidden", !isGrid || state.items.length === 0);
+    els.tableWrap.classList.toggle("hidden", isGrid || state.items.length === 0);
+    canvas.querySelectorAll("[data-gal-view]").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.galView === state.viewMode);
+    });
+    if (isGrid && album) {
+      album.refresh();
+      if (album.scroller) album.scroller.scrollTop = state.savedGridScroll;
+    } else if (!isGrid) {
+      renderTable();
+      els.tableWrap.scrollTop = state.savedTableScroll;
+    }
+  }
+
+  async function executeQuery(reset = true) {
+    const libId = store.primaryRootId;
+    if (!libId) {
+      state.items = [];
+      state.totalCount = 0;
+      state.hasMore = false;
+      els.albumHost.classList.add("hidden");
+      els.tableWrap.classList.add("hidden");
+      setStatusMessage(t("EmptyGallery"));
+      renderStaticTexts();
+      return;
+    }
+
+    const seq = ++state.querySeq;
+    state.libraryId = libId;
+    state.loadedForRoot = libId;
+    if (reset) {
+      state.page = 1;
+      state.items = [];
+    }
+    state.loading = true;
+
+    const { from, to } = computeDateRange(state.datePreset, state.fromDate, state.toDate);
+    try {
+      const data = await libraryApi.search(libId, {
+        q: state.q.trim(),
+        category: state.category,
+        type: state.type,
+        from,
+        to,
+        camera: state.camera,
+        sort: state.sort,
+        desc: state.desc,
+        page: state.page,
+        pageSize: PAGE_SIZE
+      });
+      if (seq !== state.querySeq) return;
+
+      const mapped = (data.items || []).map((it) => mapApiItemToAlbumPhoto(libId, it));
+      state.items = reset ? mapped : state.items.concat(mapped);
+      state.totalCount = data.totalCount ?? state.items.length;
+      state.hasMore = Boolean(data.hasMore);
+      if (Array.isArray(data.cameraModels)) {
+        state.cameraModels = data.cameraModels;
+        renderCameraOptions();
+      }
+
+      els.summary.textContent = t("StatusItems", state.totalCount);
+
+      if (state.items.length === 0) {
+        els.albumHost.classList.add("hidden");
+        els.tableWrap.classList.add("hidden");
+        setStatusMessage(state.category === "pending" ? t("EmptyPendingList") : t("EmptyGallery"));
+      } else {
+        setStatusMessage("");
+        els.albumHost.classList.toggle("hidden", state.viewMode !== "grid");
+        els.tableWrap.classList.toggle("hidden", state.viewMode !== "table");
+        await syncAlbum(reset);
+        if (state.viewMode === "table") renderTable();
+      }
+    } catch (err) {
+      if (seq !== state.querySeq) return;
+      els.albumHost.classList.add("hidden");
+      els.tableWrap.classList.add("hidden");
+      setStatusMessage(err.code === "DATABASE_NOT_FOUND" ? t("SearchNoDatabase") : tError(err.code));
+    } finally {
+      if (seq === state.querySeq) state.loading = false;
+    }
+  }
+
+  async function loadNextPage() {
+    if (state.loading || !state.hasMore) return;
+    state.page += 1;
+    await executeQuery(false);
+  }
+
+  // Event wiring: Sidebar categories
+  sidebar.querySelectorAll("[data-gallery-cat]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const cat = btn.dataset.galleryCat;
+      if (state.category === cat) return;
+      state.category = cat;
+      sidebar.querySelectorAll("[data-gallery-cat]").forEach((b) => {
+        b.classList.toggle("active", b.dataset.galleryCat === cat);
+      });
+      executeQuery(true);
+    });
+  });
+
+  els.openPendingModalBtn.addEventListener("click", openManualModal);
+
+  // Event wiring: Search & Filters
+  els.searchInput.addEventListener("input", () => {
+    state.q = els.searchInput.value;
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => executeQuery(true), 250);
+  });
+
+  els.typeSelect.addEventListener("change", () => {
+    state.type = els.typeSelect.value;
+    executeQuery(true);
+  });
+
+  els.datePresetSelect.addEventListener("change", () => {
+    state.datePreset = els.datePresetSelect.value;
+    els.customDates.classList.toggle("hidden", state.datePreset !== "custom");
+    if (state.datePreset !== "custom") executeQuery(true);
+  });
+
+  els.fromDate.addEventListener("change", () => {
+    state.fromDate = els.fromDate.value;
+    if (state.datePreset === "custom") executeQuery(true);
+  });
+
+  els.toDate.addEventListener("change", () => {
+    state.toDate = els.toDate.value;
+    if (state.datePreset === "custom") executeQuery(true);
+  });
+
+  els.cameraSelect.addEventListener("change", () => {
+    state.camera = els.cameraSelect.value;
+    executeQuery(true);
+  });
+
+  els.sortSelect.addEventListener("change", () => {
+    state.sort = els.sortSelect.value;
+    executeQuery(true);
+  });
+
+  els.sortDirBtn.addEventListener("click", () => {
+    state.desc = !state.desc;
+    els.sortDirBtn.textContent = state.desc ? t("SortDescending") : t("SortAscending");
+    executeQuery(true);
+  });
+
+  canvas.querySelectorAll("[data-gal-view]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const next = btn.dataset.galView;
+      if (state.viewMode === next) return;
+      if (state.viewMode === "grid" && album?.scroller) {
+        state.savedGridScroll = album.scroller.scrollTop;
+      } else if (state.viewMode === "table") {
+        state.savedTableScroll = els.tableWrap.scrollTop;
+      }
+      state.viewMode = next;
+      applyViewMode();
+    });
+  });
+
+  els.resetBtn.addEventListener("click", () => {
+    state.q = "";
+    state.type = "";
+    state.datePreset = "all";
+    state.fromDate = "";
+    state.toDate = "";
+    state.camera = "";
+    els.searchInput.value = "";
+    els.typeSelect.value = "";
+    els.datePresetSelect.value = "all";
+    els.customDates.classList.add("hidden");
+    els.fromDate.value = "";
+    els.toDate.value = "";
+    els.cameraSelect.value = "";
+    executeQuery(true);
+  });
+
+  els.refreshBtn.addEventListener("click", () => {
+    runCommand(els.refreshBtn, async () => {
+      await store.loadPending();
+      await executeQuery(true);
+    });
+  });
+
+  els.loadMoreBtn.addEventListener("click", () => {
+    runCommand(els.loadMoreBtn, loadNextPage);
+  });
+
+  els.tableWrap.addEventListener(
+    "scroll",
+    () => {
+      state.savedTableScroll = els.tableWrap.scrollTop;
+    },
+    { passive: true }
+  );
+
+  // ShellStore subscriptions: nav, root, lang, pending, theme
+  store.on("nav", () => {
+    const isActive = store.tab === "gallery";
+    if (state.wasActive && !isActive) {
+      // Leaving gallery: preserve exact scroll positions
+      stopInlineLivePreview();
+      if (album?.scroller) state.savedGridScroll = album.scroller.scrollTop;
+      state.savedTableScroll = els.tableWrap.scrollTop;
+    }
+    state.wasActive = isActive;
+
+    if (isActive && store.authenticated) {
+      if (store.primaryRootId && state.loadedForRoot !== store.primaryRootId) {
+        executeQuery(true);
+      } else if (state.viewMode === "grid" && album) {
+        requestAnimationFrame(() => {
+          if (album.pendingLayout) album.refresh();
+          if (album.scroller) album.scroller.scrollTop = state.savedGridScroll;
+        });
+      } else if (state.viewMode === "table") {
+        els.tableWrap.scrollTop = state.savedTableScroll;
+      }
+    }
+  });
+
+  store.on("root", () => {
+    state.loadedForRoot = null;
+    if (store.authenticated && store.tab === "gallery") {
+      executeQuery(true);
+    }
+  });
+
+  store.on("pending", () => {
+    renderStaticTexts();
+    if (state.category === "pending" && store.tab === "gallery") {
+      executeQuery(true);
+      return;
+    }
+    for (const item of state.items) {
+      item.isPending = store.isPending(item);
+    }
+    if (album) album.renderer.refresh();
+    if (state.viewMode === "table") renderTable();
+  });
+
+  store.on("lang", () => {
+    renderStaticTexts();
+    if (album) {
+      album.setLocale(toSweetLocale(getLocale()));
+      album.renderer.refresh();
+    }
+    if (state.viewMode === "table") renderTable();
+  });
+
+  store.on("theme", () => {
+    if (album) album.setTheme(resolveEffectiveTheme());
+  });
+
+  renderStaticTexts();
+}

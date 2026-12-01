@@ -54,6 +54,18 @@ mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 cp -R "$PUBLISH_DIR"/. "$MACOS_DIR/"
 chmod +x "$MACOS_DIR/PicHarbor.Server"
 
+# Bundle prebuilt native media libraries (libheif.dylib, libde265.dylib, ffmpeg) if present
+if [[ -d "$REPO_ROOT/native/$RID" ]]; then
+  mkdir -p "$MACOS_DIR/native/$RID"
+  cp -R "$REPO_ROOT/native/$RID"/. "$MACOS_DIR/native/$RID/"
+  if [[ -f "$MACOS_DIR/native/$RID/ffmpeg" ]]; then
+    chmod +x "$MACOS_DIR/native/$RID/ffmpeg"
+  fi
+fi
+if [[ -f "$REPO_ROOT/THIRD_PARTY_NOTICES.md" ]]; then
+  cp "$REPO_ROOT/THIRD_PARTY_NOTICES.md" "$RESOURCES_DIR/THIRD_PARTY_NOTICES.md"
+fi
+
 cat > "$MACOS_DIR/picharbor-launcher" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail

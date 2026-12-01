@@ -75,6 +75,47 @@ public sealed class ThumbnailEndpointTests
         HttpResponseMessage second = await client.GetAsync("/api/libraries/main/thumbnails/2024-08/D.HEIC?size=sm", ct);
         second.StatusCode.ShouldBe(HttpStatusCode.OK);
         fakeHeic.Calls.ShouldBe(1);
+
+        // xl (2048px) preset supported for lightbox viewing of HEIC photos
+        HttpResponseMessage xl = await client.GetAsync("/api/libraries/main/thumbnails/2024-08/D.HEIC?size=xl", ct);
+        xl.StatusCode.ShouldBe(HttpStatusCode.OK);
+        xl.Content.Headers.ContentType!.MediaType.ShouldBe("image/jpeg");
+    }
+
+    [Fact]
+    public async Task Thumbnails_RgbaHeicDecoderFastPath_AndVideoPosterSeam_EncodeAndCache()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        var fakeRgbaHeic = new FakeRgbaHeicDecoder();
+        var fakeVideo = new FakeVideoPosterProcessor(ServerTestHost.SamplePhotoBytes);
+        await using ServerTestHost host = await ServerTestHost.StartAsync(
+            ct,
+            configureServices: services =>
+            {
+                services.Replace(ServiceDescriptor.Singleton<IHeicDecoder>(fakeRgbaHeic));
+                services.Replace(ServiceDescriptor.Singleton<IVideoMediaProcessor>(fakeVideo));
+            });
+        using HttpClient client = host.CreateClient(out _);
+
+        (await host.LoginAsync(client, ServerTestHost.TestPassword, ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        // Direct RGBA HEIC decode path (no PNG roundtrip)
+        HttpResponseMessage heicResp = await client.GetAsync("/api/libraries/main/thumbnails/2024-08/D.HEIC?size=md", ct);
+        heicResp.StatusCode.ShouldBe(HttpStatusCode.OK);
+        heicResp.Content.Headers.ContentType!.MediaType.ShouldBe("image/jpeg");
+        fakeRgbaHeic.RgbaCalls.ShouldBe(1);
+
+        // Video poster extraction via IVideoMediaProcessor + disk caching
+        HttpResponseMessage poster1 = await client.GetAsync("/api/libraries/main/thumbnails/2024-09/B.MOV?size=sm", ct);
+        poster1.StatusCode.ShouldBe(HttpStatusCode.OK);
+        poster1.Content.Headers.ContentType!.MediaType.ShouldBe("image/jpeg");
+        ImageResult decodedPoster = ImageResult.FromMemory(await poster1.Content.ReadAsByteArrayAsync(ct), ColorComponents.RedGreenBlueAlpha);
+        decodedPoster.Width.ShouldBeLessThanOrEqualTo(240);
+        decodedPoster.Height.ShouldBeLessThanOrEqualTo(240);
+
+        HttpResponseMessage poster2 = await client.GetAsync("/api/libraries/main/thumbnails/2024-09/B.MOV?size=sm", ct);
+        poster2.StatusCode.ShouldBe(HttpStatusCode.OK);
+        fakeVideo.PosterCalls.ShouldBe(1);
     }
 
     [Fact]
@@ -120,5 +161,40 @@ public sealed class ThumbnailEndpointTests
             Calls++;
             return new MemoryStream(decodedImageBytes, writable: false);
         }
+    }
+
+    private sealed class FakeRgbaHeicDecoder : IRgbaHeicDecoder
+    {
+        public int RgbaCalls { get; private set; }
+
+        public DecodedRgbaImage DecodeToRgba(string heicPath)
+        {
+            RgbaCalls++;
+            byte[] pixels = new byte[16 * 16 * 4];
+            Array.Fill<byte>(pixels, 200);
+            return new DecodedRgbaImage(pixels, 16, 16, OrientationApplied: true);
+        }
+
+        public Stream DecodeToImageStream(string heicPath) =>
+            throw new NotSupportedException("Fast RGBA path should be used.");
+    }
+
+    private sealed class FakeVideoPosterProcessor(byte[] posterJpegBytes) : IVideoMediaProcessor
+    {
+        public int PosterCalls { get; private set; }
+
+        public bool IsAvailable => true;
+
+        public DetectedVideoCodec ProbeVideoCodec(string videoPath) => DetectedVideoCodec.Hevc;
+
+        public bool TryExtractPosterFrame(string videoPath, Stream outputJpegStream)
+        {
+            PosterCalls++;
+            outputJpegStream.Write(posterJpegBytes, 0, posterJpegBytes.Length);
+            return true;
+        }
+
+        public Task<bool> TranscodeToH264Async(string inputPath, string outputMp4Path, CancellationToken ct) =>
+            Task.FromResult(false);
     }
 }

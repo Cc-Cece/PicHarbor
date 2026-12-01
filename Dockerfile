@@ -36,9 +36,9 @@ RUN mkdir -p /app/runtimes && \
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 
-# Install libheif-examples (heif-convert for HEIC thumbnails) and curl (for HEALTHCHECK).
+# Install libheif1 (native HEIC decoding), ffmpeg (video posters & HEVC->H.264 compat transcode), and curl (HEALTHCHECK).
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends libheif-examples curl && \
+    apt-get install -y --no-install-recommends libheif1 ffmpeg curl && \
     rm -rf /var/lib/apt/lists/* && \
     mkdir -p /data/archive /data/config /data/cache /app/runtimes && \
     chown -R app:app /data /app

@@ -45,12 +45,17 @@ public static class PicHarborServerApp
             sp.GetRequiredService<ServerSettingsStore>(),
             sp.GetRequiredService<IVolumeDiscoveryProvider>()));
         builder.Services.AddSingleton<ISearchCatalogReader, ArchiveSearchCatalogReader>();
-        builder.Services.AddSingleton<IHeicDecoder, CliHeicDecoder>();
+        builder.Services.AddSingleton<IHeicDecoder, LibHeifNativeDecoder>();
+        builder.Services.AddSingleton<IVideoMediaProcessor, FfmpegVideoMediaProcessor>();
         builder.Services.AddSingleton<IImageThumbnailEncoder, StbThumbnailEncoder>();
         builder.Services.AddSingleton(sp => new ServerThumbnailService(
             sp.GetRequiredService<IImageThumbnailEncoder>(),
             options.ThumbnailCacheDir));
         builder.Services.AddSingleton<IThumbnailService>(sp => sp.GetRequiredService<ServerThumbnailService>());
+        builder.Services.AddSingleton(sp => new VideoTranscodeService(
+            sp.GetRequiredService<IVideoMediaProcessor>(),
+            options.ThumbnailCacheDir,
+            options.TranscodeCacheMaxBytes));
 
         builder.Services.AddSingleton<IAndroidFtpSessionFactory, FtpAndroidSessionFactory>();
         builder.Services.AddSingleton<IAndroidBackupConfigStore, ServerInMemoryAndroidConfigStore>();

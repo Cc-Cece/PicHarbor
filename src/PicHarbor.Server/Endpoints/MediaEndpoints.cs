@@ -29,7 +29,7 @@ public static class MediaEndpoints
 
             if (!ThumbnailPreset.TryResolve(size, out int maxDimension))
             {
-                return ApiError.Result(StatusCodes.Status400BadRequest, "INVALID_THUMBNAIL_SIZE", "Supported thumbnail sizes are: sm, md, lg.");
+                return ApiError.Result(StatusCodes.Status400BadRequest, "INVALID_THUMBNAIL_SIZE", "Supported thumbnail sizes are: sm, md, lg, xl.");
             }
 
             if (!SafePathGuard.TryResolveInsideRoot(root!.RootPath, relativePath, out string resolvedPath))
@@ -63,11 +63,14 @@ public static class MediaEndpoints
                 enableRangeProcessing: false);
         });
 
-        endpoints.MapGet("/api/libraries/{libraryId}/stream/{*relativePath}", (
+        endpoints.MapGet("/api/libraries/{libraryId}/stream/{*relativePath}", async (
             string libraryId,
             string? relativePath,
+            string? compat,
             LibraryRootRegistry registry,
-            HttpContext context) =>
+            VideoTranscodeService transcodeService,
+            HttpContext context,
+            CancellationToken ct) =>
         {
             if (!registry.TryGet(libraryId, out LibraryRoot? root))
             {
@@ -85,14 +88,24 @@ public static class MediaEndpoints
                 return ApiError.Result(StatusCodes.Status404NotFound, "ITEM_NOT_FOUND", "Media file not found.");
             }
 
+            string servePath = resolvedPath;
             string contentType = ResolveContentType(resolvedPath);
+
+            if (string.Equals(compat, "h264", StringComparison.OrdinalIgnoreCase))
+            {
+                CachedVideo cached = await transcodeService.GetH264CompatAsync(resolvedPath, contentType, ct);
+                servePath = cached.FilePath;
+                contentType = cached.ContentType;
+                info = new FileInfo(servePath);
+            }
+
             (DateTimeOffset lastModifiedUtc, EntityTagHeaderValue entityTag) = ComputeFileValidators(info);
 
             context.Response.Headers[HeaderNames.CacheControl] = "private, max-age=3600";
             context.Response.Headers["X-Content-Type-Options"] = "nosniff";
 
             return Results.File(
-                resolvedPath,
+                servePath,
                 contentType: contentType,
                 lastModified: lastModifiedUtc,
                 entityTag: entityTag,

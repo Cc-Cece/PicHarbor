@@ -27,6 +27,18 @@ foreach ($rid in $Rids) {
         throw "dotnet publish failed for RID '$rid' with exit code $LASTEXITCODE."
     }
 
+    # Bundle prebuilt native media libraries (libheif, libde265, ffmpeg) when present under native/<rid>/
+    $nativeSrc = Join-Path $repoRoot "native/$rid"
+    if (Test-Path $nativeSrc) {
+        $nativeDst = Join-Path $ridDir "native/$rid"
+        New-Item -ItemType Directory -Force -Path $nativeDst | Out-Null
+        Copy-Item -Path (Join-Path $nativeSrc "*") -Destination $nativeDst -Recurse -Force
+    }
+    $noticesPath = Join-Path $repoRoot "THIRD_PARTY_NOTICES.md"
+    if (Test-Path $noticesPath) {
+        Copy-Item -Path $noticesPath -Destination (Join-Path $ridDir "THIRD_PARTY_NOTICES.md") -Force
+    }
+
     $exeName = if ($rid.StartsWith("win-")) { "PicHarbor.Server.exe" } else { "PicHarbor.Server" }
     $binaryPath = Join-Path $ridDir $exeName
     if (-not (Test-Path $binaryPath)) {

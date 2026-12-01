@@ -46,6 +46,18 @@ mkdir -p "$BUNDLE_DIR/bin" "$BUNDLE_DIR/systemd"
 cp -R "$PUBLISH_DIR"/. "$BUNDLE_DIR/bin/"
 chmod +x "$BUNDLE_DIR/bin/PicHarbor.Server"
 
+# Bundle prebuilt native media libraries (libheif.so.1, libde265.so.0, ffmpeg) if present
+if [[ -d "$REPO_ROOT/native/$RID" ]]; then
+  mkdir -p "$BUNDLE_DIR/bin/native/$RID"
+  cp -R "$REPO_ROOT/native/$RID"/. "$BUNDLE_DIR/bin/native/$RID/"
+  if [[ -f "$BUNDLE_DIR/bin/native/$RID/ffmpeg" ]]; then
+    chmod +x "$BUNDLE_DIR/bin/native/$RID/ffmpeg"
+  fi
+fi
+if [[ -f "$REPO_ROOT/THIRD_PARTY_NOTICES.md" ]]; then
+  cp "$REPO_ROOT/THIRD_PARTY_NOTICES.md" "$BUNDLE_DIR/THIRD_PARTY_NOTICES.md"
+fi
+
 cat > "$BUNDLE_DIR/systemd/picharbor-server.service" <<'EOF'
 [Unit]
 Description=PicHarbor Photo Archive Server

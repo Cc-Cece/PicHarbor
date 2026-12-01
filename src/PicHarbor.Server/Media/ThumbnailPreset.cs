@@ -8,7 +8,8 @@ public static class ThumbnailPreset
     {
         ["sm"] = 240,
         ["md"] = 480,
-        ["lg"] = 960
+        ["lg"] = 960,
+        ["xl"] = 2048
     };
 
     public static bool TryResolve(string? name, out int maxDimension)

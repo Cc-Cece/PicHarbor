@@ -34,16 +34,37 @@ public sealed class ServerThumbnailService : IThumbnailService
 
     async Task<object?> IThumbnailService.LoadThumbnailAsync(string fullPath, bool isVideo, int decodeWidth, CancellationToken ct)
     {
-        if (isVideo || !File.Exists(fullPath))
+        if (!File.Exists(fullPath))
         {
             return null;
         }
 
-        return await GetOrCreateAsync(fullPath, decodeWidth, ct).ConfigureAwait(false);
+        try
+        {
+            return await GetOrCreateAsync(fullPath, decodeWidth, ct).ConfigureAwait(false);
+        }
+        catch (UnsupportedMediaException)
+        {
+            return null;
+        }
     }
 
-    Task<object?> IThumbnailService.LoadVideoPosterAsync(string fullPath, int decodeWidth, CancellationToken ct) =>
-        Task.FromResult<object?>(null);
+    async Task<object?> IThumbnailService.LoadVideoPosterAsync(string fullPath, int decodeWidth, CancellationToken ct)
+    {
+        if (!File.Exists(fullPath))
+        {
+            return null;
+        }
+
+        try
+        {
+            return await GetOrCreateAsync(fullPath, decodeWidth, ct).ConfigureAwait(false);
+        }
+        catch (UnsupportedMediaException)
+        {
+            return null;
+        }
+    }
 
     private CachedThumbnail GetOrCreateCore(string sourcePath, int maxDimension, CancellationToken ct)
     {

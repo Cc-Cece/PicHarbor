@@ -93,7 +93,7 @@ public interface IImageThumbnailEncoder
     void Encode(string sourcePath, int maxDimension, Stream output);
 }
 
-public sealed class StbThumbnailEncoder(IHeicDecoder heicDecoder) : IImageThumbnailEncoder
+public sealed class StbThumbnailEncoder(IHeicDecoder heicDecoder, IVideoMediaProcessor? videoProcessor = null) : IImageThumbnailEncoder
 {
     private static readonly HashSet<string> DirectExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -105,12 +105,19 @@ public sealed class StbThumbnailEncoder(IHeicDecoder heicDecoder) : IImageThumbn
         ".heic", ".heif"
     };
 
+    private static readonly HashSet<string> VideoExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".mov", ".mp4", ".m4v", ".mkv", ".webm", ".avi", ".3gp"
+    };
+
     public string OutputContentType => "image/jpeg";
 
     public string OutputExtension => ".jpg";
 
     public bool CanHandleExtension(string extension) =>
-        DirectExtensions.Contains(extension) || HeicExtensions.Contains(extension);
+        DirectExtensions.Contains(extension)
+        || HeicExtensions.Contains(extension)
+        || (videoProcessor is not null && VideoExtensions.Contains(extension));
 
     public void Encode(string sourcePath, int maxDimension, Stream output)
     {
@@ -120,16 +127,69 @@ public sealed class StbThumbnailEncoder(IHeicDecoder heicDecoder) : IImageThumbn
             throw new UnsupportedMediaException($"Media extension '{ext}' is not supported for thumbnail generation.");
         }
 
-        int orientation = ReadExifOrientation(sourcePath);
+        byte[] pixels;
+        int width;
+        int height;
+        bool orientationApplied = false;
 
-        ImageResult decoded;
+        if (HeicExtensions.Contains(ext))
+        {
+            (pixels, width, height, orientationApplied) = DecodeHeic(sourcePath);
+        }
+        else if (VideoExtensions.Contains(ext))
+        {
+            (pixels, width, height) = DecodeVideoPoster(sourcePath);
+            orientationApplied = true;
+        }
+        else
+        {
+            try
+            {
+                using var fs = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                ImageResult decoded = ImageResult.FromStream(fs, ReadColorComponents.RedGreenBlueAlpha);
+                (pixels, width, height) = (decoded.Data, decoded.Width, decoded.Height);
+            }
+            catch (Exception ex)
+            {
+                throw new UnsupportedMediaException($"Unable to decode image '{Path.GetFileName(sourcePath)}'.", ex);
+            }
+        }
+
+        if (!orientationApplied)
+        {
+            int orientation = ReadExifOrientation(sourcePath);
+            (pixels, width, height) = ApplyOrientation(pixels, width, height, orientation);
+        }
+
+        (byte[] resized, int targetW, int targetH) = ResizeToMax(pixels, width, height, maxDimension);
+
+        var writer = new ImageWriter();
+        writer.WriteJpg(resized, targetW, targetH, WriteColorComponents.RedGreenBlueAlpha, output, quality: 85);
+    }
+
+    private (byte[] Pixels, int Width, int Height, bool OrientationApplied) DecodeHeic(string sourcePath)
+    {
+        if (heicDecoder is IRgbaHeicDecoder rgbaDecoder)
+        {
+            try
+            {
+                DecodedRgbaImage rgba = rgbaDecoder.DecodeToRgba(sourcePath);
+                return (rgba.Pixels, rgba.Width, rgba.Height, rgba.OrientationApplied);
+            }
+            catch (NativeHeifUnavailableException)
+            {
+                // Fall through to CLI fallback when native libheif is not installed.
+            }
+        }
+
         try
         {
-            using Stream sourceStream = HeicExtensions.Contains(ext)
-                ? heicDecoder.DecodeToImageStream(sourcePath)
-                : new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using Stream sourceStream = heicDecoder is LibHeifNativeDecoder nativeDecoder
+                ? nativeDecoder.DecodeViaCliFallback(sourcePath)
+                : heicDecoder.DecodeToImageStream(sourcePath);
 
-            decoded = ImageResult.FromStream(sourceStream, ReadColorComponents.RedGreenBlueAlpha);
+            ImageResult decoded = ImageResult.FromStream(sourceStream, ReadColorComponents.RedGreenBlueAlpha);
+            return (decoded.Data, decoded.Width, decoded.Height, false);
         }
         catch (UnsupportedMediaException)
         {
@@ -137,14 +197,33 @@ public sealed class StbThumbnailEncoder(IHeicDecoder heicDecoder) : IImageThumbn
         }
         catch (Exception ex)
         {
-            throw new UnsupportedMediaException($"Unable to decode image '{Path.GetFileName(sourcePath)}'.", ex);
+            throw new UnsupportedMediaException($"Unable to decode HEIC image '{Path.GetFileName(sourcePath)}'.", ex);
+        }
+    }
+
+    private (byte[] Pixels, int Width, int Height) DecodeVideoPoster(string sourcePath)
+    {
+        if (videoProcessor is null || !videoProcessor.IsAvailable)
+        {
+            throw new UnsupportedMediaException("Video poster extraction requires ffmpeg.");
         }
 
-        (byte[] pixels, int width, int height) = ApplyOrientation(decoded.Data, decoded.Width, decoded.Height, orientation);
-        (byte[] resized, int targetW, int targetH) = ResizeToMax(pixels, width, height, maxDimension);
+        using var posterStream = new MemoryStream();
+        if (!videoProcessor.TryExtractPosterFrame(sourcePath, posterStream) || posterStream.Length == 0)
+        {
+            throw new UnsupportedMediaException($"Unable to extract video poster frame for '{Path.GetFileName(sourcePath)}'.");
+        }
 
-        var writer = new ImageWriter();
-        writer.WriteJpg(resized, targetW, targetH, WriteColorComponents.RedGreenBlueAlpha, output, quality: 85);
+        posterStream.Position = 0;
+        try
+        {
+            ImageResult decoded = ImageResult.FromStream(posterStream, ReadColorComponents.RedGreenBlueAlpha);
+            return (decoded.Data, decoded.Width, decoded.Height);
+        }
+        catch (Exception ex)
+        {
+            throw new UnsupportedMediaException($"Unable to decode video poster frame for '{Path.GetFileName(sourcePath)}'.", ex);
+        }
     }
 
     private static int ReadExifOrientation(string sourcePath)

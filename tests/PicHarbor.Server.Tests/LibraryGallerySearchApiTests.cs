@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using Shouldly;
 using Xunit;
@@ -78,5 +79,70 @@ public sealed class LibraryGallerySearchApiTests
         // 6. Reused Gui gallery static asset served when authenticated
         HttpResponseMessage assetResp = await client.GetAsync("/gallery-assets/gallery.js", ct);
         assetResp.StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task PendingListEndpoint_PersistsIncrementalAddRemoveClearAndSupportsPendingCategory()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        await using ServerTestHost host = await ServerTestHost.StartAsync(ct);
+        using HttpClient client = host.CreateClient(out _);
+
+        (await host.LoginAsync(client, ServerTestHost.TestPassword, ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        // Initially empty
+        HttpResponseMessage initial = await client.GetAsync("/api/libraries/main/pending", ct);
+        initial.StatusCode.ShouldBe(HttpStatusCode.OK);
+        using (JsonDocument doc = JsonDocument.Parse(await initial.Content.ReadAsStringAsync(ct)))
+        {
+            doc.RootElement.GetProperty("count").GetInt32().ShouldBe(0);
+        }
+
+        // Incremental add
+        HttpResponseMessage added = await client.PutAsJsonAsync(
+            "/api/libraries/main/pending",
+            new { add = new[] { "2024-08/A.JPG" } },
+            ct);
+        added.StatusCode.ShouldBe(HttpStatusCode.OK);
+        using (JsonDocument doc = JsonDocument.Parse(await added.Content.ReadAsStringAsync(ct)))
+        {
+            doc.RootElement.GetProperty("count").GetInt32().ShouldBe(1);
+            doc.RootElement.GetProperty("keys")[0].GetString().ShouldBe("2024-08/A.JPG");
+        }
+
+        // Search category=pending returns only pending item
+        HttpResponseMessage pendingSearch = await client.GetAsync("/api/libraries/main/search?category=pending", ct);
+        pendingSearch.StatusCode.ShouldBe(HttpStatusCode.OK);
+        using (JsonDocument doc = JsonDocument.Parse(await pendingSearch.Content.ReadAsStringAsync(ct)))
+        {
+            doc.RootElement.GetProperty("totalCount").GetInt32().ShouldBe(1);
+            doc.RootElement.GetProperty("items")[0].GetProperty("relativePath").GetString().ShouldBe("2024-08/A.JPG");
+        }
+
+        // Incremental remove
+        HttpResponseMessage removed = await client.PutAsJsonAsync(
+            "/api/libraries/main/pending",
+            new { remove = new[] { "2024-08/A.JPG" } },
+            ct);
+        removed.StatusCode.ShouldBe(HttpStatusCode.OK);
+        using (JsonDocument doc = JsonDocument.Parse(await removed.Content.ReadAsStringAsync(ct)))
+        {
+            doc.RootElement.GetProperty("count").GetInt32().ShouldBe(0);
+        }
+
+        // Clear all
+        await client.PutAsJsonAsync(
+            "/api/libraries/main/pending",
+            new { add = new[] { "2024-08/A.JPG", "2024-09/B.MOV" } },
+            ct);
+        HttpResponseMessage cleared = await client.PutAsJsonAsync(
+            "/api/libraries/main/pending",
+            new { clear = true },
+            ct);
+        cleared.StatusCode.ShouldBe(HttpStatusCode.OK);
+        using (JsonDocument doc = JsonDocument.Parse(await cleared.Content.ReadAsStringAsync(ct)))
+        {
+            doc.RootElement.GetProperty("count").GetInt32().ShouldBe(0);
+        }
     }
 }

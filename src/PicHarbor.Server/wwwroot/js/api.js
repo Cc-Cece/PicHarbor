@@ -81,3 +81,35 @@ export const settingsApi = {
   updatePreferences: (patch) => apiFetch("/api/settings/preferences", { method: "PUT", body: patch }),
   testSaveProxy: (proxy) => apiFetch("/api/google-photos/proxy", { method: "POST", body: { proxy } })
 };
+
+export function encodeRelPath(relPath) {
+  return String(relPath || "")
+    .replace(/\\/g, "/")
+    .replace(/^\/+/, "")
+    .split("/")
+    .map(encodeURIComponent)
+    .join("/");
+}
+
+export const libraryApi = {
+  list: () => apiFetch("/api/libraries"),
+  search: (libraryId, params = {}) => {
+    const qs = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) {
+      if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
+    }
+    return apiFetch(`/api/libraries/${encodeURIComponent(libraryId)}/search?${qs.toString()}`);
+  },
+  getItem: (libraryId, relPath) =>
+    apiFetch(`/api/libraries/${encodeURIComponent(libraryId)}/items/${encodeRelPath(relPath)}`),
+  getPending: (libraryId) =>
+    apiFetch(`/api/libraries/${encodeURIComponent(libraryId)}/pending`),
+  updatePending: (libraryId, payload) =>
+    apiFetch(`/api/libraries/${encodeURIComponent(libraryId)}/pending`, { method: "PUT", body: payload }),
+  thumbUrl: (libraryId, relPath, size = "md") =>
+    `/api/libraries/${encodeURIComponent(libraryId)}/thumbnails/${encodeRelPath(relPath)}?size=${encodeURIComponent(size)}`,
+  fileUrl: (libraryId, relPath) =>
+    `/api/libraries/${encodeURIComponent(libraryId)}/files/${encodeRelPath(relPath)}`,
+  streamUrl: (libraryId, relPath, compat = false) =>
+    `/api/libraries/${encodeURIComponent(libraryId)}/stream/${encodeRelPath(relPath)}${compat ? "?compat=h264" : ""}`
+};
