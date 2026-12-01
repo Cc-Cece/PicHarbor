@@ -3,6 +3,7 @@ using PicHarbor.AppServices.Abstractions;
 using PicHarbor.AppServices.AndroidBackup;
 using PicHarbor.AppServices.GooglePhotos;
 using PicHarbor.Core.Android;
+using PicHarbor.Core.Errors;
 using PicHarbor.Core.GooglePhotos;
 using PicHarbor.Core.Organize;
 using PicHarbor.Core.Progress;
@@ -75,6 +76,7 @@ public sealed class ServerTaskManager : IDisposable
     private readonly LibraryRootRegistry libraryRegistry;
     private readonly AndroidBackupOrchestrator androidOrchestrator;
     private readonly IGooglePhotosEngine googlePhotosEngine;
+    private readonly IIPhoneBackupRunner iphoneBackupRunner;
     private readonly TaskProgressHub progressHub;
     private readonly TimeProvider timeProvider;
 
@@ -85,12 +87,14 @@ public sealed class ServerTaskManager : IDisposable
         LibraryRootRegistry libraryRegistry,
         AndroidBackupOrchestrator androidOrchestrator,
         IGooglePhotosEngine googlePhotosEngine,
+        IIPhoneBackupRunner iphoneBackupRunner,
         TaskProgressHub progressHub,
         TimeProvider? timeProvider = null)
     {
         this.libraryRegistry = libraryRegistry;
         this.androidOrchestrator = androidOrchestrator;
         this.googlePhotosEngine = googlePhotosEngine;
+        this.iphoneBackupRunner = iphoneBackupRunner;
         this.progressHub = progressHub;
         this.timeProvider = timeProvider ?? TimeProvider.System;
     }
@@ -201,6 +205,41 @@ public sealed class ServerTaskManager : IDisposable
 
         PublishEvent(managed);
         _ = Task.Run(() => RunGooglePhotosSyncAsync(managed, root.RootPath, config));
+
+        return new TaskOperationResult(true, StatusCodes.Status202Accepted, Task: managed.Snapshot());
+    }
+
+    public TaskOperationResult StartIPhoneBackup(StartIPhoneBackupRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.LibraryId) || !libraryRegistry.TryGet(request.LibraryId, out LibraryRoot? root))
+        {
+            return Fail(StatusCodes.Status404NotFound, "LIBRARY_NOT_FOUND", $"Library '{request.LibraryId}' not found.");
+        }
+
+        string? validatedSubdir = null;
+        if (!string.IsNullOrWhiteSpace(request.DeviceSubdir))
+        {
+            if (!SafePathGuard.TryResolveInsideRoot(root!.RootPath, request.DeviceSubdir, out _))
+            {
+                return Fail(StatusCodes.Status400BadRequest, "PATH_TRAVERSAL_REJECTED", "Device subdirectory escapes the registered library root.");
+            }
+
+            validatedSubdir = request.DeviceSubdir.Trim();
+        }
+
+        ManagedTask? managed = TryReserveTask(ServerTaskKind.IPhoneBackup, root!.Id);
+        if (managed is null)
+        {
+            return Fail(StatusCodes.Status409Conflict, "TASK_ALREADY_RUNNING", "An iPhone backup task is already running.");
+        }
+
+        var executionRequest = new IPhoneBackupExecutionRequest(
+            DestinationPath: root.RootPath,
+            DeviceSubdir: validatedSubdir,
+            OrganizeScheme: request.OrganizeScheme);
+
+        PublishEvent(managed);
+        _ = Task.Run(() => RunIPhoneBackupAsync(managed, executionRequest));
 
         return new TaskOperationResult(true, StatusCodes.Status202Accepted, Task: managed.Snapshot());
     }
@@ -400,6 +439,71 @@ public sealed class ServerTaskManager : IDisposable
         catch (Exception ex)
         {
             MarkTerminal(managed, ServerTaskState.Failed, "SYNC_FAILED", ex.Message);
+        }
+        finally
+        {
+            activeByKind.TryRemove(new KeyValuePair<ServerTaskKind, string>(managed.Kind, managed.TaskId));
+            PublishEvent(managed);
+        }
+    }
+
+    private async Task RunIPhoneBackupAsync(ManagedTask managed, IPhoneBackupExecutionRequest request)
+    {
+        var progress = new SynchronousProgress<ProgressSnapshot>(snapshot =>
+        {
+            lock (managed.SyncLock)
+            {
+                if (managed.FinishedAt is not null)
+                {
+                    return;
+                }
+
+                managed.PlannedCount = snapshot.TotalFiles;
+                managed.CopiedCount = snapshot.CopiedFiles;
+                managed.SkippedCount = snapshot.SkippedFiles;
+                managed.FailedCount = snapshot.FailedFiles;
+                managed.CompletedCount = snapshot.CopiedFiles + snapshot.SkippedFiles + snapshot.FailedFiles;
+                managed.TotalBytes = snapshot.TotalBytes;
+                managed.BytesTransferred = snapshot.ProcessedBytes;
+                managed.CurrentItem = snapshot.CurrentFileName;
+            }
+
+            PublishEvent(managed);
+        });
+
+        try
+        {
+            IPhoneBackupExecutionResult result = await iphoneBackupRunner
+                .RunAsync(request, managed.PauseGate, progress, managed.Cts.Token)
+                .ConfigureAwait(false);
+
+            lock (managed.SyncLock)
+            {
+                managed.CopiedCount = result.CopiedCount;
+                managed.SkippedCount = result.SkippedCount;
+                managed.FailedCount = result.FailedCount;
+                managed.CompletedCount = result.CopiedCount + result.SkippedCount + result.FailedCount;
+                managed.FinishedAt = timeProvider.GetUtcNow();
+                managed.State = result.WasCancelled || managed.Cts.IsCancellationRequested
+                    ? ServerTaskState.Cancelled
+                    : ServerTaskState.Completed;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            MarkTerminal(managed, ServerTaskState.Cancelled, null, null);
+        }
+        catch (PreflightException ex)
+        {
+            MarkTerminal(managed, ServerTaskState.Failed, "IPHONE_DRIVER_UNAVAILABLE", ex.Message);
+        }
+        catch (DeviceException ex)
+        {
+            MarkTerminal(managed, ServerTaskState.Failed, "IPHONE_DEVICE_ERROR", ex.Message);
+        }
+        catch (Exception ex)
+        {
+            MarkTerminal(managed, ServerTaskState.Failed, "BACKUP_FAILED", ex.Message);
         }
         finally
         {

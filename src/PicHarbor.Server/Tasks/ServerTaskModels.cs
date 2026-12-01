@@ -6,7 +6,8 @@ namespace PicHarbor.Server.Tasks;
 public enum ServerTaskKind
 {
     AndroidBackup,
-    GooglePhotosSync
+    GooglePhotosSync,
+    IPhoneBackup
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
@@ -85,3 +86,8 @@ public sealed record StartGooglePhotosSyncRequest(
     bool StorageSaver = false,
     bool SkipExistingFilenames = true,
     List<string>? TargetRelativePaths = null);
+
+public sealed record StartIPhoneBackupRequest(
+    string LibraryId,
+    string? DeviceSubdir = null,
+    string? OrganizeScheme = null);

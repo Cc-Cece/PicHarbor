@@ -52,6 +52,7 @@ public static class PicHarborServerApp
         builder.Services.AddSingleton<IStringLocalizer, ServerPassthroughLocalizer>();
         builder.Services.AddSingleton<AndroidBackupOrchestrator>();
         builder.Services.AddSingleton<IGooglePhotosEngine, GooglePhotosEngineAdapter>();
+        builder.Services.AddSingleton<IIPhoneBackupRunner, CoreIPhoneBackupRunner>();
         builder.Services.AddSingleton<TaskProgressHub>();
         builder.Services.AddSingleton<ServerTaskManager>();
 

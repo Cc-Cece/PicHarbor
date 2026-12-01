@@ -26,6 +26,16 @@ public static class TaskEndpoints
             return ToHttpResult(manager.StartGooglePhotosSync(request));
         });
 
+        endpoints.MapPost("/api/tasks/iphone-backup", (StartIPhoneBackupRequest? request, ServerTaskManager manager) =>
+        {
+            if (request is null)
+            {
+                return ApiError.Result(StatusCodes.Status400BadRequest, "INVALID_REQUEST", "Request body is required.");
+            }
+
+            return ToHttpResult(manager.StartIPhoneBackup(request));
+        });
+
         endpoints.MapGet("/api/tasks", (ServerTaskManager manager) =>
             Results.Ok(new { tasks = manager.ListTasks() }));
 

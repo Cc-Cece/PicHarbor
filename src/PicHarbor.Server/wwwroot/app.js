@@ -165,7 +165,7 @@
       list.appendChild(btn);
     });
 
-    ["abLibrary", "gpLibrary"].forEach((selectId) => {
+    ["abLibrary", "gpLibrary", "ipLibrary"].forEach((selectId) => {
       const sel = $(selectId);
       const prev = sel.value;
       sel.innerHTML = "";
@@ -444,7 +444,9 @@
   }
 
   function taskKindLabel(kind) {
-    return kind === "GooglePhotosSync" ? i18n.t("TaskKindGooglePhotosSync") : i18n.t("TaskKindAndroidBackup");
+    if (kind === "GooglePhotosSync") return i18n.t("TaskKindGooglePhotosSync");
+    if (kind === "IPhoneBackup") return i18n.t("TaskKindIPhoneBackup");
+    return i18n.t("TaskKindAndroidBackup");
   }
 
   function taskStateLabel(s) {
@@ -736,6 +738,26 @@
           })
         });
         $("gpAuthData").value = "";
+        state.tasks.set(created.taskId, created);
+        renderTasks();
+        showToast(i18n.t("ToastTaskStarted"));
+      } catch (err) {
+        showToast(i18n.tError(err.code));
+      }
+    });
+
+    $("iphoneBackupForm").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      try {
+        const subdir = $("ipDeviceSubdir").value.trim();
+        const created = await apiFetch("/api/tasks/iphone-backup", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            libraryId: $("ipLibrary").value,
+            deviceSubdir: subdir || null
+          })
+        });
         state.tasks.set(created.taskId, created);
         renderTasks();
         showToast(i18n.t("ToastTaskStarted"));
