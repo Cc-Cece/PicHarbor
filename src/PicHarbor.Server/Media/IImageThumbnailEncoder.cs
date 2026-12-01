@@ -3,8 +3,8 @@ using MetadataExtractor;
 using MetadataExtractor.Formats.Exif;
 using StbImageSharp;
 using StbImageWriteSharp;
-using WriteColorComponents = StbImageWriteSharp.ColorComponents;
 using ReadColorComponents = StbImageSharp.ColorComponents;
+using WriteColorComponents = StbImageWriteSharp.ColorComponents;
 
 namespace PicHarbor.Server.Media;
 
