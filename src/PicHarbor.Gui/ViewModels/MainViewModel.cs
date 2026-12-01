@@ -6,12 +6,14 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using PicHarbor.AppServices.Main;
 using PicHarbor.Core.Device;
 using PicHarbor.Core.GooglePhotos;
 using PicHarbor.Core.Organize;
 using PicHarbor.Core.Storage;
 using PicHarbor.Core.Util;
 using PicHarbor.Gui.Config;
+using PicHarbor.Gui.Services;
 using PicHarbor.Gui.Util;
 
 namespace PicHarbor.Gui.ViewModels;
@@ -40,8 +42,8 @@ public partial class MainViewModel : ObservableObject
                     : App.GetString("UpdateWaitingDialog", "请先关闭打开的弹窗，或取消本次安装。");
 
     public void PrepareForUpdateInstallation() => SettingsVM.CancelLibraryCheckCommand.Execute(null);
-    private readonly DispatcherTimer deviceProbeTimer;
-    private readonly Dictionary<string, string> telemetryBatches = new();
+    private readonly IDeviceMonitorService deviceMonitor;
+    private readonly ITransferTaskRegistry transferRegistry;
     private bool libraryCheckRunning;
     private string lastMemberState = "";
     private DateTimeOffset nextMemberProbe;
@@ -104,7 +106,7 @@ public partial class MainViewModel : ObservableObject
 
     public ObservableCollection<TransferTaskCardViewModel> TaskCards { get; } = new();
 
-    public bool HasVisibleTaskCard => TaskCards.Any(card => card.IsShown);
+    public bool HasVisibleTaskCard => transferRegistry.Current.HasVisibleCard;
 
     /// <summary>
     /// 是否显示右下角的「任务中心」悬浮球。
@@ -115,55 +117,9 @@ public partial class MainViewModel : ObservableObject
     /// </remarks>
     public bool ShowTaskBall => SelectedTabIndex != 1 && (SelectedTabIndex == 0 || HasVisibleTaskCard);
 
-    public string TotalSpeedText
-    {
-        get
-        {
-            double bytes = 0;
-            if (BackupVM.IsTransferring && !BackupVM.PauseGate.IsPaused) bytes += BackupVM.SpeedBytesPerSecond;
-            if (AndroidBackupVM.IsTransferring && !AndroidBackupVM.PauseGate.IsPaused) bytes += AndroidBackupVM.SpeedBytesPerSecond;
-            if (GooglePhotosVM.IsSyncing) bytes += GooglePhotosVM.SpeedBytesPerSecond;
-            if (IPhoneSyncVM.IsExporting && !IPhoneSyncVM.PauseGate.IsPaused) bytes += IPhoneSyncVM.SpeedBytesPerSecond;
-            if (AndroidSyncVM.IsSyncing && !AndroidSyncVM.PauseGate.IsPaused) bytes += AndroidSyncVM.SpeedBytesPerSecond;
-            return FormatTotalSpeed(bytes);
-        }
-    }
+    public string TotalSpeedText => transferRegistry.Current.TotalSpeedText;
 
-    public string TotalRemainingFilesText
-    {
-        get
-        {
-            int remaining = 0;
-            bool any = false;
-            if (BackupVM.IsTransferring)
-            {
-                any = true;
-                remaining += Math.Max(0, BackupVM.RemainingFilesCount);
-            }
-            if (AndroidBackupVM.IsTransferring)
-            {
-                any = true;
-                remaining += Math.Max(0, AndroidBackupVM.RemainingFilesCount);
-            }
-            if (GooglePhotosVM.IsSyncing)
-            {
-                any = true;
-                remaining += Math.Max(0, GooglePhotosVM.RemainingFilesCount);
-            }
-            if (IPhoneSyncVM.IsExporting)
-            {
-                any = true;
-                remaining += Math.Max(0, IPhoneSyncVM.RemainingFilesCount);
-            }
-            if (AndroidSyncVM.IsSyncing)
-            {
-                any = true;
-                remaining += Math.Max(0, AndroidSyncVM.RemainingFilesCount);
-            }
-
-            return any ? remaining.ToString("N0") : "--";
-        }
-    }
+    public string TotalRemainingFilesText => transferRegistry.Current.TotalRemainingFilesText;
 
     [ObservableProperty]
     private string deviceCustomName = "";
@@ -200,6 +156,8 @@ public partial class MainViewModel : ObservableObject
 
     public MainViewModel()
     {
+        (deviceMonitor, transferRegistry) = MainServiceFactory.Create();
+
         BackupVM = new BackupViewModel(OnDestinationPathUpdatedFromBackup);
         AndroidBackupVM = new AndroidBackupViewModel(OnDestinationPathUpdatedFromBackup);
         SettingsVM = new SettingsViewModel(OnDestinationPathUpdatedFromBackup);
@@ -401,20 +359,8 @@ public partial class MainViewModel : ObservableObject
         Wireless.Start();
 
 
-        deviceProbeTimer = new DispatcherTimer
-        {
-            Interval = TimeSpan.FromSeconds(2)
-        };
-        deviceProbeTimer.Tick += async (s, e) =>
-        {
-            await ProbeDeviceStatusAsync();
-            if (DateTimeOffset.UtcNow >= nextMemberProbe)
-            {
-                nextMemberProbe = DateTimeOffset.UtcNow.AddSeconds(10);
-                await CheckLibraryOnChangeAsync();
-            }
-        };
-        deviceProbeTimer.Start();
+        deviceMonitor.StatusChanged += OnDeviceMonitorStatusChanged;
+        deviceMonitor.Start();
 
         ApplyLanguageToViewModels();
 
@@ -427,7 +373,7 @@ public partial class MainViewModel : ObservableObject
     {
         if (!IsDeviceConnected)
         {
-            DeviceStatusText = App.GetString("DeviceDisconnected", "未检测到 iPhone (USB/AFC)");
+            DeviceStatusText = deviceMonitor.ReformatCurrentStatus().StatusText;
         }
 
         IPhoneSyncVM.OnLanguageChanged();
@@ -657,41 +603,35 @@ public partial class MainViewModel : ObservableObject
         }
     }
 
-    private async Task ProbeDeviceStatusAsync()
+    private Task ProbeDeviceStatusAsync() => deviceMonitor.RefreshAsync();
+
+    private void OnDeviceMonitorStatusChanged(object? sender, DeviceMonitorSnapshot snapshot)
     {
-        DeviceProbeResult result = await DeviceDetector.ProbeAsync(TimeSpan.FromSeconds(1));
-        if (result.Status == DeviceProbeStatus.Connected && result.Device is { } device)
+        RunOnUi(() => ApplyDeviceSnapshot(snapshot));
+        if (DateTimeOffset.UtcNow >= nextMemberProbe)
         {
-            IsDeviceConnected = true;
-            string name = string.IsNullOrWhiteSpace(device.Name) ? "iPhone" : device.Name;
-            string model = string.IsNullOrWhiteSpace(device.ProductType) ? "" : $" ({device.ProductType})";
-            DeviceStatusText = string.Format(App.GetString("MsgConnected", "已连接: {0}{1}"), name, model);
-            if (!string.IsNullOrWhiteSpace(device.Name))
+            nextMemberProbe = DateTimeOffset.UtcNow.AddSeconds(10);
+            RunOnUi(() => _ = CheckLibraryOnChangeAsync());
+        }
+    }
+
+    private void ApplyDeviceSnapshot(DeviceMonitorSnapshot snapshot)
+    {
+        IsDeviceConnected = snapshot.IsConnected;
+        DeviceStatusText = snapshot.StatusText;
+        if (snapshot.IsConnected)
+        {
+            if (!string.IsNullOrWhiteSpace(snapshot.DeviceName))
             {
-                IPhoneSyncVM.DeviceModel = device.Name;
-                BackupVM.SetDetectedDevice(device.Name, device.Udid);
+                IPhoneSyncVM.DeviceModel = snapshot.DeviceName;
+                BackupVM.SetDetectedDevice(snapshot.DeviceName, snapshot.Udid);
             }
-            if (!string.IsNullOrWhiteSpace(device.Udid))
+            if (!string.IsNullOrWhiteSpace(snapshot.Udid))
             {
                 // Key the restore chain by UDID (sticky folder name, per-device journal records).
-                IPhoneSyncVM.ApplyDeviceIdentity(device.Udid, device.Name, device.ProductType);
-                Wireless.NoteCableUdid(device.Udid);
+                IPhoneSyncVM.ApplyDeviceIdentity(snapshot.Udid, snapshot.DeviceName, snapshot.ProductType);
+                Wireless.NoteCableUdid(snapshot.Udid);
             }
-        }
-        else if (result.Status == DeviceProbeStatus.TrustRequired)
-        {
-            IsDeviceConnected = false;
-            DeviceStatusText = App.GetString("MsgTrustRequired", "请解锁 iPhone 并点击“信任此电脑”");
-        }
-        else if (result.Status == DeviceProbeStatus.DriverServiceUnavailable)
-        {
-            IsDeviceConnected = false;
-            DeviceStatusText = App.GetString("MsgDriverUnavailable", "Apple 驱动服务未运行 (请开启 iTunes)");
-        }
-        else
-        {
-            IsDeviceConnected = false;
-            DeviceStatusText = App.GetString("DeviceDisconnected", "未检测到 iPhone (USB/AFC)");
         }
     }
 
@@ -1228,6 +1168,136 @@ public partial class MainViewModel : ObservableObject
             () => AndroidSyncVM.ShowCopiedDetailsCommand.Execute(null),
             () => AndroidSyncVM.ShowSkippedDetailsCommand.Execute(null),
             () => AndroidSyncVM.ShowFailedDetailsCommand.Execute(null)));
+
+        RegisterTransferTasks();
+    }
+
+    private void RegisterTransferTasks()
+    {
+        transferRegistry.Register("iphone-backup", () =>
+        {
+            string name = string.IsNullOrWhiteSpace(BackupVM.DetectedDeviceModel) ? "iPhone" : BackupVM.DetectedDeviceModel;
+            bool running = BackupVM.IsTransferring;
+            bool paused = running && BackupVM.PauseGate.IsPaused;
+            bool pausing = running && BackupVM.PauseGate.IsPauseRequested && !paused;
+            return new TransferTaskSnapshot(
+                Key: "iphone-backup",
+                IsRunning: running,
+                IsPaused: paused,
+                IsPausing: pausing,
+                SupportsPause: true,
+                SupportsResume: true,
+                Title: $"{name} {App.GetString("TaskBackupSuffix", "备份")}",
+                Progress: BackupVM.ProgressPercentage,
+                ProgressText: BackupVM.ProgressText,
+                SpeedText: BackupVM.SpeedText,
+                SpeedBytesPerSecond: BackupVM.SpeedBytesPerSecond,
+                RemainingFilesCount: BackupVM.RemainingFilesCount,
+                CopiedCount: BackupVM.CopiedCount,
+                SkippedCount: BackupVM.SkippedCount,
+                FailedCount: BackupVM.FailedCount,
+                CopiedLabel: App.GetString("TaskCopied", "已复制"),
+                CopiedDetailsLabel: App.GetString("BtnCopiedDetails", "已复制明细"));
+        });
+
+        transferRegistry.Register("android-backup", () =>
+        {
+            string name = string.IsNullOrWhiteSpace(AndroidBackupVM.DetectedDeviceModel) ? "Android" : AndroidBackupVM.DetectedDeviceModel;
+            bool running = AndroidBackupVM.IsTransferring;
+            bool paused = running && AndroidBackupVM.PauseGate.IsPaused;
+            bool pausing = running && AndroidBackupVM.PauseGate.IsPauseRequested && !paused;
+            return new TransferTaskSnapshot(
+                Key: "android-backup",
+                IsRunning: running,
+                IsPaused: paused,
+                IsPausing: pausing,
+                SupportsPause: true,
+                SupportsResume: true,
+                Title: $"{name} {App.GetString("TaskBackupSuffix", "备份")}",
+                Progress: AndroidBackupVM.ProgressPercentage,
+                ProgressText: AndroidBackupVM.ProgressText,
+                SpeedText: AndroidBackupVM.SpeedText,
+                SpeedBytesPerSecond: AndroidBackupVM.SpeedBytesPerSecond,
+                RemainingFilesCount: AndroidBackupVM.RemainingFilesCount,
+                CopiedCount: AndroidBackupVM.CopiedCount,
+                SkippedCount: AndroidBackupVM.SkippedCount,
+                FailedCount: AndroidBackupVM.FailedCount,
+                CopiedLabel: App.GetString("TaskCopied", "已复制"),
+                CopiedDetailsLabel: App.GetString("BtnCopiedDetails", "已复制明细"));
+        });
+
+        transferRegistry.Register("google", () => new TransferTaskSnapshot(
+            Key: "google",
+            IsRunning: GooglePhotosVM.IsSyncing,
+            IsPaused: GooglePhotosVM.IsPaused,
+            IsPausing: GooglePhotosVM.IsPausing,
+            SupportsPause: GooglePhotosVM.CanPause,
+            SupportsResume: GooglePhotosVM.CanResume,
+            Title: App.GetString("TaskGooglePhotos", "Google 相册"),
+            Progress: GooglePhotosVM.ProgressValue,
+            ProgressText: GooglePhotosVM.ProgressText,
+            SpeedText: GooglePhotosVM.SpeedText,
+            SpeedBytesPerSecond: GooglePhotosVM.SpeedBytesPerSecond,
+            RemainingFilesCount: GooglePhotosVM.RemainingFilesCount,
+            CopiedCount: GooglePhotosVM.UploadedCount,
+            SkippedCount: GooglePhotosVM.SkippedCount,
+            FailedCount: GooglePhotosVM.FailedCount,
+            CopiedLabel: App.GetString("TaskUploaded", "已上传"),
+            CopiedDetailsLabel: App.GetString("BtnUploadedDetails", "已上传明细"),
+            RunningStateText: GooglePhotosVM.IsFinalizing ? GooglePhotosVM.CurrentPhase : null,
+            IsProgressIndeterminate: GooglePhotosVM.IsSyncing && GooglePhotosVM.IsProgressIndeterminate,
+            CanRetryFailed: GooglePhotosVM.CanRetryFailed,
+            RetryFailedLabel: GooglePhotosVM.RetryFailedLabel));
+
+        transferRegistry.Register("iphone-sync", () =>
+        {
+            bool running = IPhoneSyncVM.IsExporting;
+            bool paused = running && IPhoneSyncVM.PauseGate.IsPaused;
+            bool pausing = running && IPhoneSyncVM.PauseGate.IsPauseRequested && !paused;
+            return new TransferTaskSnapshot(
+                Key: "iphone-sync",
+                IsRunning: running,
+                IsPaused: paused,
+                IsPausing: pausing,
+                SupportsPause: true,
+                SupportsResume: true,
+                Title: App.GetString("TaskSyncIPhone", "同步到 iPhone"),
+                Progress: IPhoneSyncVM.ProgressValue,
+                ProgressText: IPhoneSyncVM.ProgressText,
+                SpeedText: IPhoneSyncVM.SpeedText,
+                SpeedBytesPerSecond: IPhoneSyncVM.SpeedBytesPerSecond,
+                RemainingFilesCount: IPhoneSyncVM.RemainingFilesCount,
+                CopiedCount: IPhoneSyncVM.CopiedCount,
+                SkippedCount: IPhoneSyncVM.SkippedCount,
+                FailedCount: IPhoneSyncVM.FailedCount,
+                CopiedLabel: App.GetString("TaskCopied", "已复制"),
+                CopiedDetailsLabel: App.GetString("BtnCopiedDetails", "已复制明细"));
+        });
+
+        transferRegistry.Register("android-sync", () =>
+        {
+            bool running = AndroidSyncVM.IsSyncing;
+            bool paused = running && AndroidSyncVM.PauseGate.IsPaused;
+            bool pausing = running && AndroidSyncVM.PauseGate.IsPauseRequested && !paused;
+            return new TransferTaskSnapshot(
+                Key: "android-sync",
+                IsRunning: running,
+                IsPaused: paused,
+                IsPausing: pausing,
+                SupportsPause: true,
+                SupportsResume: true,
+                Title: App.GetString("TaskSyncAndroid", "同步到 Android"),
+                Progress: AndroidSyncVM.ProgressValue,
+                ProgressText: AndroidSyncVM.ProgressText,
+                SpeedText: AndroidSyncVM.SpeedText,
+                SpeedBytesPerSecond: AndroidSyncVM.SpeedBytesPerSecond,
+                RemainingFilesCount: AndroidSyncVM.RemainingFilesCount,
+                CopiedCount: AndroidSyncVM.CopiedCount,
+                SkippedCount: AndroidSyncVM.SkippedCount,
+                FailedCount: AndroidSyncVM.FailedCount,
+                CopiedLabel: App.GetString("TaskCopied", "已复制"),
+                CopiedDetailsLabel: App.GetString("BtnCopiedDetails", "已复制明细"));
+        });
     }
 
     private TransferTaskCardViewModel MakeCard(
@@ -1273,7 +1343,7 @@ public partial class MainViewModel : ObservableObject
 
     private void DismissTaskCard(TransferTaskCardViewModel card)
     {
-        if (card.CanStop)
+        if (!transferRegistry.Dismiss(card.Key))
         {
             return;
         }
@@ -1291,99 +1361,59 @@ public partial class MainViewModel : ObservableObject
             return;
         }
 
-        string iphoneName = string.IsNullOrWhiteSpace(BackupVM.DetectedDeviceModel) ? "iPhone" : BackupVM.DetectedDeviceModel;
-        string androidName = string.IsNullOrWhiteSpace(AndroidBackupVM.DetectedDeviceModel) ? "Android" : AndroidBackupVM.DetectedDeviceModel;
-        string backupSuffix = App.GetString("TaskBackupSuffix", "备份");
-        ApplyCard(TaskCards[0], BackupVM.IsTransferring, $"{iphoneName} {backupSuffix}", BackupVM.ProgressPercentage, BackupVM.ProgressText, BackupVM.SpeedText, BackupVM.CopiedCount, BackupVM.SkippedCount, BackupVM.FailedCount, App.GetString("TaskCopied", "已复制"));
-        ApplyCard(TaskCards[1], AndroidBackupVM.IsTransferring, $"{androidName} {backupSuffix}", AndroidBackupVM.ProgressPercentage, AndroidBackupVM.ProgressText, AndroidBackupVM.SpeedText, AndroidBackupVM.CopiedCount, AndroidBackupVM.SkippedCount, AndroidBackupVM.FailedCount, App.GetString("TaskCopied", "已复制"));
-        ApplyCard(TaskCards[2], GooglePhotosVM.IsSyncing, App.GetString("TaskGooglePhotos", "Google 相册"), GooglePhotosVM.ProgressValue, GooglePhotosVM.ProgressText, GooglePhotosVM.SpeedText, GooglePhotosVM.UploadedCount, GooglePhotosVM.SkippedCount, GooglePhotosVM.FailedCount, App.GetString("TaskUploaded", "已上传"), GooglePhotosVM.IsFinalizing ? GooglePhotosVM.CurrentPhase : null);
-        TaskCards[2].CanRetryFailed = GooglePhotosVM.CanRetryFailed;
-        TaskCards[2].IsProgressIndeterminate = GooglePhotosVM.IsSyncing && GooglePhotosVM.IsProgressIndeterminate;
-        TaskCards[2].RetryFailedLabel = GooglePhotosVM.RetryFailedLabel;
-        ApplyCard(TaskCards[3], IPhoneSyncVM.IsExporting, App.GetString("TaskSyncIPhone", "同步到 iPhone"), IPhoneSyncVM.ProgressValue, IPhoneSyncVM.ProgressText, IPhoneSyncVM.SpeedText, IPhoneSyncVM.CopiedCount, IPhoneSyncVM.SkippedCount, IPhoneSyncVM.FailedCount, App.GetString("TaskCopied", "已复制"));
-        ApplyCard(TaskCards[4], AndroidSyncVM.IsSyncing, App.GetString("TaskSyncAndroid", "同步到 Android"), AndroidSyncVM.ProgressValue, AndroidSyncVM.ProgressText, AndroidSyncVM.SpeedText, AndroidSyncVM.CopiedCount, AndroidSyncVM.SkippedCount, AndroidSyncVM.FailedCount, App.GetString("TaskCopied", "已复制"));
+        TransferTasksSummary summary = transferRegistry.Refresh();
+        for (int i = 0; i < summary.Cards.Count && i < TaskCards.Count; i++)
+        {
+            ApplyCardState(TaskCards[i], summary.Cards[i]);
+        }
+
         OnPropertyChanged(nameof(HasVisibleTaskCard));
         OnPropertyChanged(nameof(ShowTaskBall));
     }
 
-    private void ApplyCard(
-        TransferTaskCardViewModel card,
-        bool running,
-        string title,
-        double progress,
-        string progressText,
-        string speedText,
-        int copied,
-        int skipped,
-        int failed,
-        string copiedLabel,
-        string? runningState = null)
+    private void ApplyCardState(TransferTaskCardViewModel card, TransferTaskCardState state)
     {
-        bool justStarted = running && !card.IsRunning;
-        if (justStarted) telemetryBatches[card.Key] = Guid.NewGuid().ToString();
-        if ((!running && card.IsRunning || justStarted) && telemetryBatches.TryGetValue(card.Key, out string? batch))
-            _ = Remote.RemoteServices.ObserveAsync("backup.batch", new System.Text.Json.Nodes.JsonObject { ["status"] = running ? "active" : failed > 0 ? "failed" : "completed", ["source"] = "manual", ["operation"] = card.Key, ["resource_total"] = copied + skipped + failed, ["resource_success"] = copied + skipped, ["resource_failed"] = failed }, batch);
-
-        if (!running && card.IsRunning && copied + failed > 0)
-            _ = Remote.RemoteServices.Runtime.CallAsync("event", new System.Text.Json.Nodes.JsonObject { ["name"] = failed > 0 ? "backup_failure" : "backup_success" });
-        var gate = GetPauseGate(card.Key);
-        bool paused = card.Key == "google" ? GooglePhotosVM.IsPaused : running && gate?.IsPaused == true;
-        bool pausing = card.Key == "google" ? GooglePhotosVM.IsPausing : running && gate?.IsPauseRequested == true && !paused;
-        if (running)
+        if ((state.JustStarted || state.JustFinished) && state.TelemetryBatchId is { } batch)
         {
-            card.HasRun = true;
-            card.Dismissed = false;
+            _ = Remote.RemoteServices.ObserveAsync("backup.batch", new System.Text.Json.Nodes.JsonObject
+            {
+                ["status"] = state.IsRunning ? "active" : state.FailedCount > 0 ? "failed" : "completed",
+                ["source"] = "manual",
+                ["operation"] = state.Key,
+                ["resource_total"] = state.CopiedCount + state.SkippedCount + state.FailedCount,
+                ["resource_success"] = state.CopiedCount + state.SkippedCount,
+                ["resource_failed"] = state.FailedCount
+            }, batch);
         }
 
-        card.IsRunning = running;
-        card.CanStop = running || paused;
-        card.CanPause = running && !paused && !pausing && (card.Key != "google" || GooglePhotosVM.CanPause);
-        card.CanResume = paused && (card.Key != "google" || GooglePhotosVM.CanResume);
-        card.IsShown = running || paused || (card.HasRun && !card.Dismissed);
-        card.Title = title;
-        card.CopiedDetailsLabel = card.Key == "google"
-            ? App.GetString("BtnUploadedDetails", "已上传明细")
-            : App.GetString("BtnCopiedDetails", "已复制明细");
-        card.Progress = progress;
-        card.ProgressText = string.IsNullOrWhiteSpace(progressText) ? "" : progressText;
-        card.SpeedText = running ? (string.IsNullOrWhiteSpace(speedText) ? "--" : speedText) : "--";
-        card.StateText = running
-            ? runningState ?? App.GetString("TaskStateRunning", "进行中")
-            : failed > 0
-                ? App.GetString("TaskStateEndedFailed", "已结束，有失败")
-                : App.GetString("TaskStateEnded", "已结束");
-        if (paused || pausing)
+        if (state.JustFinished && state.CopiedCount + state.FailedCount > 0)
         {
-            card.StateText = paused ? App.GetString("TaskPaused", "已暂停") : App.GetString("TaskPausing", "正在暂停（等待当前文件完成）");
-            if (paused) card.SpeedText = "--";
+            _ = Remote.RemoteServices.Runtime.CallAsync("event", new System.Text.Json.Nodes.JsonObject
+            {
+                ["name"] = state.FailedCount > 0 ? "backup_failure" : "backup_success"
+            });
         }
-        card.ResultText = string.Format(
-            App.GetString("FmtTaskResult", "{0} {1:N0} · {2} {3:N0} · {4} {5:N0}"),
-            copiedLabel,
-            copied,
-            App.GetString("TaskSkipped", "已跳过"),
-            skipped,
-            App.GetString("TaskFailed", "失败"),
-            failed);
+
+        card.HasRun = state.HasRun;
+        card.Dismissed = state.Dismissed;
+        card.IsRunning = state.IsRunning;
+        card.CanStop = state.CanStop;
+        card.CanPause = state.CanPause;
+        card.CanResume = state.CanResume;
+        card.IsShown = state.IsShown;
+        card.Title = state.Title;
+        card.CopiedDetailsLabel = state.CopiedDetailsLabel;
+        card.Progress = state.Progress;
+        card.ProgressText = state.ProgressText;
+        card.SpeedText = state.SpeedText;
+        card.StateText = state.StateText;
+        card.ResultText = state.ResultText;
+        card.CanRetryFailed = state.CanRetryFailed;
+        card.IsProgressIndeterminate = state.IsProgressIndeterminate;
+        card.RetryFailedLabel = state.RetryFailedLabel;
 
         // Open once for each new run (also resume/retry), never on ordinary progress updates.
-        if (justStarted) IsTaskManagerOpen = true;
-    }
-
-    private static string FormatTotalSpeed(double bytesPerSecond)
-    {
-        if (bytesPerSecond <= 0)
-        {
-            return "0.0 MB/s";
-        }
-
-        double megabytes = bytesPerSecond / 1024d / 1024d;
-        if (megabytes >= 0.05)
-        {
-            return $"{megabytes:F1} MB/s";
-        }
-
-        return $"{bytesPerSecond / 1024d:F0} KB/s";
+        if (state.JustStarted) IsTaskManagerOpen = true;
     }
 
     [RelayCommand]
@@ -1516,12 +1546,7 @@ public partial class MainViewModel : ObservableObject
 
     public bool HasActiveOrPreviousTask => IsAnyTaskRunning || HasPreviousTaskRun;
 
-    public bool IsAnyTaskRunning =>
-        BackupVM.IsTransferring ||
-        AndroidBackupVM.IsTransferring ||
-        IPhoneSyncVM.IsExporting ||
-        AndroidSyncVM.IsSyncing ||
-        GooglePhotosVM.IsSyncing;
+    public bool IsAnyTaskRunning => transferRegistry.Current.IsAnyRunning;
 
     public string ActiveTaskTitle
     {
