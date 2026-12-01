@@ -1043,38 +1043,12 @@ public partial class GooglePhotosSyncViewModel : ObservableObject
 
     public void LoadFolderTree()
     {
-        SelectionPersist.Flush();
-        SelectionPersist.Invalidate();
-        FolderTree.Clear();
-        if (string.IsNullOrWhiteSpace(ArchivePath) || !Directory.Exists(ArchivePath))
+        SelectionPersist.ReloadTree(ArchivePath, FolderTree, () =>
         {
-            return;
-        }
-
-        try
-        {
-            using var journal = TransferJournal.OpenReadOnly(ArchivePath);
-            IReadOnlyList<ManifestEntry> manifest = ArchiveRepository.ReadLibraryManifest(ArchivePath);
-            ObservableCollection<SubfolderNodeViewModel> tree = SubfolderTreeBuilder.Build(manifest.Select(m => m.DestPath));
-            SelectionPersist.RestoreInto(ArchivePath, tree);
-            foreach (SubfolderNodeViewModel root in tree)
-            {
-                root.OnCheckedChanged = () =>
-                {
-                    OnPropertyChanged(nameof(HasSubfolderFilter));
-                    RecalculateScopeSummary();
-                    SelectionPersist.ScheduleSave();
-                };
-                FolderTree.Add(root);
-            }
-
             OnPropertyChanged(nameof(HasSubfolderFilter));
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"Failed to load folder tree: {ex.Message}");
-            SelectionPersist.Invalidate();
-        }
+            RecalculateScopeSummary();
+        });
+        OnPropertyChanged(nameof(HasSubfolderFilter));
     }
 
     public void LoadManualSelectionsFromDb()

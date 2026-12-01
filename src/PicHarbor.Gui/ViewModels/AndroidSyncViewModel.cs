@@ -596,34 +596,12 @@ public partial class AndroidSyncViewModel : ObservableObject
 
     public void LoadFolderTree()
     {
-        SelectionPersist.Flush();
-        SelectionPersist.Invalidate();
-        FolderTree.Clear();
-        if (string.IsNullOrWhiteSpace(ArchivePath) || !Directory.Exists(ArchivePath))
-            return;
-
-        try
+        SelectionPersist.ReloadTree(ArchivePath, FolderTree, () =>
         {
-            using var journal = TransferJournal.OpenReadOnly(ArchivePath);
-            var manifest = PicHarbor.Core.Search.ArchiveRepository.ReadLibraryManifest(ArchivePath);
-            var tree = SubfolderTreeBuilder.Build(manifest.Select(m => m.DestPath));
-            SelectionPersist.RestoreInto(ArchivePath, tree);
-            foreach (var root in tree)
-            {
-                root.OnCheckedChanged = () =>
-                {
-                    OnPropertyChanged(nameof(HasSubfolderFilter));
-                    RecalculateScopeSummary();
-                    SelectionPersist.ScheduleSave();
-                };
-                FolderTree.Add(root);
-            }
             OnPropertyChanged(nameof(HasSubfolderFilter));
-        }
-        catch
-        {
-            SelectionPersist.Invalidate();
-        }
+            RecalculateScopeSummary();
+        });
+        OnPropertyChanged(nameof(HasSubfolderFilter));
     }
 
     public void RecalculateScopeSummary()
