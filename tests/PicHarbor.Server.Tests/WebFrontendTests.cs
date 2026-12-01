@@ -84,4 +84,47 @@ public sealed class WebFrontendTests
             doc.RootElement.GetProperty("error").GetProperty("code").GetString().ShouldBe("AUTH_REQUIRED");
         }
     }
+
+    [Fact]
+    public async Task WebV2Shell_ExposesPrimaryTabsSettingsSectionsViewerOverlayAndLiveHooks()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        await using ServerTestHost host = await ServerTestHost.StartAsync(ct);
+        using HttpClient client = host.CreateClient(out _);
+
+        string html = await (await client.GetAsync("/", ct)).Content.ReadAsStringAsync(ct);
+        string js = await (await client.GetAsync("/app.js", ct)).Content.ReadAsStringAsync(ct);
+
+        // 4 primary tabs mirroring WPF
+        html.ShouldContain("data-tab=\"backup\"");
+        html.ShouldContain("data-tab=\"gallery\"");
+        html.ShouldContain("data-tab=\"sync\"");
+        html.ShouldContain("data-tab=\"settings\"");
+
+        // 5 Settings sections
+        html.ShouldContain("id=\"settings-sec-backup\"");
+        html.ShouldContain("id=\"settings-sec-gallery\"");
+        html.ShouldContain("id=\"settings-sec-sync\"");
+        html.ShouldContain("id=\"settings-sec-security\"");
+        html.ShouldContain("id=\"settings-sec-other\"");
+
+        // Viewer overlay, Live Photo playback, Year scrubber, Pending list, First-run setup, Google Photos flow
+        html.ShouldContain("id=\"viewerOverlay\"");
+        html.ShouldContain("id=\"vLiveBadge\"");
+        html.ShouldContain("id=\"vLiveVideo\"");
+        html.ShouldContain("id=\"yearScrubber\"");
+        html.ShouldContain("data-category=\"pending\"");
+        html.ShouldContain("id=\"setupForm\"");
+        html.ShouldContain("id=\"gpLoginForm\"");
+        html.ShouldContain("name=\"gpStrategy\"");
+        html.ShouldContain("name=\"gpAlbumMode\"");
+
+        // Live Photo hover / touch long-press / DPR thumbnail sizing hooks in app.js
+        js.ShouldContain("startLivePlayback");
+        js.ShouldContain("resolveThumbPreset");
+        js.ShouldContain("devicePixelRatio");
+        js.ShouldContain("/api/auth/status");
+        js.ShouldContain("/api/settings");
+        js.ShouldContain("/api/google-photos/estimate");
+    }
 }
