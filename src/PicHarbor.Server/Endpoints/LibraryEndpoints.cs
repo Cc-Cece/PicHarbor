@@ -1,4 +1,4 @@
-using Microsoft.AspNetCore.StaticFiles;
+using Microsoft.Net.Http.Headers;
 using PicHarbor.AppServices.Search;
 using PicHarbor.Core.Journal;
 using PicHarbor.Core.Search;
@@ -12,7 +12,6 @@ public static class LibraryEndpoints
 {
     private const int DefaultPageSize = 50;
     private const int MaxPageSize = 500;
-    private static readonly FileExtensionContentTypeProvider ContentTypes = new();
 
     public static IEndpointRouteBuilder MapLibraryEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -162,20 +161,23 @@ public static class LibraryEndpoints
                 return ApiError.Result(StatusCodes.Status400BadRequest, "PATH_TRAVERSAL_REJECTED", "Invalid or out-of-root file path.");
             }
 
-            if (!File.Exists(resolvedPath))
+            var info = new FileInfo(resolvedPath);
+            if (!info.Exists)
             {
                 return ApiError.Result(StatusCodes.Status404NotFound, "ITEM_NOT_FOUND", "File not found.");
             }
 
-            string contentType = ContentTypes.TryGetContentType(resolvedPath, out string? detected)
-                ? detected
-                : "application/octet-stream";
+            string contentType = MediaEndpoints.ResolveContentType(resolvedPath);
+            (DateTimeOffset lastModifiedUtc, EntityTagHeaderValue entityTag) = MediaEndpoints.ComputeFileValidators(info);
 
+            context.Response.Headers[HeaderNames.CacheControl] = "private, max-age=3600";
             context.Response.Headers["X-Content-Type-Options"] = "nosniff";
             return Results.File(
                 resolvedPath,
                 contentType: contentType,
                 fileDownloadName: Path.GetFileName(resolvedPath),
+                lastModified: lastModifiedUtc,
+                entityTag: entityTag,
                 enableRangeProcessing: false);
         });
 

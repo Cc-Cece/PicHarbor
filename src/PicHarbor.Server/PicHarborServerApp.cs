@@ -3,6 +3,7 @@ using PicHarbor.AppServices.Search;
 using PicHarbor.Server.Auth;
 using PicHarbor.Server.Configuration;
 using PicHarbor.Server.Endpoints;
+using PicHarbor.Server.Media;
 using PicHarbor.Server.Storage;
 
 namespace PicHarbor.Server;
@@ -12,7 +13,8 @@ public static class PicHarborServerApp
     public static WebApplication Build(
         string[] args,
         Action<ServerOptions>? configureOptions = null,
-        string[]? overrideUrls = null)
+        string[]? overrideUrls = null,
+        Action<IServiceCollection>? configureServices = null)
     {
         WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
@@ -31,6 +33,13 @@ public static class PicHarborServerApp
         builder.Services.AddSingleton(new SessionStore(TimeSpan.FromHours(options.SessionTtlHours)));
         builder.Services.AddSingleton(new LibraryRootRegistry(options.Libraries));
         builder.Services.AddSingleton<ISearchCatalogReader, ArchiveSearchCatalogReader>();
+        builder.Services.AddSingleton<IHeicDecoder, CliHeicDecoder>();
+        builder.Services.AddSingleton<IImageThumbnailEncoder, StbThumbnailEncoder>();
+        builder.Services.AddSingleton(sp => new ServerThumbnailService(
+            sp.GetRequiredService<IImageThumbnailEncoder>(),
+            options.ThumbnailCacheDir));
+        builder.Services.AddSingleton<IThumbnailService>(sp => sp.GetRequiredService<ServerThumbnailService>());
+        configureServices?.Invoke(builder.Services);
 
         WebApplication app = builder.Build();
 
@@ -48,6 +57,7 @@ public static class PicHarborServerApp
 
         app.MapAuthEndpoints();
         app.MapLibraryEndpoints();
+        app.MapMediaEndpoints();
 
         return app;
     }
