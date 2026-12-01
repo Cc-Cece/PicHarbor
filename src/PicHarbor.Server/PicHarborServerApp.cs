@@ -1,10 +1,14 @@
 using Microsoft.Extensions.FileProviders;
+using PicHarbor.AppServices.Abstractions;
+using PicHarbor.AppServices.AndroidBackup;
+using PicHarbor.AppServices.GooglePhotos;
 using PicHarbor.AppServices.Search;
 using PicHarbor.Server.Auth;
 using PicHarbor.Server.Configuration;
 using PicHarbor.Server.Endpoints;
 using PicHarbor.Server.Media;
 using PicHarbor.Server.Storage;
+using PicHarbor.Server.Tasks;
 
 namespace PicHarbor.Server;
 
@@ -39,10 +43,23 @@ public static class PicHarborServerApp
             sp.GetRequiredService<IImageThumbnailEncoder>(),
             options.ThumbnailCacheDir));
         builder.Services.AddSingleton<IThumbnailService>(sp => sp.GetRequiredService<ServerThumbnailService>());
+
+        builder.Services.AddSingleton<IAndroidFtpSessionFactory, FtpAndroidSessionFactory>();
+        builder.Services.AddSingleton<IAndroidBackupConfigStore, ServerInMemoryAndroidConfigStore>();
+        builder.Services.AddSingleton<IArchiveProtectionGuard, ServerNoOpProtectionGuard>();
+        builder.Services.AddSingleton<IDeletedPhotoDecisionPolicy, ServerDefaultDeletedPhotoPolicy>();
+        builder.Services.AddSingleton<IUpdateWorkGate, ServerNoOpUpdateWorkGate>();
+        builder.Services.AddSingleton<IStringLocalizer, ServerPassthroughLocalizer>();
+        builder.Services.AddSingleton<AndroidBackupOrchestrator>();
+        builder.Services.AddSingleton<IGooglePhotosEngine, GooglePhotosEngineAdapter>();
+        builder.Services.AddSingleton<TaskProgressHub>();
+        builder.Services.AddSingleton<ServerTaskManager>();
+
         configureServices?.Invoke(builder.Services);
 
         WebApplication app = builder.Build();
 
+        app.UseWebSockets();
         app.UseMiddleware<AuthMiddleware>();
 
         string galleryAssetsDir = Path.Combine(AppContext.BaseDirectory, "WebAssets", "gallery");
@@ -58,6 +75,8 @@ public static class PicHarborServerApp
         app.MapAuthEndpoints();
         app.MapLibraryEndpoints();
         app.MapMediaEndpoints();
+        app.MapTaskEndpoints();
+        app.MapWebSocketEndpoints();
 
         return app;
     }
