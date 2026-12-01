@@ -1,13 +1,27 @@
-import { deviceApi, libraryApi, runCommand, taskApi } from "../api.js";
+import { deviceApi, libraryApi, runCommand, taskApi, wirelessApi } from "../api.js";
 import { t, tError } from "../i18n.js";
 import { store } from "../shell-store.js";
 import { openTaskDetailModal, setDrawerOpen } from "../components/task-dock.js";
 import { taskRegistry } from "../task-registry.js";
 
 const IPHONE_POLL_MS = 3000;
+const WIRELESS_POLL_MS = 3000;
 
 let pollTimer = null;
+let wirelessPollTimer = null;
 let probingIPhone = false;
+let wirelessStatus = {
+  running: false,
+  port: 0,
+  code: null,
+  qrText: null,
+  qrSvgDataUri: null,
+  addresses: [],
+  fingerprint: null,
+  statusText: null,
+  peers: [],
+  offers: []
+};
 let iphoneProbe = {
   connected: false,
   deviceName: null,
@@ -103,6 +117,31 @@ function updateIPhonePolling() {
     clearInterval(pollTimer);
     pollTimer = null;
   }
+
+  const shouldPollWireless =
+    store.authenticated &&
+    store.tab === "backup" &&
+    store.deviceMode === "pairing" &&
+    !document.hidden;
+
+  if (shouldPollWireless && !wirelessPollTimer) {
+    refreshWirelessStatus();
+    wirelessPollTimer = setInterval(refreshWirelessStatus, WIRELESS_POLL_MS);
+  } else if (!shouldPollWireless && wirelessPollTimer) {
+    clearInterval(wirelessPollTimer);
+    wirelessPollTimer = null;
+  }
+}
+
+async function refreshWirelessStatus() {
+  if (!store.authenticated) return;
+  try {
+    const res = await wirelessApi.status();
+    if (res) {
+      wirelessStatus = res;
+      if (store.deviceMode === "pairing") renderHero();
+    }
+  } catch (_) {}
 }
 
 async function loadStats() {
@@ -401,14 +440,151 @@ function renderHero() {
     return;
   }
 
-  // Pairing mode
+  // Pairing mode (WirelessLink)
   const body = document.createElement("div");
   body.className = "hero-center";
-  body.innerHTML = `
-    <div class="hero-device-name">${escapeHtml(t("PairingTab"))}</div>
-    <div class="hero-brief">${escapeHtml(t("PairingBrief"))}</div>
+  const w = wirelessStatus;
+  const statusCls = w.running ? "ok" : "idle";
+  const statusLabel = w.running ? t("WirelessListening") : t("WirelessStopped");
+
+  const headerHtml = `
+    <div class="hero-device-name">${escapeHtml(t("WirelessCardTitle"))}</div>
+    <div class="hero-status-pill ${statusCls}">
+      <span class="status-dot ${statusCls}"></span>
+      <span>${escapeHtml(statusLabel)}</span>
+    </div>
   `;
-  slot.appendChild(body);
+  body.innerHTML = headerHtml;
+
+  if (w.running && w.qrSvgDataUri) {
+    const qrWrap = document.createElement("div");
+    qrWrap.className = "wireless-qr";
+    const img = document.createElement("img");
+    img.src = w.qrSvgDataUri;
+    img.alt = "QR";
+    qrWrap.appendChild(img);
+    body.appendChild(qrWrap);
+
+    if (w.code) {
+      const codeEl = document.createElement("div");
+      codeEl.className = "wireless-code mono";
+      codeEl.textContent = `${t("WirelessCodeLabel")}: ${w.code}`;
+      body.appendChild(codeEl);
+    }
+
+    if (w.addresses?.length) {
+      const addrEl = document.createElement("div");
+      addrEl.className = "muted-text mono";
+      addrEl.textContent = `${w.addresses[0]}:${w.port}`;
+      body.appendChild(addrEl);
+    }
+  }
+
+  if (w.running && w.offers?.length) {
+    const offersBox = document.createElement("div");
+    offersBox.className = "wireless-offers";
+    for (const offer of w.offers) {
+      if (offer.accepted) continue;
+      const row = document.createElement("div");
+      row.className = "wireless-offer-row";
+      const label = document.createElement("div");
+      label.className = "muted-text";
+      label.textContent = t("WirelessOfferReceive", offer.count, offer.pairingId.slice(0, 8));
+
+      const btns = document.createElement("div");
+      btns.className = "action-row";
+      const acceptBtn = document.createElement("button");
+      acceptBtn.type = "button";
+      acceptBtn.className = "tool-btn primary";
+      acceptBtn.textContent = t("WirelessAccept");
+      acceptBtn.addEventListener("click", () => {
+        runCommand(acceptBtn, async () => {
+          wirelessStatus = await wirelessApi.acceptOffer(offer.id, offer.pairingId);
+          renderHero();
+        });
+      });
+      const rejectBtn = document.createElement("button");
+      rejectBtn.type = "button";
+      rejectBtn.className = "tool-btn danger";
+      rejectBtn.textContent = t("WirelessReject");
+      rejectBtn.addEventListener("click", () => {
+        runCommand(rejectBtn, async () => {
+          wirelessStatus = await wirelessApi.rejectOffer(offer.id, offer.pairingId);
+          renderHero();
+        });
+      });
+      btns.append(acceptBtn, rejectBtn);
+      row.append(label, btns);
+      offersBox.appendChild(row);
+    }
+    if (offersBox.childElementCount > 0) body.appendChild(offersBox);
+  }
+
+  if (w.running && w.peers?.length) {
+    const peerEl = document.createElement("div");
+    peerEl.className = "muted-text";
+    const onlineCount = w.peers.filter((p) => p.online).length;
+    peerEl.textContent = `${t("WirelessOnlineTitle")}: ${onlineCount}/${w.peers.length}`;
+    body.appendChild(peerEl);
+  }
+
+  const foot = document.createElement("div");
+  foot.className = "hero-actions";
+
+  if (w.running) {
+    const refreshCodeBtn = document.createElement("button");
+    refreshCodeBtn.type = "button";
+    refreshCodeBtn.className = "tool-btn full-width";
+    refreshCodeBtn.textContent = t("BtnWirelessRefreshCode");
+    refreshCodeBtn.addEventListener("click", () => {
+      runCommand(refreshCodeBtn, async () => {
+        wirelessStatus = await wirelessApi.refreshCode();
+        renderHero();
+      });
+    });
+
+    const stopBtn = document.createElement("button");
+    stopBtn.type = "button";
+    stopBtn.className = "hero-main-btn danger";
+    stopBtn.innerHTML = `<span class="hero-btn-label">${escapeHtml(t("BtnWirelessStop"))}</span>`;
+    stopBtn.addEventListener("click", () => {
+      runCommand(stopBtn, async () => {
+        wirelessStatus = await wirelessApi.stop();
+        renderHero();
+      });
+    });
+    foot.append(refreshCodeBtn, stopBtn);
+  } else {
+    const startBtn = document.createElement("button");
+    startBtn.type = "button";
+    startBtn.className = "hero-main-btn primary";
+    startBtn.id = "wirelessStartBtn";
+    startBtn.innerHTML = `<span class="hero-btn-label">${escapeHtml(t("BtnWirelessStart"))}</span>`;
+    startBtn.addEventListener("click", () => {
+      heroError = "";
+      runCommand(
+        startBtn,
+        async () => {
+          wirelessStatus = await wirelessApi.start();
+          renderHero();
+        },
+        (err) => {
+          heroError = err.message || tError(err.code);
+          renderHero();
+        }
+      );
+    });
+    foot.appendChild(startBtn);
+  }
+
+  if (heroError) {
+    const errEl = document.createElement("div");
+    errEl.className = "inline-status err";
+    errEl.textContent = heroError;
+    foot.appendChild(errEl);
+  }
+
+  slot.append(body, foot);
 }
 
 async function scanAndroidAlbums() {

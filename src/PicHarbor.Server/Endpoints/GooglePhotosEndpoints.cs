@@ -14,6 +14,8 @@ public sealed record GooglePhotosLoginRequest(
     string? AuthData = null,
     string? Proxy = null);
 
+public sealed record GooglePhotosBrowserLoginRequest(string? Proxy = null);
+
 public sealed record GooglePhotosProxyRequest(string? Proxy);
 
 public sealed record GooglePhotosEstimateRequest(
@@ -29,7 +31,10 @@ public static class GooglePhotosEndpoints
 {
     public static IEndpointRouteBuilder MapGooglePhotosEndpoints(this IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapGet("/api/google-photos/auth/status", (GooglePhotosCredentialStore store) =>
+        endpoints.MapGet("/api/google-photos/auth/status", (
+            GooglePhotosCredentialStore store,
+            GoogleBrowserLoginService browserLogin,
+            HttpContext context) =>
         {
             GooglePhotosCredentialSnapshot snap = store.GetSnapshot();
             return Results.Ok(new
@@ -37,7 +42,68 @@ public static class GooglePhotosEndpoints
                 connected = snap.Connected,
                 email = snap.Email,
                 proxy = snap.Proxy,
-                authUrl = GooglePhotosCredentialStore.EmbeddedSetupUrl
+                authUrl = GooglePhotosCredentialStore.EmbeddedSetupUrl,
+                browserLoginAvailable = browserLogin.IsAvailable(context)
+            });
+        });
+
+        endpoints.MapPost("/api/google-photos/auth/browser-login", (
+            GooglePhotosBrowserLoginRequest? body,
+            GoogleBrowserLoginService browserLogin,
+            HttpContext context) =>
+        {
+            var result = browserLogin.TryStart(context, body?.Proxy);
+            if (!result.Started)
+            {
+                return ApiError.Result(
+                    result.StatusCode,
+                    result.ErrorCode ?? "BROWSER_LOGIN_DISABLED",
+                    result.ErrorMessage ?? "Browser login is unavailable.");
+            }
+
+            return Results.Json(new
+            {
+                state = result.Status.State,
+                email = result.Status.Email,
+                errorCode = result.Status.ErrorCode,
+                errorMessage = result.Status.ErrorMessage,
+                startedAt = result.Status.StartedAt,
+                finishedAt = result.Status.FinishedAt,
+                browserLoginAvailable = true
+            }, statusCode: result.StatusCode);
+        });
+
+        endpoints.MapGet("/api/google-photos/auth/browser-login/status", (
+            GoogleBrowserLoginService browserLogin,
+            HttpContext context) =>
+        {
+            GoogleBrowserLoginStatus status = browserLogin.GetStatus();
+            return Results.Ok(new
+            {
+                state = status.State,
+                email = status.Email,
+                errorCode = status.ErrorCode,
+                errorMessage = status.ErrorMessage,
+                startedAt = status.StartedAt,
+                finishedAt = status.FinishedAt,
+                browserLoginAvailable = browserLogin.IsAvailable(context)
+            });
+        });
+
+        endpoints.MapPost("/api/google-photos/auth/browser-login/cancel", (
+            GoogleBrowserLoginService browserLogin,
+            HttpContext context) =>
+        {
+            GoogleBrowserLoginStatus status = browserLogin.Cancel();
+            return Results.Ok(new
+            {
+                state = status.State,
+                email = status.Email,
+                errorCode = status.ErrorCode,
+                errorMessage = status.ErrorMessage,
+                startedAt = status.StartedAt,
+                finishedAt = status.FinishedAt,
+                browserLoginAvailable = browserLogin.IsAvailable(context)
             });
         });
 

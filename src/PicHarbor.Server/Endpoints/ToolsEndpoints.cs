@@ -1,0 +1,264 @@
+using PicHarbor.Core.Journal;
+using PicHarbor.Core.Organize;
+using PicHarbor.Core.Reorganize;
+using PicHarbor.Core.Search;
+using PicHarbor.Core.Storage;
+using PicHarbor.Core.Util;
+using PicHarbor.Server.Storage;
+
+namespace PicHarbor.Server.Endpoints;
+
+public sealed record ReorganizeToolRequest(string? LibraryId = null, string? Scheme = null);
+
+public sealed record LibraryMaintenanceRequest(string? LibraryId = null);
+
+public sealed record RestoreRecycledRequest(string? LibraryId = null, string? OperationId = null);
+
+public static class ToolsEndpoints
+{
+    private const int MaxPreviewItems = 200;
+
+    public static IEndpointRouteBuilder MapToolsEndpoints(this IEndpointRouteBuilder endpoints)
+    {
+        endpoints.MapGet("/api/tools/db-metrics", async (
+            string? libraryId,
+            LibraryRootRegistry registry) =>
+        {
+            if (!TryResolveLibrary(registry, libraryId, out LibraryRoot? root, out IResult? err))
+            {
+                return err!;
+            }
+
+            if (!Directory.Exists(root!.RootPath) || !File.Exists(TransferJournal.ResolveDatabasePath(root.RootPath)))
+            {
+                return ApiError.Result(StatusCodes.Status404NotFound, "DATABASE_NOT_FOUND", "Archive database not found.");
+            }
+
+            DatabaseMetricsRecord metrics = await ArchiveRepository.GetDatabaseMetricsAsync(root.RootPath).ConfigureAwait(false);
+            return Results.Ok(new
+            {
+                libraryId = root.Id,
+                databaseSizeBytes = metrics.DatabaseSizeBytes,
+                databaseSizeText = ByteSize.Humanize(metrics.DatabaseSizeBytes),
+                walSizeBytes = metrics.WalSizeBytes,
+                walSizeText = ByteSize.Humanize(metrics.WalSizeBytes),
+                coreFilesCount = metrics.CoreFilesCount,
+                historyRecordsCount = metrics.HistoryRecordsCount,
+                backupSessionsCount = metrics.BackupSessionsCount
+            });
+        });
+
+        endpoints.MapPost("/api/tools/reorganize/preview", async (
+            ReorganizeToolRequest? body,
+            LibraryRootRegistry registry,
+            CancellationToken ct) =>
+        {
+            if (!TryResolveLibrary(registry, body?.LibraryId, out LibraryRoot? root, out IResult? err))
+            {
+                return err!;
+            }
+
+            OrganizeScheme? scheme = OrganizeSchemeResolver.TryParse(body?.Scheme);
+            if (!scheme.HasValue)
+            {
+                return ApiError.Result(StatusCodes.Status400BadRequest, "INVALID_REQUEST", "Valid organize scheme (month, year, day, flat) is required.");
+            }
+
+            if (!Directory.Exists(root!.RootPath) || !File.Exists(TransferJournal.ResolveDatabasePath(root.RootPath)))
+            {
+                return ApiError.Result(StatusCodes.Status404NotFound, "DATABASE_NOT_FOUND", "Archive database not found.");
+            }
+
+            try
+            {
+                ReorganizePlan plan = await ArchiveRepository.PreviewReorganizeAsync(root.RootPath, scheme.Value, ct).ConfigureAwait(false);
+                return Results.Ok(new
+                {
+                    libraryId = root.Id,
+                    scheme = scheme.Value.ToString().ToLowerInvariant(),
+                    moveCount = plan.Moves.Count,
+                    alreadyPlaced = plan.AlreadyPlaced,
+                    collisions = plan.CollisionsResuffixed,
+                    items = plan.Moves.Take(MaxPreviewItems).Select(m => new
+                    {
+                        sourcePath = m.CurrentDestPath,
+                        targetPath = m.TargetDestPath
+                    }).ToList()
+                });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return ApiError.Result(StatusCodes.Status409Conflict, "REORGANIZE_BLOCKED", ex.Message);
+            }
+        });
+
+        endpoints.MapPost("/api/tools/reorganize/execute", async (
+            ReorganizeToolRequest? body,
+            LibraryRootRegistry registry,
+            CancellationToken ct) =>
+        {
+            if (!TryResolveLibrary(registry, body?.LibraryId, out LibraryRoot? root, out IResult? err))
+            {
+                return err!;
+            }
+
+            OrganizeScheme? scheme = OrganizeSchemeResolver.TryParse(body?.Scheme);
+            if (!scheme.HasValue)
+            {
+                return ApiError.Result(StatusCodes.Status400BadRequest, "INVALID_REQUEST", "Valid organize scheme (month, year, day, flat) is required.");
+            }
+
+            if (!Directory.Exists(root!.RootPath) || !File.Exists(TransferJournal.ResolveDatabasePath(root.RootPath)))
+            {
+                return ApiError.Result(StatusCodes.Status404NotFound, "DATABASE_NOT_FOUND", "Archive database not found.");
+            }
+
+            try
+            {
+                ReorganizeReport report = await Task.Run(() =>
+                {
+                    if (File.Exists(Path.Combine(root.RootPath, ".picharbor", "library.json")))
+                    {
+                        return LibraryReorganizer.Execute(root.RootPath, scheme.Value, ct);
+                    }
+
+                    using var journal = TransferJournal.Open(root.RootPath);
+                    var reorganizer = new Reorganizer(journal, new DateFolderOrganizer(), root.RootPath);
+                    return reorganizer.Execute(reorganizer.Plan(scheme.Value), ct);
+                }, ct).ConfigureAwait(false);
+
+                return Results.Ok(new
+                {
+                    libraryId = root.Id,
+                    scheme = scheme.Value.ToString().ToLowerInvariant(),
+                    moved = report.Moved,
+                    alreadyPlaced = report.AlreadyPlaced,
+                    collisions = report.CollisionsResuffixed,
+                    failed = report.Failed,
+                    directoriesRemoved = report.DirectoriesRemoved,
+                    pendingMembers = report.PendingMembers
+                });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return ApiError.Result(StatusCodes.Status409Conflict, "REORGANIZE_BLOCKED", ex.Message);
+            }
+        });
+
+        endpoints.MapPost("/api/tools/maintenance/check", async (
+            LibraryMaintenanceRequest? body,
+            LibraryRootRegistry registry,
+            CancellationToken ct) =>
+        {
+            if (!TryResolveLibrary(registry, body?.LibraryId, out LibraryRoot? root, out IResult? err))
+            {
+                return err!;
+            }
+
+            if (!Directory.Exists(root!.RootPath) || !File.Exists(TransferJournal.ResolveDatabasePath(root.RootPath)))
+            {
+                return ApiError.Result(StatusCodes.Status404NotFound, "DATABASE_NOT_FOUND", "Archive database not found.");
+            }
+
+            var catalog = new LibraryCatalog(root.RootPath);
+            var maintenance = new LibraryMaintenanceService();
+            LibraryCheckResult result = await maintenance.CheckAsync(catalog, ct).ConfigureAwait(false);
+            IReadOnlyList<RecycledCopy> recycled = maintenance.ListRecycled(catalog);
+
+            return Results.Ok(new
+            {
+                libraryId = root.Id,
+                checkedCount = result.Checked,
+                recycledCount = result.Recycled,
+                purgedCount = result.Purged,
+                errors = result.Errors,
+                recycledItems = recycled.Select(r => new
+                {
+                    operationId = r.OperationId,
+                    sourcePath = r.RelativePath,
+                    recycledAt = r.RecycledAt
+                }).ToList()
+            });
+        });
+
+        endpoints.MapGet("/api/tools/maintenance/recycled", (
+            string? libraryId,
+            LibraryRootRegistry registry) =>
+        {
+            if (!TryResolveLibrary(registry, libraryId, out LibraryRoot? root, out IResult? err))
+            {
+                return err!;
+            }
+
+            if (!Directory.Exists(root!.RootPath) || !File.Exists(TransferJournal.ResolveDatabasePath(root.RootPath)))
+            {
+                return Results.Ok(new { libraryId = root.Id, items = Array.Empty<object>() });
+            }
+
+            var catalog = new LibraryCatalog(root.RootPath);
+            IReadOnlyList<RecycledCopy> recycled = new LibraryMaintenanceService().ListRecycled(catalog);
+            return Results.Ok(new
+            {
+                libraryId = root.Id,
+                items = recycled.Select(r => new
+                {
+                    operationId = r.OperationId,
+                    sourcePath = r.RelativePath,
+                    recycledAt = r.RecycledAt
+                }).ToList()
+            });
+        });
+
+        endpoints.MapPost("/api/tools/maintenance/restore", (
+            RestoreRecycledRequest? body,
+            LibraryRootRegistry registry) =>
+        {
+            if (body is null || string.IsNullOrWhiteSpace(body.OperationId))
+            {
+                return ApiError.Result(StatusCodes.Status400BadRequest, "INVALID_REQUEST", "operationId is required.");
+            }
+
+            if (!TryResolveLibrary(registry, body.LibraryId, out LibraryRoot? root, out IResult? err))
+            {
+                return err!;
+            }
+
+            try
+            {
+                new LibraryMaintenanceService().Restore(root!.RootPath, body.OperationId.Trim());
+                return Results.Ok(new { restored = true, operationId = body.OperationId.Trim() });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return ApiError.Result(StatusCodes.Status404NotFound, "RECYCLED_COPY_NOT_FOUND", ex.Message);
+            }
+            catch (InvalidDataException ex)
+            {
+                return ApiError.Result(StatusCodes.Status409Conflict, "RECYCLED_COPY_CORRUPT", ex.Message);
+            }
+        });
+
+        return endpoints;
+    }
+
+    private static bool TryResolveLibrary(
+        LibraryRootRegistry registry,
+        string? libraryId,
+        out LibraryRoot? root,
+        out IResult? error)
+    {
+        registry.Refresh();
+        root = string.IsNullOrWhiteSpace(libraryId)
+            ? registry.GetPrimaryRoot()
+            : (registry.TryGet(libraryId, out LibraryRoot? found) ? found : null);
+
+        if (root is null)
+        {
+            error = ApiError.Result(StatusCodes.Status404NotFound, "LIBRARY_NOT_FOUND", "Archive library not found.");
+            return false;
+        }
+
+        error = null;
+        return true;
+    }
+}

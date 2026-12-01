@@ -114,6 +114,7 @@
         <button type="button" class="side-item active" data-settings-sub="backup" data-i18n="TabBackup"></button>
         <button type="button" class="side-item" data-settings-sub="gallery" data-i18n="SettingsNavGallery"></button>
         <button type="button" class="side-item" data-settings-sub="sync" data-i18n="TabSync"></button>
+        <button type="button" class="side-item" data-settings-sub="tools" data-i18n="SettingsNavTools"></button>
         <button type="button" class="side-item" data-settings-sub="security" data-i18n="SettingsNavSecurity"></button>
         <button type="button" class="side-item" data-settings-sub="other" data-i18n="SettingsNavOther"></button>
       </aside>
@@ -310,7 +311,66 @@
           </div>
         </div>
 
-        <!-- SETTINGS 3: SECURITY -->
+        <!-- SETTINGS 3: BUILT-IN TOOLS -->
+        <div class="settings-section hidden" id="settings-sec-tools">
+          <div class="card">
+            <div class="card-head" data-i18n="SettingsCardToolReorganize"></div>
+            <div class="card-body stack">
+              <div class="inline-form">
+                <select id="toolReorgScheme" class="field-select">
+                  <option value="month">month (YYYY-MM)</option>
+                  <option value="year">year (YYYY)</option>
+                  <option value="day">day (YYYY-MM-DD)</option>
+                  <option value="flat" data-i18n="SchemeFlatFolder"></option>
+                </select>
+                <button type="button" class="tool-btn" id="toolReorgPreviewBtn" data-i18n="BtnReorgPreview"></button>
+                <button type="button" class="tool-btn primary" id="toolReorgExecuteBtn" data-i18n="BtnReorgExecute"></button>
+              </div>
+              <div class="inline-status hidden" id="toolReorgStatus"></div>
+              <div class="table-wrap hidden" id="toolReorgPreviewWrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th data-i18n="ReorgColOriginalPath"></th>
+                      <th data-i18n="ReorgColTargetPath"></th>
+                    </tr>
+                  </thead>
+                  <tbody id="toolReorgPreviewBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head card-head-row">
+              <span data-i18n="ToolCardLibraryCheck"></span>
+              <button type="button" class="tool-btn primary" id="toolLibraryCheckBtn" data-i18n="BtnRunLibraryCheck"></button>
+            </div>
+            <div class="card-body stack">
+              <div class="inline-status hidden" id="toolMaintStatus"></div>
+              <div id="toolRecycledList"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head card-head-row">
+              <span data-i18n="SettingsCardToolDb"></span>
+              <button type="button" class="tool-btn" id="toolDbMetricsRefreshBtn" data-i18n="BtnRefresh"></button>
+            </div>
+            <div class="card-body stack">
+              <table class="kv-table">
+                <tr><th data-i18n="FieldDbSize"></th><td class="mono" id="toolDbSize">—</td></tr>
+                <tr><th data-i18n="FieldWalSize"></th><td class="mono" id="toolDbWal">—</td></tr>
+                <tr><th data-i18n="FieldCoreFiles"></th><td class="mono" id="toolDbCore">—</td></tr>
+                <tr><th data-i18n="FieldHistoryRecords"></th><td class="mono" id="toolDbHistory">—</td></tr>
+                <tr><th data-i18n="FieldBackupSessions"></th><td class="mono" id="toolDbSessions">—</td></tr>
+              </table>
+              <div class="inline-status hidden" id="toolDbStatus"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SETTINGS 4: SECURITY -->
         <div class="settings-section hidden" id="settings-sec-security">
           <div class="card">
             <div class="card-head" data-i18n="SettingsChangePasswordTitle"></div>

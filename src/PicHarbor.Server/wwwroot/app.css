@@ -1792,3 +1792,79 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
     grid-column: 1 / -1;
   }
 }
+
+/* === Round 4: Sync scope tree, collapsible manual fallback & Wireless QR === */
+.scope-tree-box {
+  max-height: 180px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  background: var(--bg-soft, var(--bg));
+}
+
+.scope-tree-children {
+  padding-left: 16px;
+}
+
+.scope-tree-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.compact-details {
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+
+.compact-details > summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 8px;
+  user-select: none;
+}
+
+.wireless-qr {
+  width: 148px;
+  height: 148px;
+  padding: 6px;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.wireless-qr img {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.wireless-code {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.wireless-offers {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wireless-offer-row {
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}

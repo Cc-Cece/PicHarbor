@@ -67,9 +67,15 @@ public static class PicHarborServerApp
         builder.Services.AddSingleton<IGooglePhotosEngine, GooglePhotosEngineAdapter>();
         builder.Services.AddSingleton<GooglePhotosScopeService>();
         builder.Services.AddSingleton<GooglePhotosCredentialStore>();
+        builder.Services.AddSingleton<IGoogleBrowserEnvironment, DefaultGoogleBrowserEnvironment>();
+        builder.Services.AddSingleton<IGoogleBrowserTokenCapturer, CdpChromiumBrowserTokenCapturer>();
+        builder.Services.AddSingleton<GoogleBrowserLoginService>();
         builder.Services.AddSingleton<IIPhoneDeviceProber, CoreIPhoneDeviceProber>();
         builder.Services.AddSingleton<IAndroidLanDiscoverer, LanAndroidFtpDiscoverer>();
         builder.Services.AddSingleton<IIPhoneBackupRunner, CoreIPhoneBackupRunner>();
+        builder.Services.AddSingleton<IIPhoneSyncRunner, CoreIPhoneSyncRunner>();
+        builder.Services.AddSingleton<IAndroidSyncRunner, CoreAndroidSyncRunner>();
+        builder.Services.AddSingleton<ServerWirelessLinkService>();
         builder.Services.AddSingleton<TaskProgressHub>();
         builder.Services.AddSingleton<ServerTaskManager>();
 
@@ -111,6 +117,8 @@ public static class PicHarborServerApp
         app.MapLibraryEndpoints();
         app.MapMediaEndpoints();
         app.MapTaskEndpoints();
+        app.MapWirelessEndpoints();
+        app.MapToolsEndpoints();
         app.MapWebSocketEndpoints();
 
         return app;

@@ -137,7 +137,59 @@ export const taskApi = {
     apiFetch("/api/tasks/android-backup", { method: "POST", body: payload }),
   startGooglePhotosSync: (payload) =>
     apiFetch("/api/tasks/google-photos-sync", { method: "POST", body: payload }),
+  startIPhoneSync: (payload) =>
+    apiFetch("/api/tasks/iphone-sync", { method: "POST", body: payload }),
+  startAndroidSync: (payload) =>
+    apiFetch("/api/tasks/android-sync", { method: "POST", body: payload }),
   pause: (taskId) => apiFetch(`/api/tasks/${encodeURIComponent(taskId)}/pause`, { method: "POST" }),
   resume: (taskId) => apiFetch(`/api/tasks/${encodeURIComponent(taskId)}/resume`, { method: "POST" }),
   cancel: (taskId) => apiFetch(`/api/tasks/${encodeURIComponent(taskId)}/cancel`, { method: "POST" })
+};
+
+export const googleApi = {
+  authStatus: () => apiFetch("/api/google-photos/auth/status"),
+  login: (payload) => apiFetch("/api/google-photos/auth/login", { method: "POST", body: payload }),
+  logout: () => apiFetch("/api/google-photos/auth/logout", { method: "POST" }),
+  startBrowserLogin: (proxy) =>
+    apiFetch("/api/google-photos/auth/browser-login", {
+      method: "POST",
+      body: proxy !== undefined ? { proxy } : {}
+    }),
+  browserLoginStatus: () => apiFetch("/api/google-photos/auth/browser-login/status"),
+  cancelBrowserLogin: () => apiFetch("/api/google-photos/auth/browser-login/cancel", { method: "POST" }),
+  subfolders: (libraryId) => {
+    const qs = libraryId ? `?libraryId=${encodeURIComponent(libraryId)}` : "";
+    return apiFetch(`/api/google-photos/subfolders${qs}`);
+  },
+  estimate: (payload) => apiFetch("/api/google-photos/estimate", { method: "POST", body: payload })
+};
+
+export const wirelessApi = {
+  status: () => apiFetch("/api/wireless/status"),
+  start: () => apiFetch("/api/wireless/start", { method: "POST" }),
+  stop: () => apiFetch("/api/wireless/stop", { method: "POST" }),
+  refreshCode: () => apiFetch("/api/wireless/refresh-code", { method: "POST" }),
+  acceptOffer: (offerId, pairingId) =>
+    apiFetch(`/api/wireless/offers/${encodeURIComponent(offerId)}/accept`, { method: "POST", body: { pairingId } }),
+  rejectOffer: (offerId, pairingId) =>
+    apiFetch(`/api/wireless/offers/${encodeURIComponent(offerId)}/reject`, { method: "POST", body: { pairingId } })
+};
+
+export const toolsApi = {
+  dbMetrics: (libraryId) => {
+    const qs = libraryId ? `?libraryId=${encodeURIComponent(libraryId)}` : "";
+    return apiFetch(`/api/tools/db-metrics${qs}`);
+  },
+  reorganizePreview: (libraryId, scheme) =>
+    apiFetch("/api/tools/reorganize/preview", { method: "POST", body: { libraryId, scheme } }),
+  reorganizeExecute: (libraryId, scheme) =>
+    apiFetch("/api/tools/reorganize/execute", { method: "POST", body: { libraryId, scheme } }),
+  maintenanceCheck: (libraryId) =>
+    apiFetch("/api/tools/maintenance/check", { method: "POST", body: { libraryId } }),
+  listRecycled: (libraryId) => {
+    const qs = libraryId ? `?libraryId=${encodeURIComponent(libraryId)}` : "";
+    return apiFetch(`/api/tools/maintenance/recycled${qs}`);
+  },
+  restoreRecycled: (libraryId, operationId) =>
+    apiFetch("/api/tools/maintenance/restore", { method: "POST", body: { libraryId, operationId } })
 };

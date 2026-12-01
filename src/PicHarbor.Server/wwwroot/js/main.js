@@ -5,6 +5,7 @@ import { taskRegistry } from "./task-registry.js";
 import { initTaskDock } from "./components/task-dock.js";
 import { initBackupView } from "./views/backup-view.js";
 import { initGalleryView } from "./views/gallery-view.js";
+import { initSyncView } from "./views/sync-view.js";
 import { initSettingsView } from "./views/settings-view.js";
 
 function renderShellNav() {
@@ -161,6 +162,7 @@ async function boot() {
   initAuthOverlay();
   initBackupView();
   initGalleryView();
+  initSyncView();
   initSettingsView();
   initTaskDock();
 

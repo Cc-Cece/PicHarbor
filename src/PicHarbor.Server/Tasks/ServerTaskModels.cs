@@ -7,7 +7,9 @@ public enum ServerTaskKind
 {
     AndroidBackup,
     GooglePhotosSync,
-    IPhoneBackup
+    IPhoneBackup,
+    IPhoneSync,
+    AndroidSync
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
@@ -114,3 +116,31 @@ public sealed record StartIPhoneBackupRequest(
     string? DeviceSubdir = null,
     string? OrganizeScheme = null,
     bool? GroupByDevice = null);
+
+public sealed record StartIPhoneSyncRequest(
+    string? LibraryId = null,
+    string? DeviceModel = null,
+    string? DeviceUdid = null,
+    string? CustomSyncFolder = null,
+    string? AlbumMode = null,
+    string? ScopeMode = null,
+    List<string>? TargetRelativePaths = null,
+    List<string>? SelectedSubfolders = null,
+    DateTimeOffset? DateFrom = null,
+    DateTimeOffset? DateTo = null);
+
+public sealed record StartAndroidSyncRequest(
+    string? LibraryId = null,
+    string Host = "",
+    int Port = 2121,
+    string? Username = null,
+    string? Password = null,
+    string? RemoteTargetDir = null,
+    string? DeviceId = null,
+    string? RestoreMode = null,
+    string? ScopeMode = null,
+    List<string>? TargetRelativePaths = null,
+    List<string>? SelectedSubfolders = null,
+    DateTimeOffset? DateFrom = null,
+    DateTimeOffset? DateTo = null,
+    bool ConfirmIdentityMismatch = false);

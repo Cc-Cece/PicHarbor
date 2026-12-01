@@ -1,4 +1,4 @@
-import { authApi, runCommand, settingsApi } from "../api.js";
+import { authApi, runCommand, settingsApi, toolsApi } from "../api.js";
 import { getLocale, loadLocale, onLocaleChange, t, tError } from "../i18n.js";
 import { store } from "../shell-store.js";
 
@@ -74,6 +74,24 @@ export function initSettingsView() {
   const prefFtpPass = document.getElementById("prefFtpPass");
   const ftpSaveBtn = document.getElementById("prefFtpSaveBtn");
   const ftpStatus = document.getElementById("settingsFtpStatus");
+
+  // Built-in Tools
+  const toolReorgScheme = document.getElementById("toolReorgScheme");
+  const toolReorgPreviewBtn = document.getElementById("toolReorgPreviewBtn");
+  const toolReorgExecuteBtn = document.getElementById("toolReorgExecuteBtn");
+  const toolReorgStatus = document.getElementById("toolReorgStatus");
+  const toolReorgPreviewWrap = document.getElementById("toolReorgPreviewWrap");
+  const toolReorgPreviewBody = document.getElementById("toolReorgPreviewBody");
+  const toolLibraryCheckBtn = document.getElementById("toolLibraryCheckBtn");
+  const toolMaintStatus = document.getElementById("toolMaintStatus");
+  const toolRecycledList = document.getElementById("toolRecycledList");
+  const toolDbMetricsRefreshBtn = document.getElementById("toolDbMetricsRefreshBtn");
+  const toolDbSize = document.getElementById("toolDbSize");
+  const toolDbWal = document.getElementById("toolDbWal");
+  const toolDbCore = document.getElementById("toolDbCore");
+  const toolDbHistory = document.getElementById("toolDbHistory");
+  const toolDbSessions = document.getElementById("toolDbSessions");
+  const toolDbStatus = document.getElementById("toolDbStatus");
 
   // Security
   const changePwdForm = document.getElementById("changePasswordForm");
@@ -391,8 +409,177 @@ export function initSettingsView() {
     btn.addEventListener("click", () => store.setTheme(btn.dataset.setTheme));
   });
 
+  // Built-in Tools handlers
+  function renderRecycledItems(items) {
+    if (!toolRecycledList) return;
+    toolRecycledList.innerHTML = "";
+    if (!Array.isArray(items) || items.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "muted-text";
+      empty.textContent = t("RecycledEmpty");
+      toolRecycledList.appendChild(empty);
+      return;
+    }
+
+    const wrap = document.createElement("div");
+    wrap.className = "table-wrap";
+    const table = document.createElement("table");
+    table.className = "data-table";
+    const tbody = document.createElement("tbody");
+    for (const item of items) {
+      const tr = document.createElement("tr");
+      const tdPath = document.createElement("td");
+      tdPath.className = "mono";
+      tdPath.textContent = item.sourcePath || "";
+      const tdAction = document.createElement("td");
+      tdAction.className = "actions-cell";
+      const restoreBtn = document.createElement("button");
+      restoreBtn.type = "button";
+      restoreBtn.className = "tool-btn";
+      restoreBtn.textContent = t("BtnRestoreCopy");
+      restoreBtn.addEventListener("click", () => {
+        runCommand(
+          restoreBtn,
+          async () => {
+            await toolsApi.restoreRecycled(store.primaryRootId, item.operationId);
+            await loadRecycledCopies();
+            setInlineStatus(toolMaintStatus, t("ToastSaved"), "ok");
+          },
+          (err) => setInlineStatus(toolMaintStatus, err.message || tError(err.code), "err")
+        );
+      });
+      tdAction.appendChild(restoreBtn);
+      tr.append(tdPath, tdAction);
+      tbody.appendChild(tr);
+    }
+    table.appendChild(tbody);
+    wrap.appendChild(table);
+    toolRecycledList.appendChild(wrap);
+  }
+
+  async function loadRecycledCopies() {
+    if (!store.authenticated || !store.primaryRootId) {
+      renderRecycledItems([]);
+      return;
+    }
+    try {
+      const res = await toolsApi.listRecycled(store.primaryRootId);
+      renderRecycledItems(res?.items || []);
+    } catch (_) {
+      renderRecycledItems([]);
+    }
+  }
+
+  async function refreshDbMetrics() {
+    if (!store.authenticated || !store.primaryRootId) return;
+    setInlineStatus(toolDbStatus, "", "");
+    try {
+      const m = await toolsApi.dbMetrics(store.primaryRootId);
+      toolDbSize.textContent = m.databaseSizeText || "—";
+      toolDbWal.textContent = m.walSizeText || "—";
+      toolDbCore.textContent = (m.coreFilesCount ?? 0).toLocaleString();
+      toolDbHistory.textContent = (m.historyRecordsCount ?? 0).toLocaleString();
+      toolDbSessions.textContent = (m.backupSessionsCount ?? 0).toLocaleString();
+    } catch (err) {
+      toolDbSize.textContent = "—";
+      toolDbWal.textContent = "—";
+      toolDbCore.textContent = "—";
+      toolDbHistory.textContent = "—";
+      toolDbSessions.textContent = "—";
+      setInlineStatus(toolDbStatus, err.message || tError(err.code), "err");
+    }
+  }
+
+  if (toolReorgPreviewBtn) {
+    toolReorgPreviewBtn.addEventListener("click", () => {
+      runCommand(
+        toolReorgPreviewBtn,
+        async () => {
+          setInlineStatus(toolReorgStatus, "", "");
+          const res = await toolsApi.reorganizePreview(store.primaryRootId, toolReorgScheme.value);
+          setInlineStatus(
+            toolReorgStatus,
+            t("ReorgSummaryFormat", res.moveCount ?? 0, res.alreadyPlaced ?? 0, res.collisions ?? 0),
+            "ok"
+          );
+          toolReorgPreviewBody.innerHTML = "";
+          const items = Array.isArray(res.items) ? res.items : [];
+          toolReorgPreviewWrap.classList.toggle("hidden", items.length === 0);
+          for (const it of items) {
+            const tr = document.createElement("tr");
+            const tdSrc = document.createElement("td");
+            tdSrc.className = "mono";
+            tdSrc.textContent = it.sourcePath || "";
+            const tdDst = document.createElement("td");
+            tdDst.className = "mono";
+            tdDst.textContent = it.targetPath || "";
+            tr.append(tdSrc, tdDst);
+            toolReorgPreviewBody.appendChild(tr);
+          }
+        },
+        (err) => setInlineStatus(toolReorgStatus, err.message || tError(err.code), "err")
+      );
+    });
+  }
+
+  if (toolReorgExecuteBtn) {
+    toolReorgExecuteBtn.addEventListener("click", () => {
+      runCommand(
+        toolReorgExecuteBtn,
+        async () => {
+          setInlineStatus(toolReorgStatus, "", "");
+          const res = await toolsApi.reorganizeExecute(store.primaryRootId, toolReorgScheme.value);
+          toolReorgPreviewWrap.classList.add("hidden");
+          setInlineStatus(
+            toolReorgStatus,
+            t("ReorgDoneFormat", res.moved ?? 0, res.failed ?? 0, res.directoriesRemoved ?? 0),
+            res.failed > 0 ? "err" : "ok"
+          );
+        },
+        (err) => setInlineStatus(toolReorgStatus, err.message || tError(err.code), "err")
+      );
+    });
+  }
+
+  if (toolLibraryCheckBtn) {
+    toolLibraryCheckBtn.addEventListener("click", () => {
+      runCommand(
+        toolLibraryCheckBtn,
+        async () => {
+          setInlineStatus(toolMaintStatus, "", "");
+          const res = await toolsApi.maintenanceCheck(store.primaryRootId);
+          setInlineStatus(
+            toolMaintStatus,
+            t("LibraryCheckDoneFormat", res.checkedCount ?? 0, res.recycledCount ?? 0, res.purgedCount ?? 0),
+            res.errors?.length ? "err" : "ok"
+          );
+          renderRecycledItems(res.recycledItems || []);
+        },
+        (err) => setInlineStatus(toolMaintStatus, err.message || tError(err.code), "err")
+      );
+    });
+  }
+
+  if (toolDbMetricsRefreshBtn) {
+    toolDbMetricsRefreshBtn.addEventListener("click", () => {
+      runCommand(toolDbMetricsRefreshBtn, refreshDbMetrics);
+    });
+  }
+
   // Subscriptions
-  store.on("nav", renderSubNav);
+  store.on("nav", () => {
+    renderSubNav();
+    if (store.authenticated && store.tab === "settings" && store.settingsSubTab === "tools") {
+      loadRecycledCopies();
+      refreshDbMetrics();
+    }
+  });
+  store.on("root", () => {
+    if (store.authenticated && store.tab === "settings" && store.settingsSubTab === "tools") {
+      loadRecycledCopies();
+      refreshDbMetrics();
+    }
+  });
   store.on("settings", renderRoots);
   store.on("preferences", renderPreferences);
   store.on("theme", renderLangAndTheme);

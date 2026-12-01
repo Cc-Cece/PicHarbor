@@ -36,6 +36,26 @@ public static class TaskEndpoints
             return ToHttpResult(manager.StartIPhoneBackup(request));
         });
 
+        endpoints.MapPost("/api/tasks/iphone-sync", (StartIPhoneSyncRequest? request, ServerTaskManager manager) =>
+        {
+            if (request is null)
+            {
+                return ApiError.Result(StatusCodes.Status400BadRequest, "INVALID_REQUEST", "Request body is required.");
+            }
+
+            return ToHttpResult(manager.StartIPhoneSync(request));
+        });
+
+        endpoints.MapPost("/api/tasks/android-sync", (StartAndroidSyncRequest? request, ServerTaskManager manager) =>
+        {
+            if (request is null)
+            {
+                return ApiError.Result(StatusCodes.Status400BadRequest, "INVALID_REQUEST", "Request body is required.");
+            }
+
+            return ToHttpResult(manager.StartAndroidSync(request));
+        });
+
         endpoints.MapGet("/api/tasks", (ServerTaskManager manager) =>
             Results.Ok(new { tasks = manager.ListTasks() }));
 

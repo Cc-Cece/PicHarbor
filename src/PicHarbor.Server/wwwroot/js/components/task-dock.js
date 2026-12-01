@@ -14,6 +14,10 @@ function taskKindTitle(kind) {
       return t("TaskKindAndroidBackup");
     case "GooglePhotosSync":
       return t("TaskKindGooglePhotosSync");
+    case "IPhoneSync":
+      return t("TaskKindIPhoneSync");
+    case "AndroidSync":
+      return t("TaskKindAndroidSync");
     default:
       return kind || t("TaskGenericRunning");
   }
@@ -357,12 +361,47 @@ async function loadAndRenderDetailModal() {
   const title = document.createElement("span");
   title.className = "modal-title";
   title.textContent = data ? `${taskKindTitle(data.kind)} · ${t("DetailModalTitleFallback")}` : t("DetailModalTitleFallback");
+  const headActions = document.createElement("div");
+  headActions.className = "action-row";
+
+  if (data && data.kind === "GooglePhotosSync" && (data.counts?.failed || 0) > 0) {
+    const retryBtn = document.createElement("button");
+    retryBtn.type = "button";
+    retryBtn.className = "tool-btn primary";
+    retryBtn.textContent = `${t("BtnRetryFailed")} (${data.counts.failed})`;
+    retryBtn.addEventListener("click", () => {
+      runCommand(retryBtn, async () => {
+        const failedData = await taskApi.items(taskId, "failed");
+        const paths = (failedData?.items || [])
+          .map((it) => it.targetPath || it.sourcePath)
+          .filter(Boolean);
+        if (paths.length === 0) return;
+        const p = store.preferences || {};
+        const newTask = await taskApi.startGooglePhotosSync({
+          libraryId: store.primaryRootId,
+          proxy: p.googlePhotosProxy || null,
+          threads: p.googlePhotosThreads ?? 3,
+          timeoutSeconds: p.googlePhotosTimeoutSeconds ?? 60,
+          unlimitedQuality: (p.googlePhotosQuality || "unlimited") === "unlimited",
+          storageSaver: p.googlePhotosQuality === "storageSaver",
+          skipExistingFilenames: Boolean(p.googlePhotosSkipExistingFilenames),
+          scopeMode: "manual",
+          targetRelativePaths: paths
+        });
+        taskRegistry.upsertTask(newTask, true);
+        closeDetailModal();
+      });
+    });
+    headActions.appendChild(retryBtn);
+  }
+
   const closeBtn = document.createElement("button");
   closeBtn.type = "button";
   closeBtn.className = "tool-btn";
   closeBtn.textContent = t("CloseBtn");
   closeBtn.addEventListener("click", closeDetailModal);
-  head.append(title, closeBtn);
+  headActions.appendChild(closeBtn);
+  head.append(title, headActions);
 
   const tabs = document.createElement("div");
   tabs.className = "modal-tabs";

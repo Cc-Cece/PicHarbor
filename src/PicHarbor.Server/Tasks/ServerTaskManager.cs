@@ -5,6 +5,7 @@ using PicHarbor.AppServices.GooglePhotos;
 using PicHarbor.Core.Android;
 using PicHarbor.Core.Errors;
 using PicHarbor.Core.GooglePhotos;
+using PicHarbor.Core.iPhone;
 using PicHarbor.Core.Organize;
 using PicHarbor.Core.Progress;
 using PicHarbor.Core.Scope;
@@ -98,6 +99,8 @@ public sealed class ServerTaskManager : IDisposable
     private readonly AndroidBackupOrchestrator androidOrchestrator;
     private readonly IGooglePhotosEngine googlePhotosEngine;
     private readonly IIPhoneBackupRunner iphoneBackupRunner;
+    private readonly IIPhoneSyncRunner iphoneSyncRunner;
+    private readonly IAndroidSyncRunner androidSyncRunner;
     private readonly TaskProgressHub progressHub;
     private readonly GooglePhotosCredentialStore? googlePhotosCredentialStore;
     private readonly ServerSettingsStore? settingsStore;
@@ -116,12 +119,16 @@ public sealed class ServerTaskManager : IDisposable
         GooglePhotosCredentialStore? googlePhotosCredentialStore = null,
         ServerSettingsStore? settingsStore = null,
         TimeProvider? timeProvider = null,
-        long minFreeBytesForBackup = DefaultMinFreeBytesForBackup)
+        long minFreeBytesForBackup = DefaultMinFreeBytesForBackup,
+        IIPhoneSyncRunner? iphoneSyncRunner = null,
+        IAndroidSyncRunner? androidSyncRunner = null)
     {
         this.libraryRegistry = libraryRegistry;
         this.androidOrchestrator = androidOrchestrator;
         this.googlePhotosEngine = googlePhotosEngine;
         this.iphoneBackupRunner = iphoneBackupRunner;
+        this.iphoneSyncRunner = iphoneSyncRunner ?? new CoreIPhoneSyncRunner();
+        this.androidSyncRunner = androidSyncRunner ?? new CoreAndroidSyncRunner();
         this.progressHub = progressHub;
         this.googlePhotosCredentialStore = googlePhotosCredentialStore;
         this.settingsStore = settingsStore;
@@ -375,6 +382,176 @@ public sealed class ServerTaskManager : IDisposable
 
         PublishEvent(managed);
         _ = Task.Run(() => RunIPhoneBackupAsync(managed, executionRequest));
+
+        return new TaskOperationResult(true, StatusCodes.Status202Accepted, Task: managed.Snapshot());
+    }
+
+    public TaskOperationResult StartIPhoneSync(StartIPhoneSyncRequest request)
+    {
+        if (!TryResolveTargetRoot(request.LibraryId, out LibraryRoot? root, out TaskOperationResult? rootError))
+        {
+            return rootError!;
+        }
+
+        if (request.TargetRelativePaths is { Count: > 0 })
+        {
+            foreach (string rel in request.TargetRelativePaths)
+            {
+                if (!rel.StartsWith("#media/", StringComparison.Ordinal)
+                    && !SafePathGuard.TryResolveInsideRoot(root!.RootPath, rel, out _))
+                {
+                    return Fail(StatusCodes.Status400BadRequest, "PATH_TRAVERSAL_REJECTED", "Target relative path escapes the registered library root.");
+                }
+            }
+        }
+
+        string? customSyncFolder = null;
+        if (!string.IsNullOrWhiteSpace(request.CustomSyncFolder))
+        {
+            string trimmed = request.CustomSyncFolder.Trim();
+            if (!Path.IsPathFullyQualified(trimmed))
+            {
+                return Fail(StatusCodes.Status400BadRequest, "INVALID_REQUEST", "Custom sync folder must be an absolute path.");
+            }
+
+            customSyncFolder = trimmed;
+        }
+
+        ManagedTask? managed = TryReserveTask(ServerTaskKind.IPhoneSync, root!.Id);
+        if (managed is null)
+        {
+            return Fail(StatusCodes.Status409Conflict, "TASK_ALREADY_RUNNING", "An iPhone sync task is already running.");
+        }
+
+        IPhoneRestoreScopeMode scopeMode = ParseRestoreScopeMode(request.ScopeMode, request.TargetRelativePaths);
+        IPhoneAlbumMode albumMode = string.Equals(request.AlbumMode?.Trim(), "flat", StringComparison.OrdinalIgnoreCase)
+            ? IPhoneAlbumMode.Flat
+            : IPhoneAlbumMode.YearMonth;
+
+        bool hasOverlayFilters = request.SelectedSubfolders is { Count: > 0 }
+            || request.DateFrom.HasValue
+            || request.DateTo.HasValue;
+
+        var config = new IPhoneExportConfig
+        {
+            DeviceModel = string.IsNullOrWhiteSpace(request.DeviceModel) ? "iPhone" : request.DeviceModel.Trim(),
+            DeviceUdid = string.IsNullOrWhiteSpace(request.DeviceUdid) ? null : request.DeviceUdid.Trim(),
+            CustomSyncFolder = customSyncFolder,
+            AlbumMode = albumMode,
+            ScopeMode = scopeMode,
+            ManualSelectedPaths = request.TargetRelativePaths is { Count: > 0 }
+                ? new HashSet<string>(request.TargetRelativePaths, StringComparer.OrdinalIgnoreCase)
+                : null,
+            SelectedSubfolders = request.SelectedSubfolders is { Count: > 0 }
+                ? new HashSet<string>(request.SelectedSubfolders, StringComparer.OrdinalIgnoreCase)
+                : null,
+            Filters = hasOverlayFilters
+                ? new ScopeFilterSet
+                {
+                    SelectedSubfolders = request.SelectedSubfolders is { Count: > 0 }
+                        ? new HashSet<string>(request.SelectedSubfolders, StringComparer.OrdinalIgnoreCase)
+                        : null,
+                    DateFrom = request.DateFrom?.LocalDateTime.Date,
+                    DateTo = request.DateTo?.LocalDateTime.Date
+                }
+                : null
+        };
+
+        PublishEvent(managed);
+        _ = Task.Run(() => RunIPhoneSyncAsync(managed, root.RootPath, config));
+
+        return new TaskOperationResult(true, StatusCodes.Status202Accepted, Task: managed.Snapshot());
+    }
+
+    public TaskOperationResult StartAndroidSync(StartAndroidSyncRequest request)
+    {
+        if (!TryResolveTargetRoot(request.LibraryId, out LibraryRoot? root, out TaskOperationResult? rootError))
+        {
+            return rootError!;
+        }
+
+        ServerPreferences prefs = settingsStore?.Snapshot().Preferences ?? new ServerPreferences();
+        string effectiveHost = !string.IsNullOrWhiteSpace(request.Host)
+            ? request.Host.Trim()
+            : prefs.AndroidFtpHost?.Trim() ?? "";
+        int effectivePort = request.Port is >= 1 and <= 65535
+            ? request.Port
+            : prefs.AndroidFtpPort;
+
+        if (string.IsNullOrWhiteSpace(effectiveHost) || effectivePort is < 1 or > 65535)
+        {
+            return Fail(StatusCodes.Status400BadRequest, "INVALID_REQUEST", "A valid FTP host and port (1-65535) are required.");
+        }
+
+        if (request.TargetRelativePaths is { Count: > 0 })
+        {
+            foreach (string rel in request.TargetRelativePaths)
+            {
+                if (!rel.StartsWith("#media/", StringComparison.Ordinal)
+                    && !SafePathGuard.TryResolveInsideRoot(root!.RootPath, rel, out _))
+                {
+                    return Fail(StatusCodes.Status400BadRequest, "PATH_TRAVERSAL_REJECTED", "Target relative path escapes the registered library root.");
+                }
+            }
+        }
+
+        ManagedTask? managed = TryReserveTask(ServerTaskKind.AndroidSync, root!.Id);
+        if (managed is null)
+        {
+            return Fail(StatusCodes.Status409Conflict, "TASK_ALREADY_RUNNING", "An Android sync task is already running.");
+        }
+
+        string effectiveUser = !string.IsNullOrWhiteSpace(request.Username)
+            ? request.Username.Trim()
+            : (string.IsNullOrWhiteSpace(prefs.AndroidFtpUser) ? "anonymous" : prefs.AndroidFtpUser);
+        string effectivePassword = !string.IsNullOrEmpty(request.Password)
+            ? request.Password
+            : (string.Equals(effectiveHost, prefs.AndroidFtpHost, StringComparison.OrdinalIgnoreCase)
+                ? settingsStore?.GetAndroidFtpPassword() ?? ""
+                : "");
+
+        IPhoneRestoreScopeMode scopeMode = ParseRestoreScopeMode(request.ScopeMode, request.TargetRelativePaths);
+        AndroidRestoreMode restoreMode = string.Equals(request.RestoreMode?.Trim(), "historical", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(request.RestoreMode?.Trim(), "historicalincremental", StringComparison.OrdinalIgnoreCase)
+            ? AndroidRestoreMode.HistoricalIncremental
+            : AndroidRestoreMode.Default;
+
+        bool hasOverlayFilters = request.SelectedSubfolders is { Count: > 0 }
+            || request.DateFrom.HasValue
+            || request.DateTo.HasValue;
+
+        var config = new AndroidSyncConfig
+        {
+            FtpHost = effectiveHost,
+            FtpPort = effectivePort,
+            FtpUser = effectiveUser,
+            FtpPassword = effectivePassword,
+            RemoteTargetDir = string.IsNullOrWhiteSpace(request.RemoteTargetDir)
+                ? AndroidRemoteLayout.RootDirectory
+                : request.RemoteTargetDir.Trim(),
+            ConfiguredDeviceId = request.DeviceId?.Trim() ?? "",
+            RestoreMode = restoreMode,
+            ScopeMode = scopeMode,
+            ManualSelectedPaths = request.TargetRelativePaths is { Count: > 0 }
+                ? new HashSet<string>(request.TargetRelativePaths, StringComparer.OrdinalIgnoreCase)
+                : null,
+            SelectedSubfolders = request.SelectedSubfolders is { Count: > 0 }
+                ? new HashSet<string>(request.SelectedSubfolders, StringComparer.OrdinalIgnoreCase)
+                : null,
+            Filters = hasOverlayFilters
+                ? new ScopeFilterSet
+                {
+                    SelectedSubfolders = request.SelectedSubfolders is { Count: > 0 }
+                        ? new HashSet<string>(request.SelectedSubfolders, StringComparer.OrdinalIgnoreCase)
+                        : null,
+                    DateFrom = request.DateFrom?.LocalDateTime.Date,
+                    DateTo = request.DateTo?.LocalDateTime.Date
+                }
+                : null
+        };
+
+        PublishEvent(managed);
+        _ = Task.Run(() => RunAndroidSyncAsync(managed, root.RootPath, config, request.ConfirmIdentityMismatch));
 
         return new TaskOperationResult(true, StatusCodes.Status202Accepted, Task: managed.Snapshot());
     }
@@ -692,6 +869,128 @@ public sealed class ServerTaskManager : IDisposable
             activeByKind.TryRemove(new KeyValuePair<ServerTaskKind, string>(managed.Kind, managed.TaskId));
             PublishEvent(managed);
         }
+    }
+
+    private async Task RunIPhoneSyncAsync(ManagedTask managed, string archivePath, IPhoneExportConfig config)
+    {
+        var progress = CreateSnapshotProgress(managed);
+        try
+        {
+            IPhoneSyncResult result = await iphoneSyncRunner
+                .ExportAsync(archivePath, config, managed.PauseGate, progress, item => RecordItem(managed, item), managed.Cts.Token)
+                .ConfigureAwait(false);
+
+            lock (managed.SyncLock)
+            {
+                managed.PlannedCount = result.TotalArchived;
+                managed.CopiedCount = result.CopiedCount;
+                managed.SkippedCount = result.SkippedCount;
+                managed.FailedCount = result.FailedCount;
+                managed.CompletedCount = result.CopiedCount + result.SkippedCount + result.FailedCount;
+                managed.BytesTransferred = result.TotalCopiedBytes;
+                managed.SpeedBytesPerSecond = 0;
+                managed.FinishedAt = timeProvider.GetUtcNow();
+                managed.State = managed.Cts.IsCancellationRequested ? ServerTaskState.Cancelled : ServerTaskState.Completed;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            MarkTerminal(managed, ServerTaskState.Cancelled, null, null);
+        }
+        catch (Exception ex)
+        {
+            MarkTerminal(managed, ServerTaskState.Failed, "SYNC_FAILED", ex.Message);
+        }
+        finally
+        {
+            activeByKind.TryRemove(new KeyValuePair<ServerTaskKind, string>(managed.Kind, managed.TaskId));
+            PublishEvent(managed);
+        }
+    }
+
+    private async Task RunAndroidSyncAsync(ManagedTask managed, string archivePath, AndroidSyncConfig config, bool confirmIdentityMismatch)
+    {
+        var progress = CreateSnapshotProgress(managed);
+        try
+        {
+            AndroidSyncResult result = await androidSyncRunner
+                .SyncAsync(archivePath, config, confirmIdentityMismatch, managed.PauseGate, progress, item => RecordItem(managed, item), managed.Cts.Token)
+                .ConfigureAwait(false);
+
+            lock (managed.SyncLock)
+            {
+                managed.CopiedCount = result.CopiedCount;
+                managed.SkippedCount = result.SkippedCount;
+                managed.FailedCount = result.FailedCount;
+                managed.CompletedCount = result.CopiedCount + result.SkippedCount + result.FailedCount;
+                managed.BytesTransferred = result.BytesCopied;
+                managed.SpeedBytesPerSecond = 0;
+                managed.FinishedAt = timeProvider.GetUtcNow();
+                if (result.Aborted)
+                {
+                    managed.State = ServerTaskState.Failed;
+                    managed.ErrorCode = "ANDROID_IDENTITY_UNCONFIRMED";
+                    managed.ErrorMessage = "Target Android device identity could not be confirmed.";
+                }
+                else
+                {
+                    managed.State = managed.Cts.IsCancellationRequested ? ServerTaskState.Cancelled : ServerTaskState.Completed;
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            MarkTerminal(managed, ServerTaskState.Cancelled, null, null);
+        }
+        catch (Exception ex)
+        {
+            MarkTerminal(managed, ServerTaskState.Failed, "SYNC_FAILED", ex.Message);
+        }
+        finally
+        {
+            activeByKind.TryRemove(new KeyValuePair<ServerTaskKind, string>(managed.Kind, managed.TaskId));
+            PublishEvent(managed);
+        }
+    }
+
+    private SynchronousProgress<ProgressSnapshot> CreateSnapshotProgress(ManagedTask managed) =>
+        new(snapshot =>
+        {
+            lock (managed.SyncLock)
+            {
+                if (managed.FinishedAt is not null)
+                {
+                    return;
+                }
+
+                managed.PlannedCount = snapshot.TotalFiles;
+                managed.CopiedCount = snapshot.CopiedFiles;
+                managed.SkippedCount = snapshot.SkippedFiles;
+                managed.FailedCount = snapshot.FailedFiles;
+                managed.CompletedCount = snapshot.CopiedFiles + snapshot.SkippedFiles + snapshot.FailedFiles;
+                managed.TotalBytes = snapshot.TotalBytes;
+                managed.BytesTransferred = snapshot.ProcessedBytes;
+                managed.SpeedBytesPerSecond = snapshot.CurrentBytesPerSecond;
+                managed.CurrentItem = snapshot.CurrentFileName;
+            }
+
+            PublishEvent(managed);
+        });
+
+    private static IPhoneRestoreScopeMode ParseRestoreScopeMode(string? rawMode, List<string>? targetRelativePaths)
+    {
+        if (!string.IsNullOrWhiteSpace(rawMode))
+        {
+            return rawMode.Trim().ToLowerInvariant() switch
+            {
+                "manual" or "manualselection" or "selected" => IPhoneRestoreScopeMode.ManualSelection,
+                _ => IPhoneRestoreScopeMode.All
+            };
+        }
+
+        return targetRelativePaths is { Count: > 0 }
+            ? IPhoneRestoreScopeMode.ManualSelection
+            : IPhoneRestoreScopeMode.All;
     }
 
     private void MarkTerminal(ManagedTask managed, ServerTaskState state, string? errorCode, string? errorMessage)

@@ -34,10 +34,12 @@ public sealed class WebFrontendTests
             "/js/task-registry.js",
             "/js/views/backup-view.js",
             "/js/views/gallery-view.js",
+            "/js/views/sync-view.js",
             "/js/views/settings-view.js",
             "/js/components/task-dock.js",
             "/js/components/lightbox.js",
-            "/js/components/manual-modal.js"
+            "/js/components/manual-modal.js",
+            "/js/components/scope-tree.js"
         })
         {
             HttpResponseMessage resp = await client.GetAsync(asset, ct);
@@ -160,6 +162,9 @@ public sealed class WebFrontendTests
             "/api/libraries/main/stats",
             "/api/devices/iphone",
             "/api/tasks",
+            "/api/google-photos/auth/browser-login/status",
+            "/api/wireless/status",
+            "/api/tools/db-metrics",
             "/gallery-assets/gallery.js"
         })
         {
@@ -200,10 +205,11 @@ public sealed class WebFrontendTests
         html.ShouldContain("id=\"loginForm\"");
         html.ShouldContain("id=\"setupForm\"");
 
-        // 5 Settings sections and core controls
+        // 6 Settings sections and core controls
         html.ShouldContain("id=\"settings-sec-backup\"");
         html.ShouldContain("id=\"settings-sec-gallery\"");
         html.ShouldContain("id=\"settings-sec-sync\"");
+        html.ShouldContain("id=\"settings-sec-tools\"");
         html.ShouldContain("id=\"settings-sec-security\"");
         html.ShouldContain("id=\"settings-sec-other\"");
         html.ShouldContain("id=\"settingsRootsBody\"");
@@ -311,5 +317,55 @@ public sealed class WebFrontendTests
         dockJs.ShouldContain("taskApi.resume");
         dockJs.ShouldContain("taskApi.cancel");
         dockJs.ShouldContain("taskApi.items");
+    }
+
+    [Fact]
+    public async Task SyncViewWirelessAndTools_ExposeRound4BrowserLoginRestoreAndMaintenanceHooks()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        await using ServerTestHost host = await ServerTestHost.StartAsync(ct);
+        using HttpClient client = host.CreateClient(out _);
+
+        string apiJs = await (await client.GetAsync("/js/api.js", ct)).Content.ReadAsStringAsync(ct);
+        string syncJs = await (await client.GetAsync("/js/views/sync-view.js", ct)).Content.ReadAsStringAsync(ct);
+        string backupJs = await (await client.GetAsync("/js/views/backup-view.js", ct)).Content.ReadAsStringAsync(ct);
+        string settingsJs = await (await client.GetAsync("/js/views/settings-view.js", ct)).Content.ReadAsStringAsync(ct);
+        string dockJs = await (await client.GetAsync("/js/components/task-dock.js", ct)).Content.ReadAsStringAsync(ct);
+
+        // Round 4 API endpoints
+        apiJs.ShouldContain("/api/google-photos/auth/browser-login");
+        apiJs.ShouldContain("/api/google-photos/auth/browser-login/status");
+        apiJs.ShouldContain("/api/google-photos/auth/browser-login/cancel");
+        apiJs.ShouldContain("/api/tasks/iphone-sync");
+        apiJs.ShouldContain("/api/tasks/android-sync");
+        apiJs.ShouldContain("/api/wireless/status");
+        apiJs.ShouldContain("/api/tools/db-metrics");
+        apiJs.ShouldContain("/api/tools/reorganize/preview");
+        apiJs.ShouldContain("/api/tools/maintenance/check");
+
+        // Sync view: Google browser login + fallback, failed retry, iPhone/Android restore, ShellStore subscriptions
+        syncJs.ShouldContain("googleApi.startBrowserLogin");
+        syncJs.ShouldContain("googleApi.cancelBrowserLogin");
+        syncJs.ShouldContain("googleApi.login");
+        syncJs.ShouldContain("taskApi.startGooglePhotosSync");
+        syncJs.ShouldContain("taskApi.startIPhoneSync");
+        syncJs.ShouldContain("taskApi.startAndroidSync");
+        syncJs.ShouldContain("openManualModal");
+        syncJs.ShouldContain("store.on(\"root\"");
+        syncJs.ShouldContain("store.on(\"pending\"");
+        syncJs.ShouldContain("store.on(\"lang\"");
+
+        // Wireless pairing in backup view & built-in tools in settings view
+        backupJs.ShouldContain("wirelessApi.start");
+        backupJs.ShouldContain("wirelessApi.stop");
+        backupJs.ShouldContain("wirelessApi.refreshCode");
+        settingsJs.ShouldContain("toolsApi.reorganizePreview");
+        settingsJs.ShouldContain("toolsApi.maintenanceCheck");
+        settingsJs.ShouldContain("toolsApi.dbMetrics");
+
+        // Task dock supports iPhoneSync, AndroidSync, and failed retry
+        dockJs.ShouldContain("IPhoneSync");
+        dockJs.ShouldContain("AndroidSync");
+        dockJs.ShouldContain("BtnRetryFailed");
     }
 }
