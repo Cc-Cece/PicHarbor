@@ -24,6 +24,7 @@
   <ItemGroup>
     <!-- The unit-test project exercises internal helpers (e.g. the read-stall watchdog). -->
     <InternalsVisibleTo Include="PicHarbor.Tests" />
+    <InternalsVisibleTo Include="PicHarbor.AppServices.Tests" />
   </ItemGroup>
 
   <ItemGroup>
