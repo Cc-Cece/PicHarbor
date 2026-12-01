@@ -523,7 +523,7 @@ public partial class AndroidSyncViewModel : ObservableObject
             string devId = CurrentDeviceId;
             var autofilledMap = journal.GetAndroidManualSelectionsWithAutofilled(devId);
             var manifest = PicHarbor.Core.Search.ArchiveRepository.ReadLibraryManifest(ArchivePath);
-            var dict = PicHarbor.Core.Search.ArchiveRepository.BuildSelectionMap(manifest,ArchivePath);
+            var dict = PicHarbor.Core.Search.ArchiveRepository.BuildSelectionMap(manifest, ArchivePath);
 
             foreach (var (path, isAutofilled) in autofilledMap)
             {
@@ -533,7 +533,7 @@ public partial class AndroidSyncViewModel : ObservableObject
                     ManualSelectedItems.Add(new ManualSelectedItemViewModel
                     {
                         RelativePath = normPath,
-                        FullPath = PicHarbor.Core.Storage.ArchivePathResolver.Resolve(entry.ArchiveRoot ?? ArchivePath,entry.DestPath),
+                        FullPath = PicHarbor.Core.Storage.ArchivePathResolver.Resolve(entry.ArchiveRoot ?? ArchivePath, entry.DestPath),
                         CapturedAt = entry.ExifDateTimeOriginalIso ?? entry.SourceMtimeIso ?? "N/A",
                         SizeBytes = entry.SizeBytes,
                         SizeText = FormatBytes(entry.SizeBytes),
