@@ -1,6 +1,6 @@
 using System.Net;
-using System.Text.Json;
 using PicHarbor.Server.Configuration;
+using PicHarbor.Server.Storage;
 
 namespace PicHarbor.Server.Auth;
 
@@ -19,24 +19,22 @@ public sealed class DefaultSetupOriginChecker : ISetupOriginChecker
 }
 
 /// <summary>
-/// Manages the active server password hash: prefers an explicit env/config hash,
-/// falls back to an atomically persisted <c>server-settings.json</c> under <see cref="ServerOptions.ResolveDataDir"/>,
-/// and supports one-time local first-run setup when neither is present.
+/// Manages the active server password hash: prefers an explicit env/config hash on startup,
+/// falls back to <see cref="ServerSettingsStore"/> (<c>server-settings.json</c>),
+/// and supports one-time local first-run setup and authenticated password changes.
 /// </summary>
 public sealed class ServerPasswordStore
 {
     public const int MinimumPasswordLength = 8;
-    public const string SettingsFileName = "server-settings.json";
-
-    private sealed record PersistedServerSettings(string PasswordHash);
+    public const string SettingsFileName = ServerSettingsStore.SettingsFileName;
 
     private readonly object sync = new();
-    private readonly string settingsPath;
+    private readonly ServerSettingsStore settingsStore;
     private string currentHash;
 
-    public ServerPasswordStore(ServerOptions options)
+    public ServerPasswordStore(ServerOptions options, ServerSettingsStore? settingsStore = null)
     {
-        settingsPath = Path.Combine(options.ResolveDataDir(), SettingsFileName);
+        this.settingsStore = settingsStore ?? new ServerSettingsStore(options);
 
         if (PasswordHasher.IsValidFormat(options.PasswordHash))
         {
@@ -44,11 +42,12 @@ public sealed class ServerPasswordStore
         }
         else
         {
-            currentHash = TryLoadPersistedHash(settingsPath) ?? "";
+            string? persisted = this.settingsStore.Snapshot().PasswordHash;
+            currentHash = PasswordHasher.IsValidFormat(persisted) ? persisted!.Trim() : "";
         }
     }
 
-    public string SettingsPath => settingsPath;
+    public string SettingsPath => settingsStore.SettingsPath;
 
     public string CurrentHash
     {
@@ -80,48 +79,34 @@ public sealed class ServerPasswordStore
             }
 
             string hash = PasswordHasher.Hash(password);
-            PersistHashAtomically(settingsPath, hash);
+            settingsStore.Update(s => s with { PasswordHash = hash });
             currentHash = hash;
             errorCode = null;
             return true;
         }
     }
 
-    private static string? TryLoadPersistedHash(string path)
+    public bool TryChangePassword(string currentPassword, string newPassword, out string? errorCode)
     {
-        if (!File.Exists(path))
+        if (string.IsNullOrEmpty(newPassword) || newPassword.Length < MinimumPasswordLength)
         {
-            return null;
+            errorCode = "PASSWORD_TOO_SHORT";
+            return false;
         }
 
-        try
+        lock (sync)
         {
-            string json = File.ReadAllText(path);
-            PersistedServerSettings? settings = JsonSerializer.Deserialize<PersistedServerSettings>(
-                json,
-                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            if (!PasswordHasher.IsValidFormat(currentHash) || !PasswordHasher.Verify(currentPassword, currentHash))
+            {
+                errorCode = "AUTH_INVALID_CREDENTIALS";
+                return false;
+            }
 
-            return PasswordHasher.IsValidFormat(settings?.PasswordHash)
-                ? settings!.PasswordHash.Trim()
-                : null;
+            string hash = PasswordHasher.Hash(newPassword);
+            settingsStore.Update(s => s with { PasswordHash = hash });
+            currentHash = hash;
+            errorCode = null;
+            return true;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-        {
-            return null;
-        }
-    }
-
-    private static void PersistHashAtomically(string path, string hash)
-    {
-        string dir = Path.GetDirectoryName(path)!;
-        Directory.CreateDirectory(dir);
-
-        string tempPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        string json = JsonSerializer.Serialize(
-            new PersistedServerSettings(hash),
-            new JsonSerializerOptions { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
-
-        File.WriteAllText(tempPath, json);
-        File.Move(tempPath, path, overwrite: true);
     }
 }

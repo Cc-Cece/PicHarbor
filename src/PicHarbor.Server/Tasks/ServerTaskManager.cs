@@ -7,7 +7,10 @@ using PicHarbor.Core.Errors;
 using PicHarbor.Core.GooglePhotos;
 using PicHarbor.Core.Organize;
 using PicHarbor.Core.Progress;
+using PicHarbor.Core.Scope;
 using PicHarbor.Core.Transfer;
+using PicHarbor.Server.Endpoints;
+using PicHarbor.Server.GooglePhotos;
 using PicHarbor.Server.Storage;
 
 namespace PicHarbor.Server.Tasks;
@@ -73,12 +76,16 @@ public sealed class ServerTaskManager : IDisposable
         }
     }
 
+    public const long DefaultMinFreeBytesForBackup = 512L * 1024 * 1024;
+
     private readonly LibraryRootRegistry libraryRegistry;
     private readonly AndroidBackupOrchestrator androidOrchestrator;
     private readonly IGooglePhotosEngine googlePhotosEngine;
     private readonly IIPhoneBackupRunner iphoneBackupRunner;
     private readonly TaskProgressHub progressHub;
+    private readonly GooglePhotosCredentialStore? googlePhotosCredentialStore;
     private readonly TimeProvider timeProvider;
+    private readonly long minFreeBytesForBackup;
 
     private readonly ConcurrentDictionary<string, ManagedTask> tasks = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<ServerTaskKind, string> activeByKind = new();
@@ -89,14 +96,18 @@ public sealed class ServerTaskManager : IDisposable
         IGooglePhotosEngine googlePhotosEngine,
         IIPhoneBackupRunner iphoneBackupRunner,
         TaskProgressHub progressHub,
-        TimeProvider? timeProvider = null)
+        GooglePhotosCredentialStore? googlePhotosCredentialStore = null,
+        TimeProvider? timeProvider = null,
+        long minFreeBytesForBackup = DefaultMinFreeBytesForBackup)
     {
         this.libraryRegistry = libraryRegistry;
         this.androidOrchestrator = androidOrchestrator;
         this.googlePhotosEngine = googlePhotosEngine;
         this.iphoneBackupRunner = iphoneBackupRunner;
         this.progressHub = progressHub;
+        this.googlePhotosCredentialStore = googlePhotosCredentialStore;
         this.timeProvider = timeProvider ?? TimeProvider.System;
+        this.minFreeBytesForBackup = minFreeBytesForBackup;
     }
 
     public IReadOnlyList<ServerTaskStatus> ListTasks() =>
@@ -110,9 +121,17 @@ public sealed class ServerTaskManager : IDisposable
 
     public TaskOperationResult StartAndroidBackup(StartAndroidBackupRequest request)
     {
-        if (string.IsNullOrWhiteSpace(request.LibraryId) || !libraryRegistry.TryGet(request.LibraryId, out LibraryRoot? root))
+        if (!TryResolveTargetRoot(request.LibraryId, out LibraryRoot? root, out TaskOperationResult? rootError))
         {
-            return Fail(StatusCodes.Status404NotFound, "LIBRARY_NOT_FOUND", $"Library '{request.LibraryId}' not found.");
+            return rootError!;
+        }
+
+        if (HasInsufficientSpace(root!))
+        {
+            return Fail(
+                StatusCodes.Status400BadRequest,
+                "INSUFFICIENT_PRIMARY_SPACE",
+                $"Target archive root '{root!.Name}' has insufficient free space. Switch the primary root in Settings and retry.");
         }
 
         if (string.IsNullOrWhiteSpace(request.Host) || request.Port is < 1 or > 65535)
@@ -166,9 +185,9 @@ public sealed class ServerTaskManager : IDisposable
 
     public TaskOperationResult StartGooglePhotosSync(StartGooglePhotosSyncRequest request)
     {
-        if (string.IsNullOrWhiteSpace(request.LibraryId) || !libraryRegistry.TryGet(request.LibraryId, out LibraryRoot? root))
+        if (!TryResolveTargetRoot(request.LibraryId, out LibraryRoot? root, out TaskOperationResult? rootError))
         {
-            return Fail(StatusCodes.Status404NotFound, "LIBRARY_NOT_FOUND", $"Library '{request.LibraryId}' not found.");
+            return rootError!;
         }
 
         if (request.TargetRelativePaths is { Count: > 0 })
@@ -188,18 +207,53 @@ public sealed class ServerTaskManager : IDisposable
             return Fail(StatusCodes.Status409Conflict, "TASK_ALREADY_RUNNING", "A Google Photos sync task is already running.");
         }
 
+        GooglePhotosCredentialSnapshot? persistedCreds = googlePhotosCredentialStore?.GetSnapshot();
+        string effectiveAuthData = !string.IsNullOrWhiteSpace(request.AuthData)
+            ? request.AuthData.Trim()
+            : persistedCreds?.AuthData ?? "";
+        string effectiveProxy = request.Proxy is not null
+            ? request.Proxy.Trim()
+            : persistedCreds?.Proxy ?? "";
+
+        GooglePhotosScopeMode scopeMode = GooglePhotosEndpoints.ParseScopeMode(
+            request.ScopeMode,
+            request.TargetRelativePaths,
+            request.CustomTargetPath);
+        GooglePhotosAlbumMode albumMode = GooglePhotosEndpoints.ParseAlbumMode(request.AlbumMode);
+
+        bool hasOverlayFilters = request.SelectedSubfolders is { Count: > 0 }
+            || request.DateFrom.HasValue
+            || request.DateTo.HasValue;
+
         var config = new GooglePhotosSyncConfig
         {
-            AuthData = request.AuthData ?? "",
-            Proxy = request.Proxy ?? "",
+            AuthMethod = GooglePhotosAuthMethod.AndroidAuthData,
+            AuthData = effectiveAuthData,
+            Proxy = effectiveProxy,
             Threads = Math.Clamp(request.Threads, 1, 16),
             TimeoutSeconds = Math.Clamp(request.TimeoutSeconds, 10, 600),
             UnlimitedQuality = request.UnlimitedQuality,
             StorageSaver = request.StorageSaver,
             SkipExistingFilenames = request.SkipExistingFilenames,
-            ScopeMode = request.TargetRelativePaths is { Count: > 0 } ? GooglePhotosScopeMode.ManualSelection : GooglePhotosScopeMode.All,
+            ScopeMode = scopeMode,
+            CustomTargetPath = string.IsNullOrWhiteSpace(request.CustomTargetPath) ? null : request.CustomTargetPath.Trim(),
+            AlbumMode = albumMode,
+            CustomAlbumName = string.IsNullOrWhiteSpace(request.CustomAlbumName) ? null : request.CustomAlbumName.Trim(),
             ManualSelectedPaths = request.TargetRelativePaths is { Count: > 0 }
                 ? new HashSet<string>(request.TargetRelativePaths, StringComparer.OrdinalIgnoreCase)
+                : null,
+            SelectedSubfolders = request.SelectedSubfolders is { Count: > 0 }
+                ? new HashSet<string>(request.SelectedSubfolders, StringComparer.OrdinalIgnoreCase)
+                : null,
+            Filters = hasOverlayFilters
+                ? new ScopeFilterSet
+                {
+                    SelectedSubfolders = request.SelectedSubfolders is { Count: > 0 }
+                        ? new HashSet<string>(request.SelectedSubfolders, StringComparer.OrdinalIgnoreCase)
+                        : null,
+                    DateFrom = request.DateFrom?.LocalDateTime.Date,
+                    DateTo = request.DateTo?.LocalDateTime.Date
+                }
                 : null
         };
 
@@ -211,9 +265,17 @@ public sealed class ServerTaskManager : IDisposable
 
     public TaskOperationResult StartIPhoneBackup(StartIPhoneBackupRequest request)
     {
-        if (string.IsNullOrWhiteSpace(request.LibraryId) || !libraryRegistry.TryGet(request.LibraryId, out LibraryRoot? root))
+        if (!TryResolveTargetRoot(request.LibraryId, out LibraryRoot? root, out TaskOperationResult? rootError))
         {
-            return Fail(StatusCodes.Status404NotFound, "LIBRARY_NOT_FOUND", $"Library '{request.LibraryId}' not found.");
+            return rootError!;
+        }
+
+        if (HasInsufficientSpace(root!))
+        {
+            return Fail(
+                StatusCodes.Status400BadRequest,
+                "INSUFFICIENT_PRIMARY_SPACE",
+                $"Target archive root '{root!.Name}' has insufficient free space. Switch the primary root in Settings and retry.");
         }
 
         string? validatedSubdir = null;
@@ -543,6 +605,35 @@ public sealed class ServerTaskManager : IDisposable
             ErrorCode: snap.ErrorCode,
             ErrorMessage: snap.ErrorMessage));
     }
+
+    private bool TryResolveTargetRoot(string? libraryId, out LibraryRoot? root, out TaskOperationResult? error)
+    {
+        libraryRegistry.Refresh();
+        if (string.IsNullOrWhiteSpace(libraryId))
+        {
+            root = libraryRegistry.GetPrimaryRoot();
+            if (root is null)
+            {
+                error = Fail(StatusCodes.Status404NotFound, "LIBRARY_NOT_FOUND", "No primary archive root is configured.");
+                return false;
+            }
+
+            error = null;
+            return true;
+        }
+
+        if (!libraryRegistry.TryGet(libraryId, out root))
+        {
+            error = Fail(StatusCodes.Status404NotFound, "LIBRARY_NOT_FOUND", $"Library '{libraryId}' not found.");
+            return false;
+        }
+
+        error = null;
+        return true;
+    }
+
+    private bool HasInsufficientSpace(LibraryRoot root) =>
+        root.TotalBytes > 0 && root.AvailableFreeBytes < minFreeBytesForBackup;
 
     private static TaskOperationResult Fail(int statusCode, string code, string message) =>
         new(false, statusCode, code, message);

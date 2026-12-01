@@ -60,8 +60,8 @@ public sealed record TaskProgressEvent(
     string? ErrorMessage);
 
 public sealed record StartAndroidBackupRequest(
-    string LibraryId,
-    string Host,
+    string? LibraryId = null,
+    string Host = "",
     int Port = 2121,
     string? Username = null,
     string? Password = null,
@@ -77,7 +77,7 @@ public sealed record StartAndroidBackupRequest(
     bool IncludeHeic = true);
 
 public sealed record StartGooglePhotosSyncRequest(
-    string LibraryId,
+    string? LibraryId = null,
     string? AuthData = null,
     string? Proxy = null,
     int Threads = 2,
@@ -85,9 +85,16 @@ public sealed record StartGooglePhotosSyncRequest(
     bool UnlimitedQuality = true,
     bool StorageSaver = false,
     bool SkipExistingFilenames = true,
-    List<string>? TargetRelativePaths = null);
+    List<string>? TargetRelativePaths = null,
+    string? ScopeMode = null,
+    List<string>? SelectedSubfolders = null,
+    DateTimeOffset? DateFrom = null,
+    DateTimeOffset? DateTo = null,
+    string? CustomTargetPath = null,
+    string? AlbumMode = null,
+    string? CustomAlbumName = null);
 
 public sealed record StartIPhoneBackupRequest(
-    string LibraryId,
+    string? LibraryId = null,
     string? DeviceSubdir = null,
     string? OrganizeScheme = null);

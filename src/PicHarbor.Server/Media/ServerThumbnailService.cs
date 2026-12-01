@@ -95,9 +95,11 @@ public sealed class ServerThumbnailService : IThumbnailService
         return new CachedThumbnail(cacheFilePath, encoder.OutputContentType, etag, lastModifiedUtc);
     }
 
+    public const string CacheVersion = "v2";
+
     private static string ComputeCacheKey(string fullPath, long mtimeUtcTicks, long sizeBytes, int maxDimension)
     {
-        string input = $"{fullPath}|{mtimeUtcTicks}|{sizeBytes}|{maxDimension}";
+        string input = $"{CacheVersion}|{fullPath}|{mtimeUtcTicks}|{sizeBytes}|{maxDimension}";
         byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(input));
         return Convert.ToHexString(hash).ToLowerInvariant();
     }

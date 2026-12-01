@@ -144,7 +144,7 @@ public sealed class StbThumbnailEncoder(IHeicDecoder heicDecoder) : IImageThumbn
         (byte[] resized, int targetW, int targetH) = ResizeToMax(pixels, width, height, maxDimension);
 
         var writer = new ImageWriter();
-        writer.WriteJpg(resized, targetW, targetH, WriteColorComponents.RedGreenBlueAlpha, output, quality: 82);
+        writer.WriteJpg(resized, targetW, targetH, WriteColorComponents.RedGreenBlueAlpha, output, quality: 85);
     }
 
     private static int ReadExifOrientation(string sourcePath)
@@ -165,7 +165,7 @@ public sealed class StbThumbnailEncoder(IHeicDecoder heicDecoder) : IImageThumbn
         return 1;
     }
 
-    private static (byte[] Pixels, int Width, int Height) ResizeToMax(byte[] src, int srcW, int srcH, int maxDimension)
+    public static (byte[] Pixels, int Width, int Height) ResizeToMax(byte[] src, int srcW, int srcH, int maxDimension)
     {
         if (srcW <= maxDimension && srcH <= maxDimension)
         {
@@ -175,41 +175,90 @@ public sealed class StbThumbnailEncoder(IHeicDecoder heicDecoder) : IImageThumbn
         double scale = Math.Min((double)maxDimension / srcW, (double)maxDimension / srcH);
         int dstW = Math.Max(1, (int)Math.Round(srcW * scale));
         int dstH = Math.Max(1, (int)Math.Round(srcH * scale));
-        byte[] dst = new byte[dstW * dstH * 4];
 
+        // Multi-step 2x box halving for large downscale ratios before the final exact area-average pass.
+        byte[] cur = src;
+        int curW = srcW;
+        int curH = srcH;
+        while (curW >= dstW * 2 && curH >= dstH * 2)
+        {
+            int nextW = Math.Max(dstW, curW / 2);
+            int nextH = Math.Max(dstH, curH / 2);
+            cur = DownscaleAreaAverage(cur, curW, curH, nextW, nextH);
+            curW = nextW;
+            curH = nextH;
+        }
+
+        if (curW == dstW && curH == dstH)
+        {
+            return (cur, curW, curH);
+        }
+
+        return (DownscaleAreaAverage(cur, curW, curH, dstW, dstH), dstW, dstH);
+    }
+
+    internal static byte[] DownscaleAreaAverage(byte[] src, int srcW, int srcH, int dstW, int dstH)
+    {
+        byte[] dst = new byte[dstW * dstH * 4];
         double xRatio = (double)srcW / dstW;
         double yRatio = (double)srcH / dstH;
 
         for (int y = 0; y < dstH; y++)
         {
-            double sy = (y + 0.5) * yRatio - 0.5;
-            int y0 = Math.Clamp((int)Math.Floor(sy), 0, srcH - 1);
-            int y1 = Math.Clamp(y0 + 1, 0, srcH - 1);
-            double fy = Math.Clamp(sy - y0, 0, 1);
+            double sy0 = y * yRatio;
+            double sy1 = (y + 1) * yRatio;
+            int iy0 = Math.Clamp((int)Math.Floor(sy0), 0, srcH - 1);
+            int iy1 = Math.Clamp((int)Math.Ceiling(sy1) - 1, iy0, srcH - 1);
 
             for (int x = 0; x < dstW; x++)
             {
-                double sx = (x + 0.5) * xRatio - 0.5;
-                int x0 = Math.Clamp((int)Math.Floor(sx), 0, srcW - 1);
-                int x1 = Math.Clamp(x0 + 1, 0, srcW - 1);
-                double fx = Math.Clamp(sx - x0, 0, 1);
+                double sx0 = x * xRatio;
+                double sx1 = (x + 1) * xRatio;
+                int ix0 = Math.Clamp((int)Math.Floor(sx0), 0, srcW - 1);
+                int ix1 = Math.Clamp((int)Math.Ceiling(sx1) - 1, ix0, srcW - 1);
 
-                int idx00 = (y0 * srcW + x0) * 4;
-                int idx10 = (y0 * srcW + x1) * 4;
-                int idx01 = (y1 * srcW + x0) * 4;
-                int idx11 = (y1 * srcW + x1) * 4;
-                int dstIdx = (y * dstW + x) * 4;
+                double r = 0, g = 0, b = 0, a = 0, weightSum = 0;
 
-                for (int c = 0; c < 4; c++)
+                for (int sy = iy0; sy <= iy1; sy++)
                 {
-                    double top = src[idx00 + c] * (1 - fx) + src[idx10 + c] * fx;
-                    double bot = src[idx01 + c] * (1 - fx) + src[idx11 + c] * fx;
-                    dst[dstIdx + c] = (byte)Math.Clamp((int)Math.Round(top * (1 - fy) + bot * fy), 0, 255);
+                    double wy = Math.Min(sy + 1.0, sy1) - Math.Max(sy, sy0);
+                    if (wy <= 0)
+                    {
+                        continue;
+                    }
+
+                    int rowOffset = sy * srcW;
+                    for (int sx = ix0; sx <= ix1; sx++)
+                    {
+                        double wx = Math.Min(sx + 1.0, sx1) - Math.Max(sx, sx0);
+                        if (wx <= 0)
+                        {
+                            continue;
+                        }
+
+                        double w = wx * wy;
+                        int idx = (rowOffset + sx) * 4;
+                        r += src[idx] * w;
+                        g += src[idx + 1] * w;
+                        b += src[idx + 2] * w;
+                        a += src[idx + 3] * w;
+                        weightSum += w;
+                    }
+                }
+
+                int dstIdx = (y * dstW + x) * 4;
+                if (weightSum > 0)
+                {
+                    double inv = 1.0 / weightSum;
+                    dst[dstIdx] = (byte)Math.Clamp((int)Math.Round(r * inv), 0, 255);
+                    dst[dstIdx + 1] = (byte)Math.Clamp((int)Math.Round(g * inv), 0, 255);
+                    dst[dstIdx + 2] = (byte)Math.Clamp((int)Math.Round(b * inv), 0, 255);
+                    dst[dstIdx + 3] = (byte)Math.Clamp((int)Math.Round(a * inv), 0, 255);
                 }
             }
         }
 
-        return (dst, dstW, dstH);
+        return dst;
     }
 
     private static (byte[] Pixels, int Width, int Height) ApplyOrientation(byte[] src, int w, int h, int orientation)

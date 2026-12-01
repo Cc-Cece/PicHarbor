@@ -1,6 +1,7 @@
 using Microsoft.Net.Http.Headers;
 using PicHarbor.AppServices.Search;
 using PicHarbor.Core.Journal;
+using PicHarbor.Core.Organize;
 using PicHarbor.Core.Search;
 using PicHarbor.Core.Storage;
 using PicHarbor.Core.Util;
@@ -17,14 +18,22 @@ public static class LibraryEndpoints
     {
         endpoints.MapGet("/api/libraries", (LibraryRootRegistry registry, ISearchCatalogReader catalogReader) =>
         {
+            registry.Refresh();
             var items = registry.All.Select(root => new
             {
                 id = root.Id,
                 name = root.Name,
+                rootPath = root.RootPath,
+                driveLetter = root.DriveLetter,
+                totalBytes = root.TotalBytes,
+                availableFreeBytes = root.AvailableFreeBytes,
+                hasArchive = root.HasArchive,
+                isPrimary = root.IsPrimary,
+                isSystemDrive = root.IsSystemDrive,
                 available = catalogReader.HasArchiveOrCatalog(root.RootPath)
             });
 
-            return Results.Ok(new { libraries = items });
+            return Results.Ok(new { primaryRootId = registry.PrimaryRootId, libraries = items });
         });
 
         endpoints.MapGet("/api/libraries/{libraryId}/gallery", (
@@ -125,6 +134,10 @@ public static class LibraryEndpoints
                 return ApiError.Result(StatusCodes.Status404NotFound, "ITEM_NOT_FOUND", "Media item not found in library catalog.");
             }
 
+            Dictionary<string, string> liveVideoRelByImageKey = BuildLiveVideoRelativeMap(rows);
+            string matchKey = SelectionKeyOf(match);
+            object? liveVideo = BuildLiveVideoDto(root.Id, matchKey, liveVideoRelByImageKey);
+
             MediaType mediaType = MediaTypeClassifier.Classify(match.RelativePath);
             return Results.Ok(new
             {
@@ -140,6 +153,8 @@ public static class LibraryEndpoints
                 cameraModel = match.CameraModel,
                 gpsLatitude = match.GpsLatitude,
                 gpsLongitude = match.GpsLongitude,
+                isLivePhoto = liveVideo is not null,
+                liveVideo,
                 isOffline = match.Availability != ReplicaState.Available,
                 fileExists = File.Exists(resolvedPath)
             });
@@ -242,6 +257,7 @@ public static class LibraryEndpoints
 
         SearchQuerySnapshot snapshot = SearchQueryService.ExecuteQuery(rows, request);
         SearchQueryService.SortHits(snapshot.Hits, snapshot.DisplayByPath, sortMode, desc);
+        Dictionary<string, string> liveVideoRelByImageKey = BuildLiveVideoRelativeMap(rows);
 
         int total = snapshot.Hits.Count;
         int offset = (page - 1) * pageSize;
@@ -253,6 +269,7 @@ public static class LibraryEndpoints
             MediaSearchHit hit = snapshot.Hits[offset + i];
             string rel = NormalizeRelative(hit.RelativePath);
             snapshot.DisplayByPath.TryGetValue(hit.RelativePath, out SearchDisplayMeta? meta);
+            object? liveVideo = BuildLiveVideoDto(root.Id, hit.SelectionKey, liveVideoRelByImageKey);
 
             pageHits.Add(new
             {
@@ -266,7 +283,8 @@ public static class LibraryEndpoints
                 mediaType = hit.Type.ToString().ToLowerInvariant(),
                 cameraModel = meta?.Camera ?? "",
                 gpsCoordinates = meta?.Gps ?? "",
-                isLivePhoto = snapshot.LivePairKeys.Contains(hit.SelectionKey),
+                isLivePhoto = liveVideo is not null || snapshot.LivePairKeys.Contains(hit.SelectionKey),
+                liveVideo,
                 isOffline = hit.Availability != ReplicaState.Available
             });
         }
@@ -304,4 +322,46 @@ public static class LibraryEndpoints
 
     private static string NormalizeRelative(string path) =>
         path.Replace('\\', '/').TrimStart('/');
+
+    private static string SelectionKeyOf(ManifestSearchRow row) =>
+        row.MediaId is null ? row.RelativePath.Replace('\\', '/') : "#media/" + row.MediaId;
+
+    private static Dictionary<string, string> BuildLiveVideoRelativeMap(IReadOnlyList<ManifestSearchRow> rows)
+    {
+        var rowByKey = new Dictionary<string, ManifestSearchRow>(rows.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (ManifestSearchRow row in rows)
+        {
+            rowByKey.TryAdd(SelectionKeyOf(row), row);
+        }
+
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach ((string imageKey, string videoKey) in LivePhotoDetector.FindLibraryPairs(rows))
+        {
+            if (rowByKey.TryGetValue(videoKey, out ManifestSearchRow? videoRow)
+                && videoRow.Availability == ReplicaState.Available)
+            {
+                map.TryAdd(imageKey, NormalizeRelative(videoRow.RelativePath));
+            }
+        }
+
+        return map;
+    }
+
+    private static object? BuildLiveVideoDto(
+        string libraryId,
+        string imageSelectionKey,
+        IReadOnlyDictionary<string, string> liveVideoRelByImageKey)
+    {
+        if (!liveVideoRelByImageKey.TryGetValue(imageSelectionKey, out string? videoRel))
+        {
+            return null;
+        }
+
+        string encodedPath = string.Join('/', videoRel.Split('/').Select(Uri.EscapeDataString));
+        return new
+        {
+            relativePath = videoRel,
+            streamUrl = $"/api/libraries/{Uri.EscapeDataString(libraryId)}/stream/{encodedPath}"
+        };
+    }
 }

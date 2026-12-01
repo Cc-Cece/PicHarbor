@@ -129,6 +129,12 @@
     "SYNC_FAILED": "同步失败",
     "IPHONE_DRIVER_UNAVAILABLE": "未检测到 usbmuxd 或 libimobiledevice",
     "IPHONE_DEVICE_ERROR": "iPhone 设备连接或读取失败",
+    "INSUFFICIENT_PRIMARY_SPACE": "主归档盘剩余空间不足，请在设置中切换主归档盘后重试",
+    "ROOT_NOT_FOUND": "未找到指定存储目录",
+    "CANNOT_REMOVE_BUILTIN_ROOT": "无法移除系统自动发现的磁盘",
+    "INVALID_ROOT_PATH": "存储目录路径必须是绝对路径",
+    "GOOGLE_AUTH_FAILED": "Google 账号授权验证失败",
+    "GOOGLE_PROXY_FAILED": "代理连接测试失败",
     "PYTHON_RUNTIME_MISSING": "未安装隔离 Python 运行时",
     "PYTHON_RUNTIME_HASH_MISMATCH": "Python 运行时校验失败",
     "UNKNOWN": "请求失败"

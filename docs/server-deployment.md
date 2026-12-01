@@ -113,7 +113,7 @@ export PicHarbor__Libraries__0__Path=/srv/picharbor/archive
 Register one or more PicHarbor archive directories (`picharbor.db`) via `PicHarbor__Libraries__<index>__Id`, `Name`, and `Path` (or the `PicHarbor:Libraries` array in `appsettings.Local.json`).
 
 - **Android FTP Backup**: in the web UI **Backup** screen (or `POST /api/tasks/android-backup`), pick a registered library root, enter the Android FTP host/port/credentials and album paths, and monitor live progress over `/api/ws/progress`.
-- **Google Photos Sync**: provision the per-RID Python runtime via `python3 tools/fetch_python_runtime.py --rid <rid> --output runtimes` (or set `PICHARBOR_PYTHON_RUNTIME_DIR`), then start a sync task from the **Backup** screen or `POST /api/tasks/google-photos-sync`.
+- **Google Photos Sync**: provision the per-RID Python runtime via `python3 tools/fetch_python_runtime.py --rid <rid> --output runtimes` (or set `PICHARBOR_PYTHON_RUNTIME_DIR`). Authenticate via `GET /api/google-photos/auth/status` + `POST /api/google-photos/auth/login` using either the single-use `oauth_token` cookie from `https://accounts.google.com/EmbeddedSetup` (exchanged via `gpmc` into reusable `auth_data`) or a pasted `auth_data` string. Credentials are never written to `server-settings.json` or plaintext config; they are stored in `google-photos-auth.dat` under `PicHarbor__DataDir` using `PlatformServices.DataProtector` (Windows DPAPI `CurrentUser` encryption; on macOS/Linux, OS-level `0700` directory + `0600` owner-only file permissions — no Keychain/SecretService dependency yet).
 
 ---
 

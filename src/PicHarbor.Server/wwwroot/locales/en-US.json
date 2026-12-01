@@ -129,6 +129,12 @@
     "SYNC_FAILED": "Sync failed",
     "IPHONE_DRIVER_UNAVAILABLE": "usbmuxd or libimobiledevice is unavailable",
     "IPHONE_DEVICE_ERROR": "iPhone USB connection or read error",
+    "INSUFFICIENT_PRIMARY_SPACE": "Primary archive root has insufficient free space — switch the primary root in Settings",
+    "ROOT_NOT_FOUND": "Storage root not found",
+    "CANNOT_REMOVE_BUILTIN_ROOT": "Built-in discovered drive cannot be removed",
+    "INVALID_ROOT_PATH": "Storage root path must be an absolute path",
+    "GOOGLE_AUTH_FAILED": "Google Photos authentication failed",
+    "GOOGLE_PROXY_FAILED": "Proxy connectivity test failed",
     "PYTHON_RUNTIME_MISSING": "Bundled Python runtime is missing",
     "PYTHON_RUNTIME_HASH_MISMATCH": "Python runtime checksum mismatch",
     "UNKNOWN": "Request failed"

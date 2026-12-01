@@ -6,6 +6,7 @@ using PicHarbor.AppServices.Search;
 using PicHarbor.Server.Auth;
 using PicHarbor.Server.Configuration;
 using PicHarbor.Server.Endpoints;
+using PicHarbor.Server.GooglePhotos;
 using PicHarbor.Server.Media;
 using PicHarbor.Server.Storage;
 using PicHarbor.Server.Tasks;
@@ -34,10 +35,15 @@ public static class PicHarborServerApp
         builder.WebHost.UseUrls(urls);
 
         builder.Services.AddSingleton(options);
+        builder.Services.AddSingleton<ServerSettingsStore>();
+        builder.Services.AddSingleton<IVolumeDiscoveryProvider, SystemVolumeDiscoveryProvider>();
         builder.Services.AddSingleton<ISetupOriginChecker, DefaultSetupOriginChecker>();
-        builder.Services.AddSingleton(new ServerPasswordStore(options));
+        builder.Services.AddSingleton(sp => new ServerPasswordStore(options, sp.GetRequiredService<ServerSettingsStore>()));
         builder.Services.AddSingleton(new SessionStore(TimeSpan.FromHours(options.SessionTtlHours)));
-        builder.Services.AddSingleton(new LibraryRootRegistry(options.Libraries));
+        builder.Services.AddSingleton(sp => new LibraryRootRegistry(
+            options.Libraries,
+            sp.GetRequiredService<ServerSettingsStore>(),
+            sp.GetRequiredService<IVolumeDiscoveryProvider>()));
         builder.Services.AddSingleton<ISearchCatalogReader, ArchiveSearchCatalogReader>();
         builder.Services.AddSingleton<IHeicDecoder, CliHeicDecoder>();
         builder.Services.AddSingleton<IImageThumbnailEncoder, StbThumbnailEncoder>();
@@ -54,6 +60,8 @@ public static class PicHarborServerApp
         builder.Services.AddSingleton<IStringLocalizer, ServerPassthroughLocalizer>();
         builder.Services.AddSingleton<AndroidBackupOrchestrator>();
         builder.Services.AddSingleton<IGooglePhotosEngine, GooglePhotosEngineAdapter>();
+        builder.Services.AddSingleton<GooglePhotosScopeService>();
+        builder.Services.AddSingleton<GooglePhotosCredentialStore>();
         builder.Services.AddSingleton<IIPhoneBackupRunner, CoreIPhoneBackupRunner>();
         builder.Services.AddSingleton<TaskProgressHub>();
         builder.Services.AddSingleton<ServerTaskManager>();
@@ -90,6 +98,8 @@ public static class PicHarborServerApp
         }
 
         app.MapAuthEndpoints();
+        app.MapSettingsEndpoints();
+        app.MapGooglePhotosEndpoints();
         app.MapLibraryEndpoints();
         app.MapMediaEndpoints();
         app.MapTaskEndpoints();

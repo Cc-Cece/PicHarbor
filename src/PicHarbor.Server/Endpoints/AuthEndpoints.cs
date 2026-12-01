@@ -8,6 +8,8 @@ public sealed record LoginRequest(string? Password);
 
 public sealed record SetupPasswordRequest(string? Password);
 
+public sealed record ChangePasswordRequest(string? CurrentPassword, string? NewPassword);
+
 public static class AuthEndpoints
 {
     public static IEndpointRouteBuilder MapAuthEndpoints(this IEndpointRouteBuilder endpoints)
@@ -135,6 +137,29 @@ public static class AuthEndpoints
                 authenticated = true,
                 expiresAt = session.ExpiresAt
             });
+        });
+
+        endpoints.MapPost("/api/auth/change-password", (
+            ChangePasswordRequest? body,
+            ServerPasswordStore passwordStore) =>
+        {
+            if (body is null || string.IsNullOrEmpty(body.CurrentPassword) || string.IsNullOrEmpty(body.NewPassword))
+            {
+                return ApiError.Result(
+                    StatusCodes.Status400BadRequest,
+                    "INVALID_REQUEST",
+                    "Both currentPassword and newPassword are required.");
+            }
+
+            if (!passwordStore.TryChangePassword(body.CurrentPassword, body.NewPassword, out string? errorCode))
+            {
+                int status = errorCode == "AUTH_INVALID_CREDENTIALS"
+                    ? StatusCodes.Status401Unauthorized
+                    : StatusCodes.Status400BadRequest;
+                return ApiError.Result(status, errorCode ?? "INVALID_REQUEST", "Could not change password.");
+            }
+
+            return Results.Ok(new { changed = true });
         });
 
         return endpoints;
