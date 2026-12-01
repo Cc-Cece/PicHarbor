@@ -1272,6 +1272,7 @@
   "FieldTheme": "主題模式",
   "FieldBindMode": "執行模式",
   "FieldVersion": "版本",
+  "PasswordSavedPlaceholder": "已儲存（留空保持不變）",
   "WsConnected": "即時通道：已連線",
   "WsDisconnected": "即時通道：未連線",
   "StatusItems": "{0} 項",

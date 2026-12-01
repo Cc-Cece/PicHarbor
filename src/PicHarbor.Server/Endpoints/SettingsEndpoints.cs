@@ -8,14 +8,129 @@ public sealed record SetPrimaryRootRequest(string? RootId);
 
 public sealed record AddStorageRootRequest(string? Path, string? Name = null);
 
+public sealed record UpdatePreferencesRequest(
+    string? OrganizeScheme = null,
+    bool? GroupMediaByDevice = null,
+    bool? RebackupDeletedPhotos = null,
+    string? VerificationMode = null,
+    bool? AutoCompleteLivePair = null,
+    bool? AutoCompleteAaeSidecar = null,
+    bool? AutoCompleteRawJpg = null,
+    string? GooglePhotosProxy = null,
+    int? GooglePhotosThreads = null,
+    int? GooglePhotosTimeoutSeconds = null,
+    int? GooglePhotosAutoRetryAttempts = null,
+    string? GooglePhotosQuality = null,
+    bool? GooglePhotosSkipExistingFilenames = null,
+    string? GooglePhotosLiveStrategy = null,
+    string? AndroidFtpHost = null,
+    int? AndroidFtpPort = null,
+    string? AndroidFtpUser = null,
+    string? AndroidFtpPassword = null);
+
 public static class SettingsEndpoints
 {
+    private static readonly HashSet<string> ValidOrganizeSchemes = new(StringComparer.OrdinalIgnoreCase)
+        { "month", "year", "day", "flat" };
+
+    private static readonly HashSet<string> ValidVerificationModes = new(StringComparer.OrdinalIgnoreCase)
+        { "fast", "normal", "strict" };
+
+    private static readonly HashSet<string> ValidGoogleQualities = new(StringComparer.OrdinalIgnoreCase)
+        { "unlimited", "original", "storageSaver" };
+
+    private static readonly HashSet<string> ValidLiveStrategies = new(StringComparer.OrdinalIgnoreCase)
+        { "motion", "applePair", "appleReconcile" };
+
     public static IEndpointRouteBuilder MapSettingsEndpoints(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapGet("/api/settings", (LibraryRootRegistry registry, ServerOptions options) =>
         {
             registry.Refresh();
             return Results.Ok(BuildSettingsPayload(registry, options));
+        });
+
+        endpoints.MapGet("/api/settings/preferences", (ServerSettingsStore store) =>
+        {
+            PersistedServerSettings snap = store.Snapshot();
+            return Results.Ok(ToPreferencesDto(snap));
+        });
+
+        endpoints.MapPut("/api/settings/preferences", (
+            UpdatePreferencesRequest? body,
+            ServerSettingsStore store) =>
+        {
+            if (body is null)
+            {
+                return ApiError.Result(StatusCodes.Status400BadRequest, "INVALID_REQUEST", "Request body is required.");
+            }
+
+            if (body.OrganizeScheme is not null && !ValidOrganizeSchemes.Contains(body.OrganizeScheme.Trim()))
+            {
+                return ApiError.Result(StatusCodes.Status400BadRequest, "INVALID_REQUEST", "Invalid organizeScheme.");
+            }
+
+            if (body.VerificationMode is not null && !ValidVerificationModes.Contains(body.VerificationMode.Trim()))
+            {
+                return ApiError.Result(StatusCodes.Status400BadRequest, "INVALID_REQUEST", "Invalid verificationMode.");
+            }
+
+            if (body.GooglePhotosQuality is not null && !ValidGoogleQualities.Contains(body.GooglePhotosQuality.Trim()))
+            {
+                return ApiError.Result(StatusCodes.Status400BadRequest, "INVALID_REQUEST", "Invalid googlePhotosQuality.");
+            }
+
+            if (body.GooglePhotosLiveStrategy is not null && !ValidLiveStrategies.Contains(body.GooglePhotosLiveStrategy.Trim()))
+            {
+                return ApiError.Result(StatusCodes.Status400BadRequest, "INVALID_REQUEST", "Invalid googlePhotosLiveStrategy.");
+            }
+
+            PersistedServerSettings updated = store.Update(s =>
+            {
+                ServerPreferences prev = s.Preferences ?? new ServerPreferences();
+                ServerPreferences next = prev with
+                {
+                    OrganizeScheme = body.OrganizeScheme is not null ? NormalizeOrganizeScheme(body.OrganizeScheme) : prev.OrganizeScheme,
+                    GroupMediaByDevice = body.GroupMediaByDevice ?? prev.GroupMediaByDevice,
+                    RebackupDeletedPhotos = body.RebackupDeletedPhotos ?? prev.RebackupDeletedPhotos,
+                    VerificationMode = body.VerificationMode is not null ? body.VerificationMode.Trim().ToLowerInvariant() : prev.VerificationMode,
+                    AutoCompleteLivePair = body.AutoCompleteLivePair ?? prev.AutoCompleteLivePair,
+                    AutoCompleteAaeSidecar = body.AutoCompleteAaeSidecar ?? prev.AutoCompleteAaeSidecar,
+                    AutoCompleteRawJpg = body.AutoCompleteRawJpg ?? prev.AutoCompleteRawJpg,
+                    GooglePhotosThreads = body.GooglePhotosThreads.HasValue
+                        ? Math.Clamp(body.GooglePhotosThreads.Value, 1, 6)
+                        : prev.GooglePhotosThreads,
+                    GooglePhotosTimeoutSeconds = body.GooglePhotosTimeoutSeconds.HasValue
+                        ? Math.Clamp(body.GooglePhotosTimeoutSeconds.Value, 30, 120)
+                        : prev.GooglePhotosTimeoutSeconds,
+                    GooglePhotosAutoRetryAttempts = body.GooglePhotosAutoRetryAttempts.HasValue
+                        ? Math.Clamp(body.GooglePhotosAutoRetryAttempts.Value, 1, 5)
+                        : prev.GooglePhotosAutoRetryAttempts,
+                    GooglePhotosQuality = body.GooglePhotosQuality is not null
+                        ? NormalizeGoogleQuality(body.GooglePhotosQuality)
+                        : prev.GooglePhotosQuality,
+                    GooglePhotosSkipExistingFilenames = body.GooglePhotosSkipExistingFilenames ?? prev.GooglePhotosSkipExistingFilenames,
+                    GooglePhotosLiveStrategy = body.GooglePhotosLiveStrategy is not null
+                        ? NormalizeLiveStrategy(body.GooglePhotosLiveStrategy)
+                        : prev.GooglePhotosLiveStrategy,
+                    AndroidFtpHost = body.AndroidFtpHost is not null ? body.AndroidFtpHost.Trim() : prev.AndroidFtpHost,
+                    AndroidFtpPort = body.AndroidFtpPort.HasValue
+                        ? Math.Clamp(body.AndroidFtpPort.Value, 1, 65535)
+                        : prev.AndroidFtpPort,
+                    AndroidFtpUser = body.AndroidFtpUser is not null ? body.AndroidFtpUser.Trim() : prev.AndroidFtpUser,
+                    AndroidFtpPasswordProtected = body.AndroidFtpPassword is not null
+                        ? ServerSettingsStore.ProtectSecret(body.AndroidFtpPassword)
+                        : prev.AndroidFtpPasswordProtected
+                };
+
+                return s with
+                {
+                    GooglePhotosProxy = body.GooglePhotosProxy is not null ? body.GooglePhotosProxy.Trim() : s.GooglePhotosProxy,
+                    Preferences = next
+                };
+            });
+
+            return Results.Ok(ToPreferencesDto(updated));
         });
 
         endpoints.MapPost("/api/settings/primary-root", (
@@ -70,6 +185,51 @@ public static class SettingsEndpoints
         });
 
         return endpoints;
+    }
+
+    private static string NormalizeOrganizeScheme(string raw) =>
+        raw.Trim().ToLowerInvariant();
+
+    private static string NormalizeGoogleQuality(string raw) =>
+        raw.Trim().ToLowerInvariant() switch
+        {
+            "storagesaver" => "storageSaver",
+            "original" => "original",
+            _ => "unlimited"
+        };
+
+    private static string NormalizeLiveStrategy(string raw) =>
+        raw.Trim().ToLowerInvariant() switch
+        {
+            "motion" => "motion",
+            "applereconcile" => "appleReconcile",
+            _ => "applePair"
+        };
+
+    private static object ToPreferencesDto(PersistedServerSettings snap)
+    {
+        ServerPreferences p = snap.Preferences ?? new ServerPreferences();
+        return new
+        {
+            organizeScheme = p.OrganizeScheme,
+            groupMediaByDevice = p.GroupMediaByDevice,
+            rebackupDeletedPhotos = p.RebackupDeletedPhotos,
+            verificationMode = p.VerificationMode,
+            autoCompleteLivePair = p.AutoCompleteLivePair,
+            autoCompleteAaeSidecar = p.AutoCompleteAaeSidecar,
+            autoCompleteRawJpg = p.AutoCompleteRawJpg,
+            googlePhotosProxy = snap.GooglePhotosProxy ?? "",
+            googlePhotosThreads = p.GooglePhotosThreads,
+            googlePhotosTimeoutSeconds = p.GooglePhotosTimeoutSeconds,
+            googlePhotosAutoRetryAttempts = p.GooglePhotosAutoRetryAttempts,
+            googlePhotosQuality = p.GooglePhotosQuality,
+            googlePhotosSkipExistingFilenames = p.GooglePhotosSkipExistingFilenames,
+            googlePhotosLiveStrategy = p.GooglePhotosLiveStrategy,
+            androidFtpHost = p.AndroidFtpHost,
+            androidFtpPort = p.AndroidFtpPort,
+            androidFtpUser = p.AndroidFtpUser,
+            androidFtpHasPassword = !string.IsNullOrEmpty(p.AndroidFtpPasswordProtected)
+        };
     }
 
     private static object BuildSettingsPayload(LibraryRootRegistry registry, ServerOptions options)

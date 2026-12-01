@@ -20,12 +20,19 @@ public sealed class WebFrontendTests
         root.Content.Headers.ContentType!.MediaType.ShouldBe("text/html");
         string html = await root.Content.ReadAsStringAsync(ct);
         html.ShouldContain("/app.css");
-        html.ShouldContain("/i18n.js");
-        html.ShouldContain("/app.js");
+        html.ShouldContain("/js/main.js");
         html.ShouldNotContain("https://");
         html.ShouldNotContain("http://");
 
-        foreach (string asset in new[] { "/app.css", "/i18n.js", "/app.js" })
+        foreach (string asset in new[]
+        {
+            "/app.css",
+            "/js/main.js",
+            "/js/api.js",
+            "/js/i18n.js",
+            "/js/shell-store.js",
+            "/js/views/settings-view.js"
+        })
         {
             HttpResponseMessage resp = await client.GetAsync(asset, ct);
             resp.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -150,14 +157,15 @@ public sealed class WebFrontendTests
     }
 
     [Fact]
-    public async Task WebV2Shell_ExposesPrimaryTabsSettingsSectionsViewerOverlayAndLiveHooks()
+    public async Task WebShell_ExposesPrimaryTabsPermanentScreensAuthOverlayAndSettings()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
         await using ServerTestHost host = await ServerTestHost.StartAsync(ct);
         using HttpClient client = host.CreateClient(out _);
 
         string html = await (await client.GetAsync("/", ct)).Content.ReadAsStringAsync(ct);
-        string js = await (await client.GetAsync("/app.js", ct)).Content.ReadAsStringAsync(ct);
+        string apiJs = await (await client.GetAsync("/js/api.js", ct)).Content.ReadAsStringAsync(ct);
+        string storeJs = await (await client.GetAsync("/js/shell-store.js", ct)).Content.ReadAsStringAsync(ct);
 
         // 4 primary tabs mirroring WPF
         html.ShouldContain("data-tab=\"backup\"");
@@ -165,33 +173,39 @@ public sealed class WebFrontendTests
         html.ShouldContain("data-tab=\"sync\"");
         html.ShouldContain("data-tab=\"settings\"");
 
-        // 5 Settings sections
+        // 4 permanently mounted screens + task dock & modal host
+        html.ShouldContain("id=\"screen-backup\"");
+        html.ShouldContain("id=\"screen-gallery\"");
+        html.ShouldContain("id=\"screen-sync\"");
+        html.ShouldContain("id=\"screen-settings\"");
+        html.ShouldContain("id=\"taskDock\"");
+        html.ShouldContain("id=\"modalHost\"");
+
+        // Auth & first-run setup overlay
+        html.ShouldContain("id=\"loginOverlay\"");
+        html.ShouldContain("id=\"loginForm\"");
+        html.ShouldContain("id=\"setupForm\"");
+
+        // 5 Settings sections and core controls
         html.ShouldContain("id=\"settings-sec-backup\"");
         html.ShouldContain("id=\"settings-sec-gallery\"");
         html.ShouldContain("id=\"settings-sec-sync\"");
         html.ShouldContain("id=\"settings-sec-security\"");
         html.ShouldContain("id=\"settings-sec-other\"");
+        html.ShouldContain("id=\"settingsRootsBody\"");
+        html.ShouldContain("id=\"prefOrganizeScheme\"");
+        html.ShouldContain("id=\"prefAutoCompleteLivePair\"");
+        html.ShouldContain("id=\"prefGoogleProxy\"");
+        html.ShouldContain("id=\"prefFtpHost\"");
+        html.ShouldContain("id=\"changePasswordForm\"");
 
-        // Viewer overlay, Live Photo playback, Year scrubber, Pending list, First-run setup, Google Photos flow
-        html.ShouldContain("id=\"viewerOverlay\"");
-        html.ShouldContain("id=\"vLiveBadge\"");
-        html.ShouldContain("id=\"vLiveVideo\"");
-        html.ShouldContain("id=\"yearScrubber\"");
-        html.ShouldContain("data-category=\"pending\"");
-        html.ShouldContain("id=\"setupForm\"");
-        html.ShouldContain("id=\"gpLoginForm\"");
-        html.ShouldContain("id=\"gpBookmarkletLink\"");
-        html.ShouldContain("name=\"gpStrategy\"");
-        html.ShouldContain("name=\"gpAlbumMode\"");
-
-        // Live Photo hover / touch long-press / DPR thumbnail sizing / bookmarklet hooks in app.js
-        js.ShouldContain("startLivePlayback");
-        js.ShouldContain("refreshBookmarklet");
-        js.ShouldContain("oauth_token");
-        js.ShouldContain("resolveThumbPreset");
-        js.ShouldContain("devicePixelRatio");
-        js.ShouldContain("/api/auth/status");
-        js.ShouldContain("/api/settings");
-        js.ShouldContain("/api/google-photos/estimate");
+        // API & ShellStore hooks
+        apiJs.ShouldContain("/api/auth/status");
+        apiJs.ShouldContain("/api/settings");
+        apiJs.ShouldContain("/api/settings/preferences");
+        apiJs.ShouldContain("/api/auth/change-password");
+        storeJs.ShouldContain("showTaskBall");
+        storeJs.ShouldContain("setTheme");
+        storeJs.ShouldContain("updatePreferences");
     }
 }

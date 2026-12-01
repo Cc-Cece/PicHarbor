@@ -1272,6 +1272,7 @@
   "FieldTheme": "Theme",
   "FieldBindMode": "Bind mode",
   "FieldVersion": "Version",
+  "PasswordSavedPlaceholder": "Saved (leave blank to keep)",
   "WsConnected": "Live: connected",
   "WsDisconnected": "Live: disconnected",
   "StatusItems": "{0} items",

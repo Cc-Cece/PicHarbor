@@ -27,9 +27,10 @@
           <input id="loginPassword" type="password" class="field-input" autocomplete="current-password" required />
         </div>
         <div class="login-error" id="loginError"></div>
-        <button type="submit" class="tool-btn primary" style="justify-content:center;" data-i18n="LoginSubmit"></button>
+        <button type="submit" class="tool-btn primary full-width" data-i18n="LoginSubmit"></button>
       </div>
     </form>
+
     <form class="login-card hidden" id="setupForm">
       <div class="login-head" data-i18n="SetupTitle"></div>
       <div class="login-body">
@@ -42,567 +43,351 @@
           <input id="setupPasswordConfirm" type="password" class="field-input" autocomplete="new-password" minlength="8" required />
         </div>
         <div class="login-error" id="setupError"></div>
-        <button type="submit" class="tool-btn primary" style="justify-content:center;" data-i18n="SetupSubmit"></button>
+        <button type="submit" class="tool-btn primary full-width" data-i18n="SetupSubmit"></button>
       </div>
     </form>
   </div>
 
-  <!-- VIEWER OVERLAY (gallery stays mounted underneath; scroll preserved) -->
-  <div class="viewer-overlay hidden" id="viewerOverlay" role="dialog" aria-modal="true">
-    <div class="toolbar viewer-bar">
-      <div class="tb-group">
-        <button class="tool-btn" id="vCloseBtn" data-i18n="BtnBack"></button>
-        <div class="tb-sep"></div>
-        <button class="tool-btn" id="vPrev" data-i18n="BtnPrev"></button>
-        <button class="tool-btn" id="vNext" data-i18n="BtnNext"></button>
-        <div class="tb-sep"></div>
-        <button class="tool-btn" id="vDownloadBtn" data-i18n="BtnDownloadOriginal"></button>
-        <button class="tool-btn" id="vCopyPathBtn" data-i18n="BtnCopyPath"></button>
-      </div>
-      <div class="tb-group" style="font-size:12px;color:var(--text-2);font-variant-numeric:tabular-nums;">
-        <span id="vIndexText">0 / 0</span>
-      </div>
-    </div>
-
-    <div class="viewer-split">
-      <div class="viewer-canvas-col">
-        <div class="viewer-stage" id="viewerStage">
-          <button class="v-arrow prev" id="vPrevStage" aria-label="Prev">‹</button>
-          <div class="viewer-media-wrap" id="viewerMediaWrap">
-            <img id="vMainImg" class="hidden" src="" alt="" />
-            <video id="vLiveVideo" class="hidden" playsinline muted preload="auto"></video>
-            <video id="vMainVideo" class="hidden" controls playsinline preload="metadata"></video>
-            <button type="button" class="live-badge hidden" id="vLiveBadge" data-i18n="BadgeLive"></button>
-          </div>
-          <button class="v-arrow next" id="vNextStage" aria-label="Next">›</button>
-        </div>
-        <div class="filmstrip" id="vFilmstrip"></div>
-      </div>
-
-      <aside class="prop-pane">
-        <div class="prop-head">
-          <span data-i18n="PropHeader"></span>
-          <span class="st-tag idle" id="vMediaTypeTag"></span>
-        </div>
-        <div class="prop-sec" data-i18n="PropSectionFile"></div>
-        <table class="prop-table">
-          <tr><th data-i18n="PropFileName"></th><td class="mono" id="vFilename">—</td></tr>
-          <tr><th data-i18n="PropCapturedAt"></th><td id="vTime">—</td></tr>
-          <tr><th data-i18n="PropSize"></th><td id="vSize">—</td></tr>
-          <tr><th data-i18n="PropDimensions"></th><td class="mono" id="vDimensions">—</td></tr>
-          <tr><th data-i18n="PropPath"></th><td class="mono" id="vPath">—</td></tr>
-          <tr><th data-i18n="PropStatus"></th><td id="vOnline">—</td></tr>
-        </table>
-        <div class="prop-sec" data-i18n="PropSectionCamera"></div>
-        <table class="prop-table">
-          <tr><th data-i18n="PropCamera"></th><td id="vCamera">—</td></tr>
-        </table>
-        <div class="prop-sec" data-i18n="PropSectionLocation"></div>
-        <table class="prop-table">
-          <tr><th data-i18n="PropCoords"></th><td class="mono" id="vCoords">—</td></tr>
-        </table>
-      </aside>
-    </div>
-  </div>
-
-  <!-- TOP BAR (Brand left | 4 primary tabs center | Theme + Logout icon buttons right) -->
+  <!-- TOP BAR -->
   <header class="titlebar">
     <div class="tb-left">
-      <button class="tb-ctrl sidebar-toggle-btn" id="sidebarToggleBtn" aria-label="Menu">☰</button>
+      <button type="button" class="tb-ctrl sidebar-toggle-btn" id="sidebarToggleBtn" aria-label="Menu">☰</button>
       <div class="tb-logo" aria-hidden="true">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
-          <rect x="3" y="5" width="18" height="14" rx="2.5"/>
-          <circle cx="9" cy="10.5" r="1.5"/>
-          <path d="M21 16l-5.2-5.2a1.5 1.5 0 0 0-2.1 0L6 19"/>
+          <rect x="3" y="5" width="18" height="14" rx="2.5" />
+          <circle cx="9" cy="10.5" r="1.5" />
+          <path d="M21 16l-5.2-5.2a1.5 1.5 0 0 0-2.1 0L6 19" />
         </svg>
       </div>
       <span class="tb-title" data-i18n="AppTitle"></span>
     </div>
 
-    <nav class="screen-tabs" role="tablist">
-      <button class="screen-tab" data-tab="backup" data-i18n="TabBackup"></button>
-      <button class="screen-tab active" data-tab="gallery" data-i18n="TabGallery"></button>
-      <button class="screen-tab" data-tab="sync" data-i18n="TabSync"></button>
-      <button class="screen-tab" data-tab="settings" data-i18n="TabSettings"></button>
+    <nav class="tb-tabs" aria-label="Primary">
+      <button type="button" class="nav-tab" data-tab="backup" data-i18n="TabBackup"></button>
+      <button type="button" class="nav-tab" data-tab="gallery" data-i18n="TabGallery"></button>
+      <button type="button" class="nav-tab" data-tab="sync" data-i18n="TabSync"></button>
+      <button type="button" class="nav-tab" data-tab="settings" data-i18n="TabSettings"></button>
     </nav>
 
     <div class="tb-right">
-      <button class="tb-ctrl icon-btn" id="themeToggleBtn" data-i18n-title="ThemeToggle" aria-label="Theme">
-        <span id="themeIcon">◐</span>
-      </button>
-      <button class="tb-ctrl icon-btn" id="logoutBtn" data-i18n-title="SignOut" aria-label="Sign out">⏻</button>
+      <button type="button" class="tb-ctrl" id="themeToggleBtn" data-i18n-title="ThemeToggle">◐</button>
+      <button type="button" class="tb-ctrl" id="logoutBtn" data-i18n-title="SignOut" data-i18n="SignOut"></button>
     </div>
   </header>
 
-  <div class="app-frame">
-    <div class="workspace-row">
-      <!-- SIDEBAR: secondary navigation of active primary tab ONLY -->
-      <aside class="left-pane" id="leftPane">
-        <div class="subnav-group hidden" id="subnav-backup">
-          <div class="pane-group-title" data-i18n="TabBackup"></div>
-          <button class="nav-item active" data-backup-sec="iphone" data-i18n="SubBackupIPhone"></button>
-          <button class="nav-item" data-backup-sec="android" data-i18n="SubBackupAndroid"></button>
-          <button class="nav-item" data-backup-sec="pairing" data-i18n="SubBackupPairing"></button>
+  <!-- 4 PERMANENTLY MOUNTED PRIMARY SCREENS -->
+  <main class="shell-main">
+    <!-- TAB 0: BACKUP (260px Hero left + canvas right) -->
+    <section class="screen two-col hero-layout hidden" id="screen-backup" data-screen="backup">
+      <aside class="sidebar hero-pane" id="backupHeroPane">
+        <div class="seg-group">
+          <button type="button" class="seg-btn active" data-device-mode="iphone" data-i18n="SubBackupIPhone"></button>
+          <button type="button" class="seg-btn" data-device-mode="android" data-i18n="BackupFtp"></button>
+          <button type="button" class="seg-btn" data-device-mode="pairing" data-i18n="PairingTab"></button>
         </div>
+        <div class="pane-slot" id="backupHeroSlot"></div>
+      </aside>
+      <div class="canvas-pane" id="backupCanvas"></div>
+    </section>
 
-        <div class="subnav-group" id="subnav-gallery">
-          <div class="pane-group-title" data-i18n="NavGallery"></div>
-          <button class="nav-item active" data-category="all" data-i18n="FilterAllTypes"></button>
-          <button class="nav-item" data-category="videos" data-i18n="FilterVideos"></button>
-          <button class="nav-item" data-category="photos" data-i18n="FilterPhotosAndLive"></button>
-          <button class="nav-item" data-category="screenshots" data-i18n="FilterScreenshots"></button>
-          <button class="nav-item nav-with-badge" data-category="pending">
-            <span data-i18n="FilterPendingList"></span>
-            <span class="nav-badge" id="pendingCountBadge">0</span>
-          </button>
-        </div>
+    <!-- TAB 1: GALLERY (204px sidebar left + gallery stage right) -->
+    <section class="screen two-col hidden" id="screen-gallery" data-screen="gallery">
+      <aside class="sidebar" id="gallerySidebar"></aside>
+      <div class="canvas-pane flush" id="galleryCanvas"></div>
+    </section>
 
-        <div class="subnav-group hidden" id="subnav-sync">
-          <div class="pane-group-title" data-i18n="TabSync"></div>
-          <button class="nav-item active" data-sync-sec="google" data-i18n="SubSyncGoogle"></button>
-          <button class="nav-item" data-sync-sec="to-iphone" data-i18n="SubSyncToIPhone"></button>
-          <button class="nav-item" data-sync-sec="to-android" data-i18n="SubSyncToAndroid"></button>
-        </div>
+    <!-- TAB 2: CLOUD SYNC & RESTORE (204px sub-nav left + canvas right) -->
+    <section class="screen two-col hidden" id="screen-sync" data-screen="sync">
+      <aside class="sidebar" id="syncSidebar">
+        <div class="side-head" data-i18n="TabSync"></div>
+        <button type="button" class="side-item active" data-sync-sub="google" data-i18n="NavGooglePhotosPill"></button>
+        <button type="button" class="side-item" data-sync-sub="iphone" data-i18n="NavIPhoneSyncPill"></button>
+        <button type="button" class="side-item" data-sync-sub="android" data-i18n="NavAndroidSyncPill"></button>
+      </aside>
+      <div class="canvas-pane" id="syncCanvas"></div>
+    </section>
 
-        <div class="subnav-group hidden" id="subnav-settings">
-          <div class="pane-group-title" data-i18n="TabSettings"></div>
-          <button class="nav-item active" data-settings-sec="backup" data-i18n="SubSettingsBackup"></button>
-          <button class="nav-item" data-settings-sec="gallery" data-i18n="SubSettingsGallery"></button>
-          <button class="nav-item" data-settings-sec="sync" data-i18n="SubSettingsSync"></button>
-          <button class="nav-item" data-settings-sec="security" data-i18n="SubSettingsSecurity"></button>
-          <button class="nav-item" data-settings-sec="other" data-i18n="SubSettingsOther"></button>
-        </div>
+    <!-- TAB 3: SETTINGS (204px sub-nav left + 5 sub-pages right) -->
+    <section class="screen two-col hidden" id="screen-settings" data-screen="settings">
+      <aside class="sidebar" id="settingsSidebar">
+        <div class="side-head" data-i18n="SettingsSystemHeader"></div>
+        <button type="button" class="side-item active" data-settings-sub="backup" data-i18n="TabBackup"></button>
+        <button type="button" class="side-item" data-settings-sub="gallery" data-i18n="SettingsNavGallery"></button>
+        <button type="button" class="side-item" data-settings-sub="sync" data-i18n="TabSync"></button>
+        <button type="button" class="side-item" data-settings-sub="security" data-i18n="SettingsNavSecurity"></button>
+        <button type="button" class="side-item" data-settings-sub="other" data-i18n="SettingsNavOther"></button>
       </aside>
 
-      <main class="content-pane">
-        <!-- TAB 1: BACKUP -->
-        <section class="screen" id="screen-backup">
-          <div class="toolbar">
-            <div class="tb-group">
-              <button class="tool-btn" id="refreshTasksBtn" data-i18n="BtnRefresh"></button>
-              <button class="tool-btn" id="goSettingsBackupBtn" data-i18n="BtnSwitchPrimaryRoot"></button>
-            </div>
-            <div class="tb-group" style="font-size:12px;color:var(--text-2);" id="wsStatusLabel"></div>
-          </div>
-
-          <div class="backup-body">
-            <div class="panel" id="storageOverviewPanel">
-              <div class="panel-header" data-i18n="StorageOverviewTitle"></div>
-              <div class="overview-grid" id="storageOverviewBody">
-                <div class="ov-item"><span class="ov-label" data-i18n="FieldPrimaryRoot"></span><span class="ov-val mono" id="ovArchivePath">—</span></div>
-                <div class="ov-item"><span class="ov-label" data-i18n="FieldArchivedCount"></span><span class="ov-val" id="ovArchivedCount">—</span></div>
-                <div class="ov-item"><span class="ov-label" data-i18n="FieldFreeSpace"></span><span class="ov-val" id="ovFreeSpace">—</span></div>
-                <div class="ov-item"><span class="ov-label" data-i18n="FieldArchiveStatus"></span><span class="ov-val" id="ovArchiveStatus">—</span></div>
-              </div>
-            </div>
-
-            <div class="panel" id="activeTaskPanel">
-              <div class="panel-header">
-                <span id="activeTaskTitle" data-i18n="TaskActiveTitle"></span>
-                <div class="tb-group" id="activeTaskControls"></div>
-              </div>
-              <div class="running-inner" id="activeTaskBody"></div>
-            </div>
-
-            <!-- Secondary: iPhone -->
-            <div class="subpanel" id="backup-sec-iphone">
-              <form class="src-card" id="iphoneBackupForm">
-                <div class="src-card-head" data-i18n="TaskKindIPhoneBackup"></div>
-                <div class="src-card-body">
-                  <div class="field-group full">
-                    <label for="ipDeviceSubdir" data-i18n="FieldDeviceSubdir"></label>
-                    <input id="ipDeviceSubdir" class="field-input" />
-                  </div>
-                </div>
-                <div class="src-card-foot">
-                  <button type="submit" class="tool-btn primary" data-i18n="BtnStartIncrementalBackup"></button>
-                </div>
-              </form>
-            </div>
-
-            <!-- Secondary: FTP (Android) -->
-            <div class="subpanel hidden" id="backup-sec-android">
-              <form class="src-card" id="androidBackupForm">
-                <div class="src-card-head" data-i18n="TaskKindAndroidBackup"></div>
-                <div class="src-card-body">
-                  <div class="field-group">
-                    <label for="abHost" data-i18n="FieldHost"></label>
-                    <input id="abHost" class="field-input" required />
-                  </div>
-                  <div class="field-group">
-                    <label for="abPort" data-i18n="FieldPort"></label>
-                    <input id="abPort" type="number" class="field-input" value="2121" required />
-                  </div>
-                  <div class="field-group">
-                    <label for="abUser" data-i18n="FieldUsername"></label>
-                    <input id="abUser" class="field-input" />
-                  </div>
-                  <div class="field-group">
-                    <label for="abPass" data-i18n="FieldPassword"></label>
-                    <input id="abPass" type="password" class="field-input" />
-                  </div>
-                  <div class="field-group">
-                    <label for="abDevice" data-i18n="FieldDeviceModel"></label>
-                    <input id="abDevice" class="field-input" value="Android" />
-                  </div>
-                  <div class="field-group">
-                    <label for="abAlbums" data-i18n="FieldAlbums"></label>
-                    <input id="abAlbums" class="field-input" value="/DCIM/Camera" required />
-                  </div>
-                </div>
-                <div class="src-card-foot">
-                  <button type="submit" class="tool-btn primary" data-i18n="BtnStartIncrementalBackup"></button>
-                </div>
-              </form>
-            </div>
-
-            <!-- Secondary: Pairing -->
-            <div class="subpanel hidden" id="backup-sec-pairing">
-              <div class="panel">
-                <div class="panel-header" data-i18n="SubBackupPairing"></div>
-                <div class="panel-body-pad" id="pairingInfoBody" data-i18n="PairingBrief"></div>
-              </div>
-            </div>
-
-            <div class="panel">
-              <div class="panel-header" data-i18n="TaskHistoryTitle"></div>
-              <div class="grid-wrap">
-                <table class="data-grid">
+      <div class="canvas-pane">
+        <!-- SETTINGS 0: BACKUP -->
+        <div class="settings-section" id="settings-sec-backup">
+          <div class="card">
+            <div class="card-head" data-i18n="SettingsCardBackupLocation"></div>
+            <div class="card-body">
+              <div class="table-wrap">
+                <table class="data-table">
                   <thead>
                     <tr>
-                      <th data-i18n="TaskColKind"></th>
-                      <th data-i18n="TaskColLibrary"></th>
-                      <th data-i18n="TaskColState"></th>
-                      <th data-i18n="TaskColProgress"></th>
-                      <th data-i18n="TaskColResult"></th>
-                      <th data-i18n="TaskColStarted"></th>
-                      <th data-i18n="TaskColActions"></th>
+                      <th data-i18n="ColRootName"></th>
+                      <th data-i18n="PropPath"></th>
+                      <th class="num" data-i18n="FieldFreeSpace"></th>
+                      <th data-i18n="PropStatus"></th>
+                      <th></th>
                     </tr>
                   </thead>
-                  <tbody id="taskHistoryBody"></tbody>
+                  <tbody id="settingsRootsBody"></tbody>
                 </table>
               </div>
+
+              <form class="inline-form" id="addRootForm">
+                <input id="addRootPath" type="text" class="field-input mono grow" data-i18n-placeholder="FieldRootPath" required />
+                <input id="addRootName" type="text" class="field-input" data-i18n-placeholder="FieldRootNameOptional" />
+                <button type="submit" class="tool-btn primary" id="addRootBtn" data-i18n="BtnAddRoot"></button>
+              </form>
+              <div class="inline-status hidden" id="settingsRootsStatus"></div>
             </div>
           </div>
-        </section>
 
-        <!-- TAB 2: GALLERY -->
-        <section class="screen active" id="screen-gallery">
-          <div class="toolbar">
-            <div class="tb-group">
-              <select class="tool-select" id="galleryLibrarySelect" aria-label="Archive"></select>
-              <input type="text" class="search-input" id="searchInput" data-i18n-placeholder="SearchPlaceholder" />
-              <select class="tool-select" id="datePresetSelect">
-                <option value="all" data-i18n="DatePresetAll"></option>
-                <option value="thisYear" data-i18n="DatePresetThisYear"></option>
-                <option value="last90" data-i18n="DatePresetLast90"></option>
-                <option value="last30" data-i18n="DatePresetLast30"></option>
-              </select>
-              <select class="tool-select" id="cameraSelect"></select>
-              <select class="tool-select" id="sortSelect">
-                <option value="captured" data-i18n="SortByCaptured"></option>
-                <option value="name" data-i18n="SortByName"></option>
-                <option value="size" data-i18n="SortBySize"></option>
-                <option value="camera" data-i18n="SortByCamera"></option>
-              </select>
-              <button class="tool-btn" id="sortDirBtn"></button>
-              <button class="tool-btn" id="viewModeToggle" data-i18n="ViewModeList"></button>
-            </div>
-            <div class="tb-group">
-              <button class="tool-btn" id="btnSelectMode" data-i18n="BtnSelectMode"></button>
-              <button class="tool-btn" id="btnSelectAll" data-i18n="BtnSelectAll"></button>
-              <button class="tool-btn" id="btnInvertSel" data-i18n="BtnInvertSel"></button>
-              <button class="tool-btn" id="resetFilterBtn" data-i18n="BtnResetFilters"></button>
-              <button class="tool-btn" id="btnRefresh" data-i18n="BtnRefresh"></button>
-              <div class="tb-sep"></div>
-              <label class="slider-wrap">
-                <span data-i18n="ThumbSize"></span>
-                <input type="range" id="thumbSizeSlider" min="110" max="240" value="156" />
+          <div class="card">
+            <div class="card-head" data-i18n="SettingsCardSubdirConfig"></div>
+            <div class="card-body stack">
+              <label class="check-row">
+                <input type="checkbox" id="prefGroupByDevice" />
+                <span data-i18n="SettingsSubdirDeviceOption"></span>
               </label>
-            </div>
-          </div>
 
-          <div class="sel-strip hidden" id="selectionStrip">
-            <span id="selCountText"></span>
-            <div class="tb-group">
-              <button class="tool-btn primary" id="msAddPending" data-i18n="BtnAddPending"></button>
-              <button class="tool-btn" id="msDownload" data-i18n="BtnDownloadOriginal"></button>
-              <button class="tool-btn" id="msClear" data-i18n="BtnClearSelection"></button>
-            </div>
-          </div>
-
-          <div class="gallery-stage">
-            <div class="gallery-scroll" id="galleryScroll">
-              <div id="photoWall"></div>
-              <div class="load-more-wrap hidden" id="loadMoreWrap">
-                <button class="tool-btn" id="loadMoreBtn" data-i18n="BtnLoadMore"></button>
+              <div class="form-row">
+                <label for="prefOrganizeScheme" data-i18n="SettingsLabelOrganizeFormat"></label>
+                <select id="prefOrganizeScheme" class="field-select">
+                  <option value="month">month (YYYY-MM)</option>
+                  <option value="year">year (YYYY)</option>
+                  <option value="day">day (YYYY-MM-DD)</option>
+                  <option value="flat" data-i18n="SchemeFlatFolder"></option>
+                </select>
               </div>
             </div>
-            <aside class="year-scrubber" id="yearScrubber" aria-label="Year timeline"></aside>
           </div>
-        </section>
 
-        <!-- TAB 3: CLOUD SYNC & RESTORE -->
-        <section class="screen" id="screen-sync">
-          <div class="backup-body">
-            <!-- Secondary: Google Photos -->
-            <div class="subpanel" id="sync-sec-google">
-              <div class="panel">
-                <div class="panel-header">
-                  <span data-i18n="GoogleAccountTitle"></span>
-                  <div class="tb-group">
-                    <button type="button" class="tool-btn" id="gpAuthToggleBtn" data-i18n="BtnGoogleLoginSwitch"></button>
-                    <button type="button" class="tool-btn danger hidden" id="gpLogoutBtn" data-i18n="SignOut"></button>
-                  </div>
-                </div>
-                <div class="panel-body-pad">
-                  <div class="account-row">
-                    <span class="st-tag idle" id="gpConnBadge"></span>
-                    <span class="mono" id="gpAccountEmail">—</span>
-                  </div>
+          <div class="card">
+            <div class="card-head" data-i18n="SettingsCardBackupSafety"></div>
+            <div class="card-body stack">
+              <label class="check-row">
+                <input type="checkbox" id="prefRebackupDeleted" />
+                <span data-i18n="RebackupDeletedOption"></span>
+              </label>
 
-                  <form class="gp-login-box hidden" id="gpLoginForm">
-                    <div class="tb-group" style="margin-bottom:6px;">
-                      <button type="button" class="tool-btn" id="gpOpenAuthUrlBtn" data-i18n="BtnOpenGoogleAuth"></button>
-                      <a id="gpBookmarkletLink" class="tool-btn" href="#" draggable="true" data-i18n="BtnBookmarklet"></a>
-                    </div>
-                    <div class="muted-note" style="margin-bottom:8px;" data-i18n="BookmarkletHint"></div>
-                    <div class="field-group full">
-                      <label for="gpCredentialInput" data-i18n="FieldGoogleCredential"></label>
-                      <input id="gpCredentialInput" type="password" class="field-input" required />
-                    </div>
-                    <div class="login-error" id="gpLoginError"></div>
-                    <div class="tb-group" style="margin-top:8px;">
-                      <button type="submit" class="tool-btn primary" data-i18n="BtnVerifyAndSave"></button>
-                    </div>
-                  </form>
+              <div class="radio-stack">
+                <label class="check-row">
+                  <input type="radio" name="prefVerificationMode" value="fast" />
+                  <span data-i18n="FastBackupOption"></span>
+                </label>
+                <label class="check-row">
+                  <input type="radio" name="prefVerificationMode" value="normal" />
+                  <span data-i18n="NormalBackupOption"></span>
+                </label>
+                <label class="check-row">
+                  <input type="radio" name="prefVerificationMode" value="strict" />
+                  <span data-i18n="StrictBackupOption"></span>
+                </label>
+              </div>
+              <div class="inline-status hidden" id="settingsBackupPrefStatus"></div>
+            </div>
+          </div>
+        </div>
 
-                  <form class="inline-form" id="gpProxyForm">
-                    <label for="gpProxyInput" data-i18n="FieldProxy"></label>
-                    <input id="gpProxyInput" class="field-input" />
-                    <button type="submit" class="tool-btn" data-i18n="BtnTestSaveProxy"></button>
-                  </form>
-                </div>
+        <!-- SETTINGS 1: GALLERY & SELECTION -->
+        <div class="settings-section hidden" id="settings-sec-gallery">
+          <div class="card">
+            <div class="card-head" data-i18n="SettingsCardSmartBinding"></div>
+            <div class="card-body stack">
+              <label class="check-row">
+                <input type="checkbox" id="prefAutoCompleteLivePair" />
+                <span data-i18n="SettingsLivePhotoPairOption"></span>
+              </label>
+              <label class="check-row">
+                <input type="checkbox" id="prefAutoCompleteAaeSidecar" />
+                <span data-i18n="SettingsAaeOption"></span>
+              </label>
+              <label class="check-row">
+                <input type="checkbox" id="prefAutoCompleteRawJpg" />
+                <span data-i18n="SettingsRawJpgOption"></span>
+              </label>
+              <div class="inline-status hidden" id="settingsGalleryPrefStatus"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SETTINGS 2: CLOUD SYNC & RESTORE -->
+        <div class="settings-section hidden" id="settings-sec-sync">
+          <div class="card">
+            <div class="card-head" data-i18n="SettingsCardProxy"></div>
+            <div class="card-body stack">
+              <form class="inline-form" id="settingsProxyForm">
+                <label for="prefGoogleProxy" data-i18n="SettingsProxyLabel"></label>
+                <input id="prefGoogleProxy" type="text" class="field-input mono grow" placeholder="socks5://127.0.0.1:7890" />
+                <button type="submit" class="tool-btn primary" id="prefProxyTestBtn" data-i18n="BtnTestSaveProxy"></button>
+              </form>
+              <div class="inline-status hidden" id="settingsProxyStatus"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head" data-i18n="SettingsCardGooglePhotosParams"></div>
+            <div class="card-body stack">
+              <div class="form-row">
+                <label for="prefGpQuality" data-i18n="SettingsQualityQuotaLabel"></label>
+                <select id="prefGpQuality" class="field-select">
+                  <option value="unlimited" data-i18n="QualityOriginalUnlimited"></option>
+                  <option value="original" data-i18n="QualityOriginalWithQuota"></option>
+                  <option value="storageSaver" data-i18n="QualityStorageSaver"></option>
+                </select>
               </div>
 
-              <form class="panel" id="googleSyncForm">
-                <div class="panel-header" data-i18n="GoogleSyncOptionsTitle"></div>
-                <div class="panel-body-pad gp-options">
-                  <div class="opt-group">
-                    <div class="opt-title" data-i18n="GoogleStrategyTitle"></div>
-                    <label class="radio-row"><input type="radio" name="gpStrategy" value="all" checked /> <span data-i18n="GoogleStrategyAll"></span></label>
-                    <label class="radio-row"><input type="radio" name="gpStrategy" value="manual" /> <span data-i18n="GoogleStrategyManual"></span></label>
-                    <label class="radio-row"><input type="radio" name="gpStrategy" value="custom" /> <span data-i18n="GoogleStrategyCustom"></span></label>
-                    <input id="gpCustomPath" class="field-input hidden" data-i18n-placeholder="FieldCustomTargetPath" />
-                  </div>
+              <div class="form-row">
+                <label for="prefGpLiveStrategy" data-i18n="SettingsLiveStrategyLabel"></label>
+                <select id="prefGpLiveStrategy" class="field-select">
+                  <option value="motion" data-i18n="LiveStrategyMotion"></option>
+                  <option value="applePair" data-i18n="LiveStrategyApplePair"></option>
+                  <option value="appleReconcile" data-i18n="LiveStrategyAppleReconcile"></option>
+                </select>
+              </div>
 
-                  <div class="opt-group">
-                    <div class="opt-title" data-i18n="GoogleOverlayFiltersTitle"></div>
-                    <div class="subfolder-box" id="gpSubfolderTree"></div>
-                    <div class="date-row">
-                      <div class="field-group">
-                        <label for="gpDateFrom" data-i18n="FieldDateFrom"></label>
-                        <input id="gpDateFrom" type="date" class="field-input" />
-                      </div>
-                      <div class="field-group">
-                        <label for="gpDateTo" data-i18n="FieldDateTo"></label>
-                        <input id="gpDateTo" type="date" class="field-input" />
-                      </div>
-                    </div>
-                  </div>
+              <label class="check-row">
+                <input type="checkbox" id="prefGpSkipExisting" />
+                <span data-i18n="SettingsSkipExistingFilenamesOption"></span>
+              </label>
 
-                  <div class="opt-group">
-                    <div class="opt-title" data-i18n="GoogleAlbumModeTitle"></div>
-                    <label class="radio-row"><input type="radio" name="gpAlbumMode" value="none" checked /> <span data-i18n="GoogleAlbumLibrary"></span></label>
-                    <label class="radio-row"><input type="radio" name="gpAlbumMode" value="year-month" /> <span data-i18n="GoogleAlbumYearMonth"></span></label>
-                    <label class="radio-row"><input type="radio" name="gpAlbumMode" value="custom" /> <span data-i18n="GoogleAlbumCustom"></span></label>
-                    <input id="gpCustomAlbumName" class="field-input hidden" data-i18n-placeholder="FieldCustomAlbumName" />
-                  </div>
+              <div class="range-row">
+                <label for="prefGpThreads" data-i18n="SettingsConcurrentThreadsLabel"></label>
+                <input id="prefGpThreads" type="range" min="1" max="6" step="1" />
+                <span class="range-val" id="prefGpThreadsVal"></span>
+              </div>
 
-                  <div class="estimate-bar">
-                    <span id="gpEstimateLine">—</span>
-                    <button type="submit" class="tool-btn primary" data-i18n="BtnStartSync"></button>
+              <div class="range-row">
+                <label for="prefGpTimeout" data-i18n="SettingsRequestTimeoutLabel"></label>
+                <input id="prefGpTimeout" type="range" min="30" max="120" step="5" />
+                <span class="range-val" id="prefGpTimeoutVal"></span>
+              </div>
+
+              <div class="range-row">
+                <label for="prefGpRetry" data-i18n="SettingsAutoRetryLabel"></label>
+                <input id="prefGpRetry" type="range" min="1" max="5" step="1" />
+                <span class="range-val" id="prefGpRetryVal"></span>
+              </div>
+
+              <div class="inline-status hidden" id="settingsGpPrefStatus"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head" data-i18n="CardAndroidFtpConn"></div>
+            <div class="card-body">
+              <form class="stack" id="settingsFtpForm">
+                <div class="grid-2">
+                  <div class="field-group">
+                    <label for="prefFtpHost" data-i18n="FieldHost"></label>
+                    <input id="prefFtpHost" type="text" class="field-input mono" placeholder="192.168.1.100" />
                   </div>
+                  <div class="field-group">
+                    <label for="prefFtpPort" data-i18n="FieldPort"></label>
+                    <input id="prefFtpPort" type="number" class="field-input mono" min="1" max="65535" value="2121" />
+                  </div>
+                  <div class="field-group">
+                    <label for="prefFtpUser" data-i18n="FieldUsername"></label>
+                    <input id="prefFtpUser" type="text" class="field-input" autocomplete="off" />
+                  </div>
+                  <div class="field-group">
+                    <label for="prefFtpPass" data-i18n="FieldPassword"></label>
+                    <input id="prefFtpPass" type="password" class="field-input" autocomplete="new-password" />
+                  </div>
+                </div>
+                <div class="action-row">
+                  <button type="submit" class="tool-btn primary" id="prefFtpSaveBtn" data-i18n="BtnSave"></button>
+                  <span class="inline-status hidden" id="settingsFtpStatus"></span>
                 </div>
               </form>
             </div>
+          </div>
+        </div>
 
-            <!-- Secondary: Restore to iPhone (not yet wired in backend) -->
-            <div class="subpanel hidden" id="sync-sec-to-iphone">
-              <div class="panel">
-                <div class="panel-header" data-i18n="SubSyncToIPhone"></div>
-                <div class="panel-body-pad">
-                  <p class="muted-note" data-i18n="SyncDirectionNotYetSupported"></p>
-                  <button type="button" class="tool-btn" disabled data-i18n="BtnStartSync"></button>
+        <!-- SETTINGS 3: SECURITY -->
+        <div class="settings-section hidden" id="settings-sec-security">
+          <div class="card">
+            <div class="card-head" data-i18n="SettingsChangePasswordTitle"></div>
+            <div class="card-body">
+              <form class="stack narrow-form" id="changePasswordForm">
+                <div class="field-group">
+                  <label for="curPassword" data-i18n="FieldCurrentPassword"></label>
+                  <input id="curPassword" type="password" class="field-input" autocomplete="current-password" required />
+                </div>
+                <div class="field-group">
+                  <label for="newPassword" data-i18n="FieldNewPassword"></label>
+                  <input id="newPassword" type="password" class="field-input" autocomplete="new-password" minlength="8" required />
+                </div>
+                <div class="field-group">
+                  <label for="confirmNewPassword" data-i18n="SetupConfirmPassword"></label>
+                  <input id="confirmNewPassword" type="password" class="field-input" autocomplete="new-password" minlength="8" required />
+                </div>
+                <div class="action-row">
+                  <button type="submit" class="tool-btn primary" id="changePasswordBtn" data-i18n="BtnChangePassword"></button>
+                  <span class="inline-status hidden" id="changePasswordStatus"></span>
+                </div>
+              </form>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head" data-i18n="SettingsNavSecurity"></div>
+            <div class="card-body">
+              <button type="button" class="tool-btn danger" id="securitySignOutBtn" data-i18n="SignOut"></button>
+            </div>
+          </div>
+        </div>
+
+        <!-- SETTINGS 4: OTHER (LANGUAGE, THEME, ABOUT) -->
+        <div class="settings-section hidden" id="settings-sec-other">
+          <div class="card">
+            <div class="card-head" data-i18n="SettingsCardLangTheme"></div>
+            <div class="card-body stack">
+              <div class="form-row">
+                <span class="row-label" data-i18n="SettingsLabelDisplayLanguage"></span>
+                <div class="btn-group">
+                  <button type="button" class="tool-btn" data-set-lang="zh-CN">简体中文</button>
+                  <button type="button" class="tool-btn" data-set-lang="en-US">English</button>
+                  <button type="button" class="tool-btn" data-set-lang="zh-HK">繁體中文（香港）</button>
                 </div>
               </div>
-            </div>
 
-            <!-- Secondary: Sync to Android (not yet wired in backend) -->
-            <div class="subpanel hidden" id="sync-sec-to-android">
-              <div class="panel">
-                <div class="panel-header" data-i18n="SubSyncToAndroid"></div>
-                <div class="panel-body-pad">
-                  <p class="muted-note" data-i18n="SyncDirectionNotYetSupported"></p>
-                  <button type="button" class="tool-btn" disabled data-i18n="BtnStartSync"></button>
+              <div class="form-row">
+                <span class="row-label" data-i18n="FieldTheme"></span>
+                <div class="btn-group">
+                  <button type="button" class="tool-btn" data-set-theme="system" data-i18n="ThemeSystem"></button>
+                  <button type="button" class="tool-btn" data-set-theme="light" data-i18n="ThemeLight"></button>
+                  <button type="button" class="tool-btn" data-set-theme="dark" data-i18n="ThemeDark"></button>
                 </div>
               </div>
             </div>
           </div>
-        </section>
 
-        <!-- TAB 4: SETTINGS -->
-        <section class="screen" id="screen-settings">
-          <div class="backup-body">
-            <!-- Settings: Backup / Roots -->
-            <div class="subpanel" id="settings-sec-backup">
-              <div class="panel">
-                <div class="panel-header" data-i18n="SettingsRootsTitle"></div>
-                <div class="grid-wrap">
-                  <table class="data-grid">
-                    <thead>
-                      <tr>
-                        <th data-i18n="ColRootName"></th>
-                        <th data-i18n="PropPath"></th>
-                        <th data-i18n="FieldFreeSpace"></th>
-                        <th data-i18n="PropStatus"></th>
-                        <th data-i18n="TaskColActions"></th>
-                      </tr>
-                    </thead>
-                    <tbody id="settingsRootsBody"></tbody>
-                  </table>
-                </div>
-              </div>
-
-              <form class="panel" id="addRootForm">
-                <div class="panel-header" data-i18n="SettingsAddRootTitle"></div>
-                <div class="panel-body-pad inline-form">
-                  <input id="newRootPath" class="field-input" data-i18n-placeholder="FieldRootPath" required />
-                  <input id="newRootName" class="field-input" data-i18n-placeholder="FieldRootNameOptional" style="max-width:200px;" />
-                  <button type="submit" class="tool-btn primary" data-i18n="BtnAddRoot"></button>
-                </div>
-              </form>
-            </div>
-
-            <!-- Settings: Gallery & Selection -->
-            <div class="subpanel hidden" id="settings-sec-gallery">
-              <div class="panel">
-                <div class="panel-header" data-i18n="SubSettingsGallery"></div>
-                <div class="panel-body-pad settings-form">
-                  <div class="field-group">
-                    <label for="settingsThumbSlider" data-i18n="ThumbSize"></label>
-                    <input type="range" id="settingsThumbSlider" min="110" max="240" value="156" />
-                  </div>
-                  <div class="field-group">
-                    <label for="settingsDefaultSort" data-i18n="FieldDefaultSort"></label>
-                    <select id="settingsDefaultSort" class="tool-select">
-                      <option value="captured" data-i18n="SortByCaptured"></option>
-                      <option value="name" data-i18n="SortByName"></option>
-                      <option value="size" data-i18n="SortBySize"></option>
-                      <option value="camera" data-i18n="SortByCamera"></option>
-                    </select>
-                  </div>
-                  <div class="field-group">
-                    <label for="settingsDefaultView" data-i18n="FieldDefaultView"></label>
-                    <select id="settingsDefaultView" class="tool-select">
-                      <option value="grid" data-i18n="ViewModeGrid"></option>
-                      <option value="list" data-i18n="ViewModeList"></option>
-                    </select>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- Settings: Cloud Sync -->
-            <div class="subpanel hidden" id="settings-sec-sync">
-              <div class="panel">
-                <div class="panel-header" data-i18n="SubSettingsSync"></div>
-                <div class="panel-body-pad settings-form">
-                  <div class="field-group">
-                    <label for="settingsGpThreads" data-i18n="FieldThreads"></label>
-                    <input id="settingsGpThreads" type="number" class="field-input" min="1" max="16" value="2" style="max-width:120px;" />
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- Settings: Security -->
-            <div class="subpanel hidden" id="settings-sec-security">
-              <form class="panel" id="changePasswordForm">
-                <div class="panel-header" data-i18n="SettingsChangePasswordTitle"></div>
-                <div class="panel-body-pad settings-form">
-                  <div class="field-group">
-                    <label for="cpCurrent" data-i18n="FieldCurrentPassword"></label>
-                    <input id="cpCurrent" type="password" class="field-input" autocomplete="current-password" required />
-                  </div>
-                  <div class="field-group">
-                    <label for="cpNew" data-i18n="FieldNewPassword"></label>
-                    <input id="cpNew" type="password" class="field-input" autocomplete="new-password" minlength="8" required />
-                  </div>
-                  <div class="field-group">
-                    <label for="cpConfirm" data-i18n="SetupConfirmPassword"></label>
-                    <input id="cpConfirm" type="password" class="field-input" autocomplete="new-password" minlength="8" required />
-                  </div>
-                  <div class="login-error" id="cpError"></div>
-                  <div>
-                    <button type="submit" class="tool-btn primary" data-i18n="BtnChangePassword"></button>
-                  </div>
-                </div>
-              </form>
-            </div>
-
-            <!-- Settings: Other -->
-            <div class="subpanel hidden" id="settings-sec-other">
-              <div class="panel">
-                <div class="panel-header" data-i18n="SubSettingsOther"></div>
-                <div class="panel-body-pad settings-form">
-                  <div class="field-group">
-                    <label for="langSelect" data-i18n="FieldLanguage"></label>
-                    <select class="tool-select" id="langSelect">
-                      <option value="zh-CN">简体中文</option>
-                      <option value="en-US">English</option>
-                      <option value="zh-HK">繁體中文 (香港)</option>
-                    </select>
-                  </div>
-                  <div class="field-group">
-                    <label for="themeSelect" data-i18n="FieldTheme"></label>
-                    <select class="tool-select" id="themeSelect">
-                      <option value="system" data-i18n="ThemeSystem"></option>
-                      <option value="light" data-i18n="ThemeLight"></option>
-                      <option value="dark" data-i18n="ThemeDark"></option>
-                    </select>
-                  </div>
-                  <table class="prop-table" style="max-width:460px;">
-                    <tr><th data-i18n="FieldBindMode"></th><td class="mono" id="infoBindMode">—</td></tr>
-                    <tr><th data-i18n="FieldPort"></th><td class="mono" id="infoPort">—</td></tr>
-                    <tr><th data-i18n="FieldVersion"></th><td class="mono" id="infoVersion">—</td></tr>
-                  </table>
-                  <div>
-                    <button type="button" class="tool-btn danger" id="settingsLogoutBtn" data-i18n="SignOut"></button>
-                  </div>
-                </div>
-              </div>
+          <div class="card">
+            <div class="card-head" data-i18n="SettingsCardAbout"></div>
+            <div class="card-body">
+              <table class="kv-table">
+                <tr><th data-i18n="FieldVersion"></th><td class="mono" id="aboutVersion">—</td></tr>
+                <tr><th data-i18n="FieldBindMode"></th><td class="mono" id="aboutBindMode">—</td></tr>
+                <tr><th data-i18n="FieldPort"></th><td class="mono" id="aboutPort">—</td></tr>
+              </table>
             </div>
           </div>
-        </section>
-      </main>
-    </div>
-  </div>
+        </div>
+      </div>
+    </section>
+  </main>
 
-  <footer class="statusbar">
-    <div class="sb-left">
-      <span id="sbLibrary">—</span>
-      <span class="sb-sep"></span>
-      <span id="sbCount">0</span>
-    </div>
-    <div class="sb-right">
-      <span id="sbWs"></span>
-    </div>
-  </footer>
+  <!-- FLOATING TASK DOCK & MODAL HOST (mounted for Rounds 2-4) -->
+  <div class="task-dock hidden" id="taskDock"></div>
+  <div class="modal-host hidden" id="modalHost" role="dialog" aria-modal="true"></div>
 
-  <div class="toast" id="toast"></div>
-
-  <script src="/i18n.js"></script>
-  <script src="/app.js"></script>
+  <script type="module" src="/js/main.js"></script>
 </body>
 </html>
