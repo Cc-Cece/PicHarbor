@@ -116,11 +116,14 @@ public sealed class WebFrontendTests
         html.ShouldContain("data-category=\"pending\"");
         html.ShouldContain("id=\"setupForm\"");
         html.ShouldContain("id=\"gpLoginForm\"");
+        html.ShouldContain("id=\"gpBookmarkletLink\"");
         html.ShouldContain("name=\"gpStrategy\"");
         html.ShouldContain("name=\"gpAlbumMode\"");
 
-        // Live Photo hover / touch long-press / DPR thumbnail sizing hooks in app.js
+        // Live Photo hover / touch long-press / DPR thumbnail sizing / bookmarklet hooks in app.js
         js.ShouldContain("startLivePlayback");
+        js.ShouldContain("refreshBookmarklet");
+        js.ShouldContain("oauth_token");
         js.ShouldContain("resolveThumbPreset");
         js.ShouldContain("devicePixelRatio");
         js.ShouldContain("/api/auth/status");

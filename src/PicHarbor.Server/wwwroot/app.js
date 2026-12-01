@@ -782,6 +782,16 @@
   }
 
   /* Google Photos Cloud Sync */
+  function refreshBookmarklet() {
+    const link = $("gpBookmarkletLink");
+    if (!link) return;
+    const copiedMsg = JSON.stringify(i18n.t("BookmarkletCopied"));
+    const promptMsg = JSON.stringify(i18n.t("BookmarkletPrompt"));
+    const httpOnlyMsg = JSON.stringify(i18n.t("BookmarkletHttpOnly"));
+    const code = `(function(){var m=document.cookie.match(/(?:^|;\\s*)oauth_token=([^;]+)/)||location.href.match(/[?&#]oauth_token=([^&]+)/);if(!m){alert(${httpOnlyMsg});return;}var v=decodeURIComponent(m[1]);if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(v).then(function(){alert(${copiedMsg});},function(){prompt(${promptMsg},v);});}else{prompt(${promptMsg},v);}})();`;
+    link.setAttribute("href", "javascript:" + code);
+  }
+
   async function loadGoogleStatus() {
     try {
       const st = await apiFetch("/api/google-photos/auth/status");
@@ -999,6 +1009,7 @@
     $("langSelect").value = i18n.getLocale();
     $("themeSelect").value = getThemeSetting();
     refreshThemeIcon();
+    refreshBookmarklet();
     renderStatusBar();
 
     $("sidebarToggleBtn").addEventListener("click", () => $("leftPane").classList.toggle("open"));
@@ -1012,6 +1023,7 @@
     $("langSelect").addEventListener("change", async (ev) => {
       await i18n.loadLocale(ev.target.value);
       refreshThemeIcon();
+      refreshBookmarklet();
       refreshViewToggleButton();
       renderCameraOptions();
       renderGallery();
