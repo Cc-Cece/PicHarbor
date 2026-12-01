@@ -69,3 +69,57 @@ For access outside `127.0.0.1`, run in `BindMode=server` behind either:
 Thumbnails are generated as JPEG files (`sm`=240px, `md`=480px, `lg`=960px) using pure-managed `StbImageSharp` + `StbImageWriteSharp` (Public Domain / MIT; JPEG, PNG, GIF, BMP, zero native dependencies) and cached atomically under `PicHarbor:ThumbnailCacheDir`.
 
 HEIC/HEIF decoding is routed through `IHeicDecoder` (default: `heif-convert` from `libheif` on `PATH`). When `libheif` is not installed on the host, HEIC thumbnail requests return `415` with error code `UNSUPPORTED_MEDIA` rather than serving broken output.
+
+## Backup & Sync Task Endpoints
+
+All task endpoints require an authenticated session cookie. At most one active task per kind (`AndroidBackup`, `GooglePhotosSync`) may run concurrently; a second start returns `409` with `TASK_ALREADY_RUNNING`. Task state is held in memory for the lifetime of the server process.
+
+- `POST /api/tasks/android-backup` — start an Android FTP incremental backup into a registered library root (optional `deviceSubdir` validated by `SafePathGuard`).
+- `POST /api/tasks/google-photos-sync` — start a Google Photos upload/sync task from a registered library root (optional `targetRelativePaths` validated by `SafePathGuard`).
+- `GET /api/tasks` — list tasks (newest first).
+- `GET /api/tasks/{taskId}` — get status for one task.
+- `POST /api/tasks/{taskId}/pause` — pause a running task.
+- `POST /api/tasks/{taskId}/resume` — resume a paused task.
+- `POST /api/tasks/{taskId}/cancel` — cancel a running or paused task.
+
+FTP credentials and Google Photos auth data are accepted in the request body (or config) and are never logged or written to disk in plaintext.
+
+## WebSocket Progress (`/api/ws/progress`)
+
+Connect via WebSocket with the authenticated `picharbor_session` cookie (unauthenticated upgrades are rejected with `401 AUTH_REQUIRED`). Client disconnects clean up the subscriber channel without affecting any running task.
+
+Event JSON shape (`type`: `"task.progress"`):
+
+```json
+{
+  "type": "task.progress",
+  "timestamp": "2026-12-01T12:00:00Z",
+  "taskId": "a1b2c3...",
+  "kind": "AndroidBackup",
+  "state": "Running",
+  "plannedCount": 120,
+  "completedCount": 45,
+  "copiedCount": 40,
+  "skippedCount": 5,
+  "failedCount": 0,
+  "totalBytes": 524288000,
+  "bytesTransferred": 190000000,
+  "currentItem": "IMG_0045.JPG",
+  "errorCode": null,
+  "errorMessage": null
+}
+```
+
+## Per-RID Python Runtime (Google Photos Sync)
+
+On Windows, PicHarbor continues to use its embedded `python_runtime.zip` (`WindowsEmbeddedPythonRuntimeProvider`, byte-identical). On Linux/macOS, `StandalonePythonRuntimeProvider` resolves a pre-fetched `python-build-standalone` runtime under `<runtimes>/<rid>/` (or `PICHARBOR_PYTHON_RUNTIME_DIR`) pinned in `python-runtime.manifest.json`, and **never** falls back to system `PATH` Python (throws `PYTHON_RUNTIME_MISSING` when absent).
+
+Provision a runtime with:
+
+```bash
+python3 tools/fetch_python_runtime.py --rid linux-x64 --output runtimes
+# Or verify a pre-placed archive offline:
+python3 tools/fetch_python_runtime.py --rid linux-x64 --local-archive /path/to/archive.tar.gz --output runtimes
+```
+
+*(Note: Milestone 5's Docker image will pre-fetch the `linux-x64` Python runtime and install `libheif` for HEIC thumbnails.)*
