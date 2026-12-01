@@ -1,0 +1,31 @@
+services:
+  picharbor-server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        FETCH_PYTHON_RUNTIME: ${FETCH_PYTHON_RUNTIME:-false}
+    image: picharbor-server:latest
+    container_name: picharbor-server
+    restart: unless-stopped
+    ports:
+      - "${PICHARBOR_PORT:-5080}:5080"
+    environment:
+      PicHarbor__BindMode: server
+      PicHarbor__Port: "5080"
+      PicHarbor__PasswordHash: ${PICHARBOR_PASSWORD_HASH:?Set PICHARBOR_PASSWORD_HASH (generate via PicHarbor.Server --hash-password)}
+      PicHarbor__ThumbnailCacheDir: /data/cache
+      PicHarbor__Libraries__0__Id: main
+      PicHarbor__Libraries__0__Name: Archive
+      PicHarbor__Libraries__0__Path: /data/archive
+      PICHARBOR_PYTHON_RUNTIME_DIR: /app/runtimes
+      PICHARBOR_NO_BROWSER: "1"
+    volumes:
+      - picharbor_archive:/data/archive
+      - picharbor_config:/data/config
+      - picharbor_cache:/data/cache
+
+volumes:
+  picharbor_archive:
+  picharbor_config:
+  picharbor_cache:
