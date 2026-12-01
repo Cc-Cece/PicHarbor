@@ -1,0 +1,251 @@
+using System.Diagnostics;
+using MetadataExtractor;
+using MetadataExtractor.Formats.Exif;
+using StbImageSharp;
+using StbImageWriteSharp;
+using WriteColorComponents = StbImageWriteSharp.ColorComponents;
+using ReadColorComponents = StbImageSharp.ColorComponents;
+
+namespace PicHarbor.Server.Media;
+
+public sealed class UnsupportedMediaException(string message, Exception? inner = null)
+    : Exception(message, inner);
+
+/// <summary>
+/// Cross-platform seam for decoding HEIC/HEIF containers into a standard image stream
+/// consumable by <see cref="StbThumbnailEncoder"/>.
+/// </summary>
+public interface IHeicDecoder
+{
+    Stream DecodeToImageStream(string heicPath);
+}
+
+/// <summary>
+/// Default <see cref="IHeicDecoder"/> that delegates to <c>heif-convert</c> (from libheif) when present on PATH.
+/// Throws <see cref="UnsupportedMediaException"/> when unavailable rather than returning broken output.
+/// </summary>
+public sealed class CliHeicDecoder : IHeicDecoder
+{
+    public Stream DecodeToImageStream(string heicPath)
+    {
+        string tempPng = Path.Combine(Path.GetTempPath(), $"picharbor-heic-{Guid.NewGuid():N}.png");
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = "heif-convert",
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true
+            };
+            psi.ArgumentList.Add(heicPath);
+            psi.ArgumentList.Add(tempPng);
+
+            using Process? proc = Process.Start(psi);
+            if (proc is null)
+            {
+                throw new UnsupportedMediaException("HEIC decoding requires 'heif-convert' (libheif) on PATH.");
+            }
+
+            if (!proc.WaitForExit(30_000) || proc.ExitCode != 0 || !File.Exists(tempPng))
+            {
+                throw new UnsupportedMediaException("HEIC decoding failed via 'heif-convert'.");
+            }
+
+            return new MemoryStream(File.ReadAllBytes(tempPng), writable: false);
+        }
+        catch (UnsupportedMediaException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            throw new UnsupportedMediaException("HEIC decoding is unavailable on this host (install libheif / heif-convert).", ex);
+        }
+        finally
+        {
+            try
+            {
+                if (File.Exists(tempPng))
+                {
+                    File.Delete(tempPng);
+                }
+            }
+            catch
+            {
+            }
+        }
+    }
+}
+
+/// <summary>
+/// Cross-platform seam for decoding source images (JPEG/PNG/HEIC/HEIF) and encoding thumbnails.
+/// </summary>
+public interface IImageThumbnailEncoder
+{
+    string OutputContentType { get; }
+
+    string OutputExtension { get; }
+
+    bool CanHandleExtension(string extension);
+
+    void Encode(string sourcePath, int maxDimension, Stream output);
+}
+
+public sealed class StbThumbnailEncoder(IHeicDecoder heicDecoder) : IImageThumbnailEncoder
+{
+    private static readonly HashSet<string> DirectExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".jpg", ".jpeg", ".png", ".gif", ".bmp"
+    };
+
+    private static readonly HashSet<string> HeicExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".heic", ".heif"
+    };
+
+    public string OutputContentType => "image/jpeg";
+
+    public string OutputExtension => ".jpg";
+
+    public bool CanHandleExtension(string extension) =>
+        DirectExtensions.Contains(extension) || HeicExtensions.Contains(extension);
+
+    public void Encode(string sourcePath, int maxDimension, Stream output)
+    {
+        string ext = Path.GetExtension(sourcePath);
+        if (!CanHandleExtension(ext))
+        {
+            throw new UnsupportedMediaException($"Media extension '{ext}' is not supported for thumbnail generation.");
+        }
+
+        int orientation = ReadExifOrientation(sourcePath);
+
+        ImageResult decoded;
+        try
+        {
+            using Stream sourceStream = HeicExtensions.Contains(ext)
+                ? heicDecoder.DecodeToImageStream(sourcePath)
+                : new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+
+            decoded = ImageResult.FromStream(sourceStream, ReadColorComponents.RedGreenBlueAlpha);
+        }
+        catch (UnsupportedMediaException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            throw new UnsupportedMediaException($"Unable to decode image '{Path.GetFileName(sourcePath)}'.", ex);
+        }
+
+        (byte[] pixels, int width, int height) = ApplyOrientation(decoded.Data, decoded.Width, decoded.Height, orientation);
+        (byte[] resized, int targetW, int targetH) = ResizeToMax(pixels, width, height, maxDimension);
+
+        var writer = new ImageWriter();
+        writer.WriteJpg(resized, targetW, targetH, WriteColorComponents.RedGreenBlueAlpha, output, quality: 82);
+    }
+
+    private static int ReadExifOrientation(string sourcePath)
+    {
+        try
+        {
+            IReadOnlyList<MetadataExtractor.Directory> dirs = ImageMetadataReader.ReadMetadata(sourcePath);
+            ExifIfd0Directory? ifd0 = dirs.OfType<ExifIfd0Directory>().FirstOrDefault();
+            if (ifd0 is not null && ifd0.TryGetInt32(ExifDirectoryBase.TagOrientation, out int orientation))
+            {
+                return orientation;
+            }
+        }
+        catch
+        {
+        }
+
+        return 1;
+    }
+
+    private static (byte[] Pixels, int Width, int Height) ResizeToMax(byte[] src, int srcW, int srcH, int maxDimension)
+    {
+        if (srcW <= maxDimension && srcH <= maxDimension)
+        {
+            return (src, srcW, srcH);
+        }
+
+        double scale = Math.Min((double)maxDimension / srcW, (double)maxDimension / srcH);
+        int dstW = Math.Max(1, (int)Math.Round(srcW * scale));
+        int dstH = Math.Max(1, (int)Math.Round(srcH * scale));
+        byte[] dst = new byte[dstW * dstH * 4];
+
+        double xRatio = (double)srcW / dstW;
+        double yRatio = (double)srcH / dstH;
+
+        for (int y = 0; y < dstH; y++)
+        {
+            double sy = (y + 0.5) * yRatio - 0.5;
+            int y0 = Math.Clamp((int)Math.Floor(sy), 0, srcH - 1);
+            int y1 = Math.Clamp(y0 + 1, 0, srcH - 1);
+            double fy = Math.Clamp(sy - y0, 0, 1);
+
+            for (int x = 0; x < dstW; x++)
+            {
+                double sx = (x + 0.5) * xRatio - 0.5;
+                int x0 = Math.Clamp((int)Math.Floor(sx), 0, srcW - 1);
+                int x1 = Math.Clamp(x0 + 1, 0, srcW - 1);
+                double fx = Math.Clamp(sx - x0, 0, 1);
+
+                int idx00 = (y0 * srcW + x0) * 4;
+                int idx10 = (y0 * srcW + x1) * 4;
+                int idx01 = (y1 * srcW + x0) * 4;
+                int idx11 = (y1 * srcW + x1) * 4;
+                int dstIdx = (y * dstW + x) * 4;
+
+                for (int c = 0; c < 4; c++)
+                {
+                    double top = src[idx00 + c] * (1 - fx) + src[idx10 + c] * fx;
+                    double bot = src[idx01 + c] * (1 - fx) + src[idx11 + c] * fx;
+                    dst[dstIdx + c] = (byte)Math.Clamp((int)Math.Round(top * (1 - fy) + bot * fy), 0, 255);
+                }
+            }
+        }
+
+        return (dst, dstW, dstH);
+    }
+
+    private static (byte[] Pixels, int Width, int Height) ApplyOrientation(byte[] src, int w, int h, int orientation)
+    {
+        if (orientation is <= 1 or > 8)
+        {
+            return (src, w, h);
+        }
+
+        bool swap = orientation is 5 or 6 or 7 or 8;
+        int dstW = swap ? h : w;
+        int dstH = swap ? w : h;
+        byte[] dst = new byte[dstW * dstH * 4];
+
+        for (int y = 0; y < h; y++)
+        {
+            for (int x = 0; x < w; x++)
+            {
+                (int dx, int dy) = orientation switch
+                {
+                    2 => (w - 1 - x, y),
+                    3 => (w - 1 - x, h - 1 - y),
+                    4 => (x, h - 1 - y),
+                    5 => (y, x),
+                    6 => (h - 1 - y, x),
+                    7 => (h - 1 - y, w - 1 - x),
+                    8 => (y, w - 1 - x),
+                    _ => (x, y)
+                };
+
+                int sIdx = (y * w + x) * 4;
+                int dIdx = (dy * dstW + dx) * 4;
+                Buffer.BlockCopy(src, sIdx, dst, dIdx, 4);
+            }
+        }
+
+        return (dst, dstW, dstH);
+    }
+}

@@ -28,6 +28,11 @@ public sealed class ServerOptions
 
     public int SessionTtlHours { get; set; } = 24;
 
+    /// <summary>
+    /// Directory for atomic on-disk thumbnail cache files. Defaults to a subdirectory of the OS temp dir.
+    /// </summary>
+    public string ThumbnailCacheDir { get; set; } = "";
+
     public List<LibraryRootConfig> Libraries { get; set; } = new();
 
     public bool IsWideBind => string.Equals(BindMode, ModeServer, StringComparison.OrdinalIgnoreCase);

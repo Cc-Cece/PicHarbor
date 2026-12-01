@@ -7,6 +7,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="StbImageSharp" Version="2.30.16" />
+    <PackageReference Include="StbImageWriteSharp" Version="1.16.7" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\PicHarbor.AppServices\PicHarbor.AppServices.csproj" />
     <ProjectReference Include="..\PicHarbor.Core\PicHarbor.Core.csproj" />
   </ItemGroup>
