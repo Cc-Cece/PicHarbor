@@ -3,6 +3,7 @@ import { t, tError } from "../i18n.js";
 import { store } from "../shell-store.js";
 import { openTaskDetailModal, setDrawerOpen } from "../components/task-dock.js";
 import { taskRegistry } from "../task-registry.js";
+import { getVaultStatus, openVaultUnlockOverlay } from "../components/vault-overlay.js";
 
 const IPHONE_POLL_MS = 3000;
 const WIRELESS_POLL_MS = 3000;
@@ -643,7 +644,19 @@ function renderCanvas() {
   if (root?.isInaccessible || statsErrorCode === "ARCHIVE_INACCESSIBLE") {
     const banner = document.createElement("div");
     banner.className = "archive-banner";
-    banner.textContent = t("ArchiveInaccessibleBanner");
+    const msg = document.createElement("span");
+    msg.textContent = t("ArchiveInaccessibleBanner");
+    banner.appendChild(msg);
+    const vs = getVaultStatus();
+    if (vs.supported && vs.serviceAvailable && vs.hasPassword && !vs.isUnlocked) {
+      const unlockBtn = document.createElement("button");
+      unlockBtn.type = "button";
+      unlockBtn.className = "tool-btn primary";
+      unlockBtn.style.marginLeft = "10px";
+      unlockBtn.textContent = t("VaultUnlockBtn");
+      unlockBtn.addEventListener("click", () => openVaultUnlockOverlay());
+      banner.appendChild(unlockBtn);
+    }
     canvas.appendChild(banner);
   }
 

@@ -1,6 +1,13 @@
-import { authApi, runCommand, settingsApi, toolsApi } from "../api.js";
+import { authApi, runCommand, settingsApi, toolsApi, vaultApi } from "../api.js";
 import { getLocale, loadLocale, onLocaleChange, t, tError } from "../i18n.js";
 import { store } from "../shell-store.js";
+import {
+  getVaultStatus,
+  lockVaultNow,
+  onVaultStatusChange,
+  openVaultUnlockOverlay,
+  refreshVaultStatus
+} from "../components/vault-overlay.js";
 
 function formatBytes(bytes) {
   if (!Number.isFinite(bytes) || bytes <= 0) return "—";
@@ -101,6 +108,8 @@ export function initSettingsView() {
   const changePwdBtn = document.getElementById("changePasswordBtn");
   const changePwdStatus = document.getElementById("changePasswordStatus");
   const securitySignOutBtn = document.getElementById("securitySignOutBtn");
+  const vaultSecurityCard = document.getElementById("vaultSecurityCard");
+  const vaultSecurityBody = document.getElementById("vaultSecurityBody");
 
   // Other (Language, Theme, About)
   const langBtns = screen.querySelectorAll("[data-set-lang]");
@@ -592,6 +601,95 @@ export function initSettingsView() {
     });
   }
 
+  function renderVaultSecurityCard() {
+    if (!vaultSecurityCard || !vaultSecurityBody) return;
+    const vs = getVaultStatus();
+    if (!vs.supported) {
+      vaultSecurityCard.classList.add("hidden");
+      return;
+    }
+
+    vaultSecurityCard.classList.remove("hidden");
+    vaultSecurityBody.innerHTML = "";
+
+    const kv = document.createElement("table");
+    kv.className = "kv-table";
+    const statusText = !vs.serviceAvailable
+      ? t("VaultStateUnavailable")
+      : !vs.hasPassword
+        ? t("VaultStateNotEnabled")
+        : vs.isUnlocked
+          ? t("VaultStateUnlocked")
+          : t("VaultStateLocked");
+
+    const rows = [
+      [t("PropStatus"), statusText],
+      [t("VaultProtectedRootsLabel"), vs.protectedRoots?.length ? vs.protectedRoots.join(", ") : "—"]
+    ];
+    for (const [k, v] of rows) {
+      const tr = document.createElement("tr");
+      const th = document.createElement("th");
+      th.textContent = k;
+      const td = document.createElement("td");
+      td.className = "mono";
+      td.textContent = v;
+      tr.append(th, td);
+      kv.appendChild(tr);
+    }
+    vaultSecurityBody.appendChild(kv);
+
+    if (vs.serviceAvailable && vs.hasPassword) {
+      const idleRow = document.createElement("div");
+      idleRow.className = "form-row";
+      const idleLbl = document.createElement("span");
+      idleLbl.className = "row-label";
+      idleLbl.textContent = t("VaultIdleTimeoutLabel");
+      const idleSel = document.createElement("select");
+      idleSel.className = "field-input";
+      idleSel.style.maxWidth = "200px";
+      const opts = [
+        [0, t("VaultIdleOff")],
+        [5, t("VaultIdleMinutes", 5)],
+        [15, t("VaultIdleMinutes", 15)],
+        [30, t("VaultIdleMinutes", 30)],
+        [60, t("VaultIdleMinutes", 60)]
+      ];
+      for (const [val, label] of opts) {
+        const o = document.createElement("option");
+        o.value = String(val);
+        o.textContent = label;
+        o.selected = Number(vs.idleTimeoutMinutes || 0) === val;
+        idleSel.appendChild(o);
+      }
+      idleSel.addEventListener("change", () => {
+        runCommand(idleSel, async () => {
+          await vaultApi.setIdleTimeout(Number(idleSel.value) || 0);
+          await refreshVaultStatus({ promptIfLocked: false });
+        });
+      });
+      idleRow.append(idleLbl, idleSel);
+      vaultSecurityBody.appendChild(idleRow);
+
+      const actionRow = document.createElement("div");
+      actionRow.className = "action-row";
+      const toggleBtn = document.createElement("button");
+      toggleBtn.type = "button";
+      toggleBtn.className = vs.isUnlocked ? "tool-btn" : "tool-btn primary";
+      toggleBtn.textContent = vs.isUnlocked ? t("VaultLockNow") : t("VaultUnlockBtn");
+      toggleBtn.addEventListener("click", () => {
+        if (vs.isUnlocked) {
+          runCommand(toggleBtn, async () => {
+            await lockVaultNow();
+          });
+        } else {
+          openVaultUnlockOverlay();
+        }
+      });
+      actionRow.appendChild(toggleBtn);
+      vaultSecurityBody.appendChild(actionRow);
+    }
+  }
+
   // Subscriptions
   store.on("nav", () => {
     renderSubNav();
@@ -599,7 +697,11 @@ export function initSettingsView() {
       loadRecycledCopies();
       refreshDbMetrics();
     }
+    if (store.authenticated && store.tab === "settings" && store.settingsSubTab === "security") {
+      refreshVaultStatus({ promptIfLocked: false }).catch(() => {});
+    }
   });
+  onVaultStatusChange(renderVaultSecurityCard);
   store.on("root", () => {
     if (store.authenticated && store.tab === "settings" && store.settingsSubTab === "tools") {
       loadRecycledCopies();
@@ -613,8 +715,10 @@ export function initSettingsView() {
     renderRoots();
     renderPreferences();
     renderLangAndTheme();
+    renderVaultSecurityCard();
   });
 
   renderSubNav();
   renderLangAndTheme();
+  renderVaultSecurityCard();
 }

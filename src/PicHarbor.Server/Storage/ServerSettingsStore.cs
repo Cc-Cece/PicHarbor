@@ -24,7 +24,8 @@ public sealed record ServerPreferences(
     string AndroidFtpHost = "",
     int AndroidFtpPort = 2121,
     string AndroidFtpUser = "anonymous",
-    string? AndroidFtpPasswordProtected = null);
+    string? AndroidFtpPasswordProtected = null,
+    int VaultIdleTimeoutMinutes = 0);
 
 public sealed record PersistedServerSettings(
     string? PasswordHash = null,

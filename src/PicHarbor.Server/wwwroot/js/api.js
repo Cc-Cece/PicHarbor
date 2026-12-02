@@ -201,3 +201,13 @@ export const fsApi = {
   },
   reveal: (path) => apiFetch("/api/fs/reveal", { method: "POST", body: { path } })
 };
+
+export const vaultApi = {
+  status: () => apiFetch("/api/vault/status"),
+  unlock: (password) => apiFetch("/api/vault/unlock", { method: "POST", body: { password } }),
+  lock: () => apiFetch("/api/vault/lock", { method: "POST" }),
+  resetPasswordTotp: (totpCode, newPassword) =>
+    apiFetch("/api/vault/reset-password-totp", { method: "POST", body: { totpCode, newPassword } }),
+  setIdleTimeout: (minutes) =>
+    apiFetch("/api/vault/idle-timeout", { method: "PUT", body: { minutes } })
+};

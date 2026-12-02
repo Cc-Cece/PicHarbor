@@ -10,6 +10,7 @@ using PicHarbor.Server.GooglePhotos;
 using PicHarbor.Server.Media;
 using PicHarbor.Server.Storage;
 using PicHarbor.Server.Tasks;
+using PicHarbor.Server.Vault;
 
 namespace PicHarbor.Server;
 
@@ -59,7 +60,8 @@ public static class PicHarborServerApp
 
         builder.Services.AddSingleton<IAndroidFtpSessionFactory, FtpAndroidSessionFactory>();
         builder.Services.AddSingleton<IAndroidBackupConfigStore, ServerInMemoryAndroidConfigStore>();
-        builder.Services.AddSingleton<IArchiveProtectionGuard, ServerNoOpProtectionGuard>();
+        builder.Services.AddSingleton<IVaultBridge, WindowsVaultBridge>();
+        builder.Services.AddSingleton<IArchiveProtectionGuard, ServerVaultProtectionGuard>();
         builder.Services.AddSingleton<IDeletedPhotoDecisionPolicy, ServerDefaultDeletedPhotoPolicy>();
         builder.Services.AddSingleton<IUpdateWorkGate, ServerNoOpUpdateWorkGate>();
         builder.Services.AddSingleton<IStringLocalizer, ServerPassthroughLocalizer>();
@@ -120,6 +122,7 @@ public static class PicHarborServerApp
         app.MapWirelessEndpoints();
         app.MapToolsEndpoints();
         app.MapFsEndpoints();
+        app.MapVaultEndpoints();
         app.MapWebSocketEndpoints();
 
         return app;

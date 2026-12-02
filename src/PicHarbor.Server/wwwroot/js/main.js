@@ -3,6 +3,7 @@ import { detectDefaultLocale, getLocale, loadLocale, onLocaleChange, t, tError }
 import { store } from "./shell-store.js";
 import { taskRegistry } from "./task-registry.js";
 import { initTaskDock } from "./components/task-dock.js";
+import { hideVaultUnlockOverlay, initVaultController, refreshVaultStatus } from "./components/vault-overlay.js";
 import { initBackupView } from "./views/backup-view.js";
 import { initGalleryView } from "./views/gallery-view.js";
 import { initSyncView } from "./views/sync-view.js";
@@ -65,6 +66,7 @@ async function bootstrapAuthenticatedData() {
   taskRegistry.connect();
   await Promise.all([store.loadSettings(), store.loadPreferences()]);
   await store.loadPending().catch(() => {});
+  await refreshVaultStatus({ promptIfLocked: true });
 }
 
 const EYE_OPEN_SVG = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>`;
@@ -197,6 +199,7 @@ function initTopBar() {
     runCommand(logoutBtn, async () => {
       await authApi.logout();
       taskRegistry.disconnect();
+      hideVaultUnlockOverlay();
       store.setAuthState({ authenticated: false, setupRequired: false });
     });
   });
@@ -218,6 +221,7 @@ async function boot() {
   initSyncView();
   initSettingsView();
   initTaskDock();
+  initVaultController();
 
   store.on("nav", renderShellNav);
   store.on("theme", renderThemeButton);

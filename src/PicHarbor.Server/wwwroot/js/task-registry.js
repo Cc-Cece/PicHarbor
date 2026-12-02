@@ -232,6 +232,8 @@ class TaskRegistry extends EventTarget {
         const msg = JSON.parse(evt.data);
         if (msg && msg.type === "task.progress" && msg.taskId) {
           this.upsertTask(msg, /* allowAutoExpand */ true);
+        } else if (msg && (msg.type === "vault.locked" || msg.type === "vault.unlocked")) {
+          window.dispatchEvent(new CustomEvent("picharbor:vault-event", { detail: msg }));
         }
       } catch (_) {}
     });
