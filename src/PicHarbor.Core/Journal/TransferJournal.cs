@@ -155,10 +155,16 @@ public sealed partial class TransferJournal : IDisposable
         catch { connection.Dispose(); throw; }
     }
 
+    /// <summary>Accessibility of an archive root and its database to the current process.</summary>
     public enum ArchiveAccessState
     {
+        /// <summary>The archive root or its database does not exist.</summary>
         NotFound,
+
+        /// <summary>The archive database exists and can be read.</summary>
         Accessible,
+
+        /// <summary>The archive exists but access is denied (for example Vault-locked).</summary>
         Inaccessible
     }
 

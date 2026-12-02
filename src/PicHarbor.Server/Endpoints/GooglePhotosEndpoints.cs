@@ -1,5 +1,6 @@
 using PicHarbor.AppServices.GooglePhotos;
 using PicHarbor.AppServices.Scope;
+using PicHarbor.Core.Organize;
 using PicHarbor.Core.GooglePhotos;
 using PicHarbor.Core.Journal;
 using PicHarbor.Core.Scope;
