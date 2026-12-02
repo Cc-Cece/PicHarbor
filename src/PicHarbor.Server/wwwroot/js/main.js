@@ -3,6 +3,7 @@ import { detectDefaultLocale, getLocale, loadLocale, onLocaleChange, t, tError }
 import { store } from "./shell-store.js";
 import { taskRegistry } from "./task-registry.js";
 import { initTaskDock } from "./components/task-dock.js";
+import { createLoadingOverlay } from "./components/loading-indicator.js";
 import { initPwaInstallGuide } from "./components/pwa-install.js";
 import { hideVaultUnlockOverlay, initVaultController, refreshVaultStatus } from "./components/vault-overlay.js";
 import { initBackupView } from "./views/backup-view.js";
@@ -64,10 +65,17 @@ function renderAuthOverlay() {
 }
 
 async function bootstrapAuthenticatedData() {
-  taskRegistry.connect();
-  await Promise.all([store.loadSettings(), store.loadPreferences()]);
-  await store.loadPending().catch(() => {});
-  await refreshVaultStatus({ promptIfLocked: true });
+  const shellMain = document.querySelector("main.shell-main");
+  const bootLoader = createLoadingOverlay(shellMain, { defaultTextKey: "Loading" });
+  bootLoader.show(t("Loading"));
+  try {
+    taskRegistry.connect();
+    await Promise.all([store.loadSettings(), store.loadPreferences()]);
+    await store.loadPending().catch(() => {});
+    await refreshVaultStatus({ promptIfLocked: true });
+  } finally {
+    bootLoader.hide();
+  }
 }
 
 const EYE_OPEN_SVG = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>`;

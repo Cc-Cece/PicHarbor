@@ -1,5 +1,6 @@
 import { libraryApi, runCommand, serverApi } from "../api.js";
 import { openFolderBrowserModal } from "../components/folder-browser-modal.js";
+import { scheduleInlineLoading } from "../components/loading-indicator.js";
 import { showToast } from "../components/modal-stack.js";
 import { t, tError } from "../i18n.js";
 import { store } from "../shell-store.js";
@@ -21,11 +22,13 @@ export function initServerSettingsPanel() {
   let knownDevices = [];
 
   async function reload() {
+    const cancelLoad = scheduleInlineLoading(container, t("Loading"));
     try {
       const [sRes, tRes] = await Promise.all([
         serverApi.getSettings(),
         serverApi.listTokens()
       ]);
+      cancelLoad();
       current = sRes;
       tokens = Array.isArray(tRes?.tokens) ? tRes.tokens : [];
       if (store.primaryRootId) {
@@ -38,6 +41,7 @@ export function initServerSettingsPanel() {
       }
       render();
     } catch (err) {
+      cancelLoad();
       container.innerHTML = `<div class="inline-status err">${escapeHtml(err.message || tError(err.code))}</div>`;
     }
   }

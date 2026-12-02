@@ -4,6 +4,7 @@ import { store } from "../shell-store.js";
 import { taskRegistry } from "../task-registry.js";
 import { openFolderBrowserModal } from "../components/folder-browser-modal.js";
 import { showToast } from "../components/modal-stack.js";
+import { createLoadingOverlay } from "../components/loading-indicator.js";
 import { createRemoteMoreController } from "../components/remote-more.js";
 import { initServerSettingsPanel } from "./server-settings-panel.js";
 import {
@@ -573,29 +574,35 @@ export function initSettingsView() {
 
   if (toolReorgPreviewBtn) {
     toolReorgPreviewBtn.addEventListener("click", () => {
+      const reorgLoader = createLoadingOverlay(toolReorgPreviewWrap, { defaultTextKey: "Loading" });
       runCommand(
         toolReorgPreviewBtn,
         async () => {
           setInlineStatus(toolReorgStatus, "", "");
-          const res = await toolsApi.reorganizePreview(store.primaryRootId, toolReorgScheme.value);
-          setInlineStatus(
-            toolReorgStatus,
-            t("ReorgSummaryFormat", res.moveCount ?? 0, res.alreadyPlaced ?? 0, res.collisions ?? 0),
-            "ok"
-          );
-          toolReorgPreviewBody.innerHTML = "";
-          const items = Array.isArray(res.items) ? res.items : [];
-          toolReorgPreviewWrap.scrollTop = 0;
-          for (const it of items) {
-            const tr = document.createElement("tr");
-            const tdSrc = document.createElement("td");
-            tdSrc.className = "mono";
-            tdSrc.textContent = it.sourcePath || "";
-            const tdDst = document.createElement("td");
-            tdDst.className = "mono";
-            tdDst.textContent = it.targetPath || "";
-            tr.append(tdSrc, tdDst);
-            toolReorgPreviewBody.appendChild(tr);
+          reorgLoader.show(t("Loading"));
+          try {
+            const res = await toolsApi.reorganizePreview(store.primaryRootId, toolReorgScheme.value);
+            setInlineStatus(
+              toolReorgStatus,
+              t("ReorgSummaryFormat", res.moveCount ?? 0, res.alreadyPlaced ?? 0, res.collisions ?? 0),
+              "ok"
+            );
+            toolReorgPreviewBody.innerHTML = "";
+            const items = Array.isArray(res.items) ? res.items : [];
+            toolReorgPreviewWrap.scrollTop = 0;
+            for (const it of items) {
+              const tr = document.createElement("tr");
+              const tdSrc = document.createElement("td");
+              tdSrc.className = "mono";
+              tdSrc.textContent = it.sourcePath || "";
+              const tdDst = document.createElement("td");
+              tdDst.className = "mono";
+              tdDst.textContent = it.targetPath || "";
+              tr.append(tdSrc, tdDst);
+              toolReorgPreviewBody.appendChild(tr);
+            }
+          } finally {
+            reorgLoader.hide();
           }
         },
         (err) => setInlineStatus(toolReorgStatus, err.message || tError(err.code), "err")

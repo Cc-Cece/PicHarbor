@@ -2,6 +2,7 @@ import { fsApi, libraryApi } from "../api.js";
 import { t, tError } from "../i18n.js";
 import { store } from "../shell-store.js";
 import { icon } from "./icons.js";
+import { createLoadingOverlay, scheduleInlineLoading } from "./loading-indicator.js";
 import { showToast } from "./modal-stack.js";
 
 const HEIC_RE = /\.(heic|heif)$/i;
@@ -245,6 +246,8 @@ class LightboxController {
       propsPanel: q("propsPanel"),
       filmstrip: q("filmstrip")
     };
+
+    this.stageLoader = createLoadingOverlay(this.els.stage, { defaultTextKey: "Loading" });
 
     this.els.close.addEventListener("click", () => this.close());
     this.els.prev.addEventListener("click", () => this.go(-1));
@@ -514,6 +517,11 @@ class LightboxController {
       this.cleanupVideo();
       this.cleanupVideo = null;
     }
+    if (this.cleanupStageLoad) {
+      this.cleanupStageLoad();
+      this.cleanupStageLoad = null;
+    }
+    this.stageLoader?.hide();
     const v = this.els.video;
     v.pause();
     v.removeAttribute("src");
@@ -621,6 +629,16 @@ class LightboxController {
       this.els.scrub.max = "1";
       this.els.time.textContent = "0:00 / 0:00";
       this.els.playPause.innerHTML = ICON_PAUSE;
+      this.stageLoader?.show(t("Loading"));
+      const onVideoReady = () => {
+        this.stageLoader?.hide();
+      };
+      v.addEventListener("canplay", onVideoReady, { once: true });
+      v.addEventListener("error", onVideoReady, { once: true });
+      this.cleanupStageLoad = () => {
+        v.removeEventListener("canplay", onVideoReady);
+        v.removeEventListener("error", onVideoReady);
+      };
       this.cleanupVideo = bindVideoCompatFallback(v, libraryApi.streamUrl(itemRootId, item.relativePath));
       v.play().catch(() => {
         if (!v.muted) {
@@ -641,16 +659,24 @@ class LightboxController {
       const primarySrc = isHeic
         ? libraryApi.thumbUrl(itemRootId, item.relativePath, "xl")
         : libraryApi.fileUrl(itemRootId, item.relativePath);
+      this.stageLoader?.show(t("Loading"));
+      img.onload = () => {
+        this.stageLoader?.hide();
+      };
       img.onerror = () => {
         if (!isHeic && img.src !== libraryApi.thumbUrl(itemRootId, item.relativePath, "xl")) {
           img.src = libraryApi.thumbUrl(itemRootId, item.relativePath, "xl");
           return;
         }
+        this.stageLoader?.hide();
         if (isHeic && store.settings?.capabilities && store.settings.capabilities.libheif === false) {
           img.alt = t("DecoderMissingLibHeif");
         }
       };
       img.src = primarySrc;
+      if (img.complete && img.naturalWidth > 0) {
+        this.stageLoader?.hide();
+      }
 
       if (isLive) {
         this.#playLiveOnce();
@@ -708,11 +734,14 @@ class LightboxController {
     const cacheKey = `${itemRootId}:${item.relativePath}`;
     let meta = this.propsCache.get(cacheKey);
     if (!meta) {
+      const cancelInline = scheduleInlineLoading(this.els.propsPanel, t("Loading"));
       try {
         meta = await libraryApi.getItem(itemRootId, item.relativePath);
         this.propsCache.set(cacheKey, meta);
       } catch (_) {
         meta = item;
+      } finally {
+        cancelInline();
       }
     }
     if (this.items[this.index]?.relativePath !== item.relativePath) return;

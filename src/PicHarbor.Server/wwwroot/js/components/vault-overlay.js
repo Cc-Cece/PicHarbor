@@ -2,6 +2,7 @@ import { runCommand, vaultApi } from "../api.js";
 import { onLocaleChange, t, tError } from "../i18n.js";
 import { store } from "../shell-store.js";
 import { showToast } from "./modal-stack.js";
+import { createLoadingOverlay } from "./loading-indicator.js";
 
 let vaultStatus = {
   supported: false,
@@ -282,9 +283,16 @@ function renderOverlay(noticeText = "") {
           updateTopbarLockButton();
           configureIdleMonitor();
           notifyListeners();
-          await store.loadSettings();
-          store.emit("root", store.primaryRoot);
-          await store.loadPending().catch(() => {});
+          const shellMain = document.querySelector("main.shell-main");
+          const unlockLoader = createLoadingOverlay(shellMain, { defaultTextKey: "LoadingArchiveAfterUnlock" });
+          unlockLoader.show(t("LoadingArchiveAfterUnlock"));
+          try {
+            await store.loadSettings();
+            store.emit("root", store.primaryRoot);
+            await store.loadPending().catch(() => {});
+          } finally {
+            unlockLoader.hide();
+          }
           showToast(t("VaultUnlockedToast"), "ok");
         },
         (err) => {

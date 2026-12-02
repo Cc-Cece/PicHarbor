@@ -1378,6 +1378,8 @@
   "ServerAutostartEnableLabel": "啟用開機靜默自啟",
   "ServerBtnRollbackVersion": "還原上一版本 (.bak)",
   "ServerSystemdUnitLabel": "Linux 伺服器 systemd 單元設定參考",
+  "LoadingArchiveAfterUnlock": "正在載入已解鎖歸檔...",
+  "LoadingMorePhotos": "正在載入更多媒體...",
   "errors": {
     "ACCESS_DENIED": "無權存取該目錄",
     "ANDROID_FTP_ERROR": "Android FTP 連線或相簿掃描失敗",

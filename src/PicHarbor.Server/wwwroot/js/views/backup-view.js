@@ -7,6 +7,7 @@ import { openTaskDetailModal, setDrawerOpen } from "../components/task-dock.js";
 import { taskRegistry } from "../task-registry.js";
 import { getVaultStatus, openVaultUnlockOverlay } from "../components/vault-overlay.js";
 import { verifyOrBindDeviceIdentity } from "../components/device-identity-modal.js";
+import { createLoadingOverlay, scheduleInlineLoading } from "../components/loading-indicator.js";
 import { pushModal, showToast } from "../components/modal-stack.js";
 
 const IPHONE_POLL_MS = 3000;
@@ -400,12 +401,16 @@ async function loadStats() {
 
   statsLoading = true;
   statsErrorCode = null;
+  const backupCanvas = document.getElementById("backupCanvas");
+  const statsLoader = createLoadingOverlay(backupCanvas, { defaultTextKey: "Loading" });
+  statsLoader.show(t("Loading"));
   try {
     statsData = await libraryApi.stats(rootId);
   } catch (err) {
     statsData = null;
     statsErrorCode = err?.code || null;
   } finally {
+    statsLoader.hide();
     statsLoading = false;
     renderCanvas();
   }
@@ -2399,7 +2404,7 @@ function openDeviceSessionsModal(dev) {
     }
     const sid = selectedSession.sessionId || selectedSession.id || "";
     sessionTitle.textContent = `${formatDateTime(selectedSession.startedAt)} · ${t("HistFilesLead")}${formatNumber(selectedSession.filesCount)}${t("HistFilesTail")}`;
-    filesHost.innerHTML = `<div class="muted">${escapeHtml(t("Loading"))}</div>`;
+    const cancelLoad = scheduleInlineLoading(filesHost, t("Loading"));
     try {
       const res = await deviceIdentityApi.sessionFiles(
         store.primaryRootId,
@@ -2408,6 +2413,7 @@ function openDeviceSessionsModal(dev) {
         searchInput.value.trim(),
         selectedSession.storageId || ""
       );
+      cancelLoad();
       const items = Array.isArray(res?.items) ? res.items : [];
       if (items.length === 0) {
         filesHost.innerHTML = `<div class="empty-state">${escapeHtml(t("HistEmptyFiles"))}</div>`;
@@ -2482,6 +2488,7 @@ function openDeviceSessionsModal(dev) {
       filesHost.innerHTML = "";
       filesHost.appendChild(ft);
     } catch (err) {
+      cancelLoad();
       filesHost.innerHTML = `<div class="inline-status err">${escapeHtml(err.message || tError(err.code))}</div>`;
     }
   }

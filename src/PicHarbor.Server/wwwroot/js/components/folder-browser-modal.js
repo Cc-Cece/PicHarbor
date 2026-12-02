@@ -1,6 +1,7 @@
 import { fsApi } from "../api.js";
 import { t, tError } from "../i18n.js";
 import { pushModal } from "./modal-stack.js";
+import { scheduleInlineLoading } from "./loading-indicator.js";
 
 export function openFolderBrowserModal({ initialPath = "", title = "", onSelect }) {
   let currentPath = initialPath || "";
@@ -60,9 +61,10 @@ export function openFolderBrowserModal({ initialPath = "", title = "", onSelect 
   async function loadDir(targetPath) {
     status.className = "inline-status hidden";
     status.textContent = "";
-    list.innerHTML = `<div class="muted">${t("Loading")}</div>`;
+    const cancelLoad = scheduleInlineLoading(list, t("Loading"));
     try {
       const res = await fsApi.browse(targetPath || "");
+      cancelLoad();
       currentPath = res.path || "";
       parentPath = res.parent ?? null;
       pathInput.value = currentPath;
@@ -89,6 +91,7 @@ export function openFolderBrowserModal({ initialPath = "", title = "", onSelect 
         list.appendChild(row);
       }
     } catch (err) {
+      cancelLoad();
       list.innerHTML = "";
       status.className = "inline-status err";
       status.textContent = err.message || tError(err.code);

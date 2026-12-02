@@ -2,6 +2,7 @@ import { fsApi, libraryApi, runCommand } from "../api.js";
 import { applyDom, getLocale, t, tError } from "../i18n.js";
 import { store } from "../shell-store.js";
 import { icon } from "../components/icons.js";
+import { createLoadingOverlay } from "../components/loading-indicator.js";
 import { bindVideoCompatFallback, openLightbox } from "../components/lightbox.js";
 import { openManualModal } from "../components/manual-modal.js";
 import { showToast } from "../components/modal-stack.js";
@@ -284,12 +285,14 @@ export function initGalleryView() {
     resetBtn: document.getElementById("galResetBtn"),
     archiveBanner: document.getElementById("galArchiveBanner"),
     status: document.getElementById("galStatus"),
+    stage: canvas.querySelector(".gal-stage"),
     albumHost: document.getElementById("galleryAlbumHost"),
     tableWrap: document.getElementById("galTableWrap"),
     tableBody: document.getElementById("galTableBody"),
     tableFoot: document.getElementById("galTableFoot"),
     loadMoreBtn: document.getElementById("galLoadMoreBtn")
   };
+  const stageLoader = createLoadingOverlay(els.stage, { defaultTextKey: "SearchLoadingText" });
 
   function formatSummaryCount(count) {
     if (!count || count <= 0) return "";
@@ -794,6 +797,7 @@ export function initGalleryView() {
       state.items = [];
     }
     state.loading = true;
+    stageLoader.show(reset ? t("SearchLoadingText") : t("LoadingMorePhotos"));
 
     const { from, to } = computeDateRange(state.datePreset, state.fromDate, state.toDate);
     try {
@@ -851,7 +855,10 @@ export function initGalleryView() {
         setStatusMessage(err.code === "DATABASE_NOT_FOUND" ? t("SearchNoDatabase") : tError(err.code));
       }
     } finally {
-      if (seq === state.querySeq) state.loading = false;
+      if (seq === state.querySeq) {
+        state.loading = false;
+        stageLoader.hide();
+      }
     }
   }
 

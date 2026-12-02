@@ -238,6 +238,8 @@
   "ServerAutostartEnableLabel": "Enable silent launch at login",
   "ServerBtnRollbackVersion": "Restore Previous Version (.bak)",
   "ServerSystemdUnitLabel": "Linux Server systemd Unit Template",
+  "LoadingArchiveAfterUnlock": "Loading unlocked archive...",
+  "LoadingMorePhotos": "Loading more media...",
   "errors": {
     "ACCESS_DENIED": "Access denied to this directory",
     "ANDROID_FTP_ERROR": "Android FTP connection or album scan failed",
