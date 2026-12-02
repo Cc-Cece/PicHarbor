@@ -50,7 +50,9 @@ public sealed class CoreIPhoneBackupRunner : IIPhoneBackupRunner
         var preflight = new PreflightChecks();
         await preflight.EnsureDriverServiceReachableAsync(cancellationToken).ConfigureAwait(false);
 
-        using var client = new AfcIPhoneClient(DefaultReadTimeout);
+        TimeSpan readTimeout = TimeSpan.FromSeconds(
+            Math.Clamp(new SharedPreferencesStore().Load().ReadTimeoutSeconds, 10, 300));
+        using var client = new AfcIPhoneClient(readTimeout);
         await client.ConnectAsync(cancellationToken).ConfigureAwait(false);
 
         var enumerator = new DcimEnumerator(client);
@@ -104,7 +106,7 @@ public sealed class CoreIPhoneBackupRunner : IIPhoneBackupRunner
             new ExifMetadataExtractor(),
             destination,
             effectiveScheme,
-            readTimeout: DefaultReadTimeout,
+            readTimeout: readTimeout,
             onBytesStreamed: transferProgress.RecordBytes,
             deviceSubfolder: effectiveSubdir);
         copier.CleanStaging();

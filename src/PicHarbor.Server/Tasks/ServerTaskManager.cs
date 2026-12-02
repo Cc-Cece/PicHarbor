@@ -656,10 +656,10 @@ public sealed class ServerTaskManager : IDisposable
                 var result = await new LibraryMaintenanceService().CheckAsync(catalog, managed.Cts.Token).ConfigureAwait(false);
                 lock (managed.SyncLock)
                 {
-                    managed.PlannedCount = result.CheckedCount;
-                    managed.CompletedCount = result.CheckedCount;
-                    managed.CopiedCount = result.RecycledCount;
-                    managed.SkippedCount = result.PurgedCount;
+                    managed.PlannedCount = result.Checked;
+                    managed.CompletedCount = result.Checked;
+                    managed.CopiedCount = result.Recycled;
+                    managed.SkippedCount = result.Purged;
                     managed.FailedCount = result.Errors.Count;
                     managed.State = ServerTaskState.Completed;
                     managed.FinishedAt = timeProvider.GetUtcNow();
@@ -884,7 +884,7 @@ public sealed class ServerTaskManager : IDisposable
     private ManagedTask? TryReserveTask(ServerTaskKind kind, string libraryId)
     {
         string taskId = Guid.NewGuid().ToString("N");
-        bool preventSleep = settingsStore.Snapshot().Preferences?.PreventSleepDuringTransfer ?? true;
+        bool preventSleep = settingsStore?.Snapshot().Preferences?.PreventSleepDuringTransfer ?? true;
         var managed = new ManagedTask
         {
             TaskId = taskId,

@@ -809,7 +809,8 @@ public partial class BackupViewModel : ObservableObject
                 var preflight = new PreflightChecks();
                 await preflight.EnsureDriverServiceReachableAsync(ct).ConfigureAwait(false);
 
-                using var client = new AfcIPhoneClient(TimeSpan.FromSeconds(30));
+                TimeSpan readTimeout = TimeSpan.FromSeconds(Math.Clamp(PicHarbor.Gui.Config.AppSettings.Load().ReadTimeoutSeconds, 10, 300));
+                using var client = new AfcIPhoneClient(readTimeout);
                 AddLog("[INFO] Connecting to iPhone via AFC...");
                 await client.ConnectAsync(ct).ConfigureAwait(false);
 
@@ -915,15 +916,16 @@ public partial class BackupViewModel : ObservableObject
                 try
                 {
                     DisconnectEscapeHatch escapeHatch = new(DestinationPath, new TerminateProcessTerminator());
+                    var currentSettings = PicHarbor.Gui.Config.AppSettings.Load();
                     using var copier = new FileCopier(
                         client, journal, new DateFolderOrganizer(), new ExifMetadataExtractor(), DestinationPath, scheme,
-                        readTimeout: TimeSpan.FromSeconds(30), onBytesStreamed: progressModel.RecordBytes, verifyHash: false,
+                        readTimeout: TimeSpan.FromSeconds(Math.Clamp(currentSettings.ReadTimeoutSeconds, 10, 300)), onBytesStreamed: progressModel.RecordBytes, verifyHash: false,
                         onDisconnect: escapeHatch.Activate,
                         deviceSubfolder: DeviceSubdir,
                         fallbackJournals: fallbackJournals,
-                        strictVerification: PicHarbor.Gui.Config.AppSettings.Load().StrictBackupVerification,
-                        fastVerification: PicHarbor.Gui.Config.AppSettings.Load().FastBackupVerification,
-                        rebackupDeleted: PicHarbor.Gui.Config.AppSettings.Load().RebackupDeletedPhotos,
+                        strictVerification: currentSettings.StrictBackupVerification,
+                        fastVerification: currentSettings.FastBackupVerification,
+                        rebackupDeleted: currentSettings.RebackupDeletedPhotos,
                         deletedPhotoDecision: PicHarbor.Gui.Util.BackupPreferences.DecideDeletedPhoto);
 
                     copier.CleanStaging();

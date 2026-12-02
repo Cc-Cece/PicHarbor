@@ -253,6 +253,8 @@ public sealed class AndroidBackupOrchestrator
             try
             {
                 BackupVerificationSettings verification = configStore.LoadVerificationSettings();
+                TimeSpan readTimeout = TimeSpan.FromSeconds(
+                    Math.Clamp(new SharedPreferencesStore().Load().ReadTimeoutSeconds, 10, 300));
                 using var copier = new FileCopier(
                     client,
                     journal,
@@ -260,7 +262,7 @@ public sealed class AndroidBackupOrchestrator
                     new ExifMetadataExtractor(),
                     request.DestinationPath,
                     scheme,
-                    readTimeout: TimeSpan.FromSeconds(30),
+                    readTimeout: readTimeout,
                     onBytesStreamed: progressModel.RecordBytes,
                     verifyHash: false,
                     deviceSubfolder: request.DeviceSubdir,

@@ -490,7 +490,7 @@ public static class ToolsEndpoints
                 return err!;
             }
 
-            IReadOnlyList<SyncFolderScanItem> items = await Task.Run(
+            var items = await Task.Run(
                 () => IPhoneSyncFolderMaintenanceService.ScanSyncFolders(root!.RootPath),
                 ct).ConfigureAwait(false);
 

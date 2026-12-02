@@ -79,7 +79,8 @@ export const settingsApi = {
   removeRoot: (id) => apiFetch(`/api/settings/roots/${encodeURIComponent(id)}`, { method: "DELETE" }),
   getPreferences: () => apiFetch("/api/settings/preferences"),
   updatePreferences: (patch) => apiFetch("/api/settings/preferences", { method: "PUT", body: patch }),
-  testSaveProxy: (proxy) => apiFetch("/api/google-photos/proxy", { method: "POST", body: { proxy } })
+  testSaveProxy: (proxy) => apiFetch("/api/google-photos/proxy", { method: "POST", body: { proxy } }),
+  latestVersion: () => apiFetch("/api/settings/latest-version")
 };
 
 export function encodeRelPath(relPath) {
@@ -143,7 +144,13 @@ export const taskApi = {
     apiFetch("/api/tasks/android-sync", { method: "POST", body: payload }),
   pause: (taskId) => apiFetch(`/api/tasks/${encodeURIComponent(taskId)}/pause`, { method: "POST" }),
   resume: (taskId) => apiFetch(`/api/tasks/${encodeURIComponent(taskId)}/resume`, { method: "POST" }),
-  cancel: (taskId) => apiFetch(`/api/tasks/${encodeURIComponent(taskId)}/cancel`, { method: "POST" })
+  cancel: (taskId) => apiFetch(`/api/tasks/${encodeURIComponent(taskId)}/cancel`, { method: "POST" }),
+  startLibraryCheck: (libraryId) =>
+    apiFetch("/api/tasks/tools/library-check", { method: "POST", body: { libraryId } }),
+  startExifSync: (libraryId, syncLastWriteTime, syncCreationTime) =>
+    apiFetch("/api/tasks/tools/exif-sync", { method: "POST", body: { libraryId, syncLastWriteTime, syncCreationTime } }),
+  startDbRepair: (libraryId) =>
+    apiFetch("/api/tasks/tools/db-repair", { method: "POST", body: { libraryId } })
 };
 
 export const googleApi = {
@@ -172,7 +179,9 @@ export const wirelessApi = {
   acceptOffer: (offerId, pairingId) =>
     apiFetch(`/api/wireless/offers/${encodeURIComponent(offerId)}/accept`, { method: "POST", body: { pairingId } }),
   rejectOffer: (offerId, pairingId) =>
-    apiFetch(`/api/wireless/offers/${encodeURIComponent(offerId)}/reject`, { method: "POST", body: { pairingId } })
+    apiFetch(`/api/wireless/offers/${encodeURIComponent(offerId)}/reject`, { method: "POST", body: { pairingId } }),
+  writeIphoneIdentity: () =>
+    apiFetch("/api/wireless/write-iphone-identity", { method: "POST" })
 };
 
 export const toolsApi = {
@@ -199,7 +208,56 @@ export const toolsApi = {
   exifSync: (libraryId, syncLastWriteTime, syncCreationTime) =>
     apiFetch("/api/tools/exif-sync", { method: "POST", body: { libraryId, syncLastWriteTime, syncCreationTime } }),
   reclaimWriter: (libraryId) =>
-    apiFetch("/api/tools/reclaim-writer", { method: "POST", body: { libraryId } })
+    apiFetch("/api/tools/reclaim-writer", { method: "POST", body: { libraryId } }),
+  organizeScheme: (libraryId) => {
+    const qs = libraryId ? `?libraryId=${encodeURIComponent(libraryId)}` : "";
+    return apiFetch(`/api/tools/organize-scheme${qs}`);
+  },
+  includeLibrary: (libraryId, targetPath) =>
+    apiFetch("/api/tools/include-library", { method: "POST", body: { libraryId, targetPath } }),
+  scanSyncFolders: (libraryId) => {
+    const qs = libraryId ? `?libraryId=${encodeURIComponent(libraryId)}` : "";
+    return apiFetch(`/api/tools/iphone-sync-folders/scan${qs}`);
+  },
+  mergeSyncFolder: (oldFolder, newFolder) =>
+    apiFetch("/api/tools/iphone-sync-folders/merge", { method: "POST", body: { oldFolder, newFolder } }),
+  cleanupSyncFolder: (folder) =>
+    apiFetch("/api/tools/iphone-sync-folders/cleanup", { method: "POST", body: { folder } }),
+  ignoreSyncFolder: (libraryId, folder) =>
+    apiFetch("/api/tools/iphone-sync-folders/ignore", { method: "POST", body: { libraryId, folder } })
+};
+
+export const remoteApi = {
+  getMore: (cached = false) => apiFetch(`/api/remote/more${cached ? "?cached=true" : ""}`),
+  runAction: (action, values) =>
+    apiFetch("/api/remote/action", { method: "POST", body: { action, values: values || {} } }),
+  dialogPrepare: (dialog) =>
+    apiFetch("/api/remote/dialog/prepare", { method: "POST", body: { dialog } }),
+  dialogComplete: (dialog, button) =>
+    apiFetch("/api/remote/dialog/complete", { method: "POST", body: { dialog, button } }),
+  submitFeedback: async (values, attachments = []) => {
+    const form = new FormData();
+    form.append("values", JSON.stringify(values || {}));
+    for (const att of attachments) {
+      if (att?.file) {
+        form.append(att.kind === "diagnostic" ? "diagnostic" : "screenshot", att.file, att.name || att.file.name);
+      }
+    }
+    const resp = await fetch("/api/remote/feedback", {
+      method: "POST",
+      credentials: "same-origin",
+      body: form
+    });
+    const text = await resp.text();
+    let payload = null;
+    try { payload = text ? JSON.parse(text) : null; } catch (_) {}
+    if (!resp.ok) {
+      const err = new Error(payload?.error?.message || `HTTP ${resp.status}`);
+      err.code = payload?.error?.code || "UNKNOWN";
+      throw err;
+    }
+    return payload;
+  }
 };
 
 export const syncApi = {

@@ -1,4 +1,5 @@
 using System.Text;
+using PicHarbor.Core.Device;
 using PicHarbor.Core.Link;
 using PicHarbor.Core.Organize;
 using PicHarbor.Server.Storage;
@@ -277,8 +278,8 @@ public static class WirelessEndpoints
             ServerWirelessLinkService wireless,
             CancellationToken ct) =>
         {
-            IPhoneProbeResult probe = await prober.ProbeAsync(ct).ConfigureAwait(false);
-            if (!probe.Connected || string.IsNullOrWhiteSpace(probe.Udid))
+            DeviceProbeResult probe = await prober.ProbeAsync(ct).ConfigureAwait(false);
+            if (probe.Status != DeviceProbeStatus.Connected || probe.Device is null || string.IsNullOrWhiteSpace(probe.Device.Udid))
             {
                 return ApiError.Result(StatusCodes.Status409Conflict, "IPHONE_NOT_CONNECTED", "Connect an unlocked iPhone via USB first.");
             }
@@ -288,12 +289,12 @@ public static class WirelessEndpoints
                 wireless.Start();
             }
 
-            wireless.NoteIphoneUdid(probe.Udid);
+            wireless.NoteIphoneUdid(probe.Device.Udid);
             return Results.Ok(new
             {
                 written = true,
-                udid = probe.Udid,
-                deviceName = probe.DeviceName
+                udid = probe.Device.Udid,
+                deviceName = probe.Device.Name
             });
         });
 
