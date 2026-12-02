@@ -1200,6 +1200,7 @@ public partial class BackupViewModel : ObservableObject
     {
         if (schemeText.StartsWith("year-month")) return OrganizeScheme.YearMonth;
         if (schemeText.StartsWith("year")) return OrganizeScheme.Year;
+        if (schemeText.StartsWith("day")) return OrganizeScheme.Day;
         if (schemeText.StartsWith("flat")) return OrganizeScheme.Flat;
         return OrganizeScheme.Month;
     }

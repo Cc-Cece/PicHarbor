@@ -15,9 +15,12 @@ public sealed record UpdatePreferencesRequest(
     bool? GroupMediaByDevice = null,
     bool? RebackupDeletedPhotos = null,
     string? VerificationMode = null,
+    bool? WirelessReceiveEnabled = null,
     bool? AutoCompleteLivePair = null,
     bool? AutoCompleteAaeSidecar = null,
     bool? AutoCompleteRawJpg = null,
+    bool? SyncExifToLastWriteTime = null,
+    bool? SyncExifToCreationTime = null,
     string? GooglePhotosProxy = null,
     int? GooglePhotosThreads = null,
     int? GooglePhotosTimeoutSeconds = null,
@@ -25,6 +28,8 @@ public sealed record UpdatePreferencesRequest(
     string? GooglePhotosQuality = null,
     bool? GooglePhotosSkipExistingFilenames = null,
     string? GooglePhotosLiveStrategy = null,
+    int? ReadTimeoutSeconds = null,
+    bool? PreventSleepDuringTransfer = null,
     string? AndroidFtpHost = null,
     int? AndroidFtpPort = null,
     string? AndroidFtpUser = null,
@@ -33,7 +38,7 @@ public sealed record UpdatePreferencesRequest(
 public static class SettingsEndpoints
 {
     private static readonly HashSet<string> ValidOrganizeSchemes = new(StringComparer.OrdinalIgnoreCase)
-        { "month", "year", "day", "flat" };
+        { "month", "year-month", "year", "day", "flat" };
 
     private static readonly HashSet<string> ValidVerificationModes = new(StringComparer.OrdinalIgnoreCase)
         { "fast", "normal", "strict" };
@@ -102,9 +107,12 @@ public static class SettingsEndpoints
                     GroupMediaByDevice = body.GroupMediaByDevice ?? prev.GroupMediaByDevice,
                     RebackupDeletedPhotos = body.RebackupDeletedPhotos ?? prev.RebackupDeletedPhotos,
                     VerificationMode = body.VerificationMode is not null ? body.VerificationMode.Trim().ToLowerInvariant() : prev.VerificationMode,
+                    WirelessReceiveEnabled = body.WirelessReceiveEnabled ?? prev.WirelessReceiveEnabled,
                     AutoCompleteLivePair = body.AutoCompleteLivePair ?? prev.AutoCompleteLivePair,
                     AutoCompleteAaeSidecar = body.AutoCompleteAaeSidecar ?? prev.AutoCompleteAaeSidecar,
                     AutoCompleteRawJpg = body.AutoCompleteRawJpg ?? prev.AutoCompleteRawJpg,
+                    SyncExifToLastWriteTime = body.SyncExifToLastWriteTime ?? prev.SyncExifToLastWriteTime,
+                    SyncExifToCreationTime = body.SyncExifToCreationTime ?? prev.SyncExifToCreationTime,
                     GooglePhotosThreads = body.GooglePhotosThreads.HasValue
                         ? Math.Clamp(body.GooglePhotosThreads.Value, 1, 6)
                         : prev.GooglePhotosThreads,
@@ -121,6 +129,10 @@ public static class SettingsEndpoints
                     GooglePhotosLiveStrategy = body.GooglePhotosLiveStrategy is not null
                         ? NormalizeLiveStrategy(body.GooglePhotosLiveStrategy)
                         : prev.GooglePhotosLiveStrategy,
+                    ReadTimeoutSeconds = body.ReadTimeoutSeconds.HasValue
+                        ? Math.Clamp(body.ReadTimeoutSeconds.Value, 10, 120)
+                        : prev.ReadTimeoutSeconds,
+                    PreventSleepDuringTransfer = body.PreventSleepDuringTransfer ?? prev.PreventSleepDuringTransfer,
                     AndroidFtpHost = body.AndroidFtpHost is not null ? body.AndroidFtpHost.Trim() : prev.AndroidFtpHost,
                     AndroidFtpPort = body.AndroidFtpPort.HasValue
                         ? Math.Clamp(body.AndroidFtpPort.Value, 1, 65535)
@@ -224,9 +236,12 @@ public static class SettingsEndpoints
             groupMediaByDevice = p.GroupMediaByDevice,
             rebackupDeletedPhotos = p.RebackupDeletedPhotos,
             verificationMode = p.VerificationMode,
+            wirelessReceiveEnabled = p.WirelessReceiveEnabled,
             autoCompleteLivePair = p.AutoCompleteLivePair,
             autoCompleteAaeSidecar = p.AutoCompleteAaeSidecar,
             autoCompleteRawJpg = p.AutoCompleteRawJpg,
+            syncExifToLastWriteTime = p.SyncExifToLastWriteTime,
+            syncExifToCreationTime = p.SyncExifToCreationTime,
             googlePhotosProxy = snap.GooglePhotosProxy ?? "",
             googlePhotosThreads = p.GooglePhotosThreads,
             googlePhotosTimeoutSeconds = p.GooglePhotosTimeoutSeconds,
@@ -234,6 +249,8 @@ public static class SettingsEndpoints
             googlePhotosQuality = p.GooglePhotosQuality,
             googlePhotosSkipExistingFilenames = p.GooglePhotosSkipExistingFilenames,
             googlePhotosLiveStrategy = p.GooglePhotosLiveStrategy,
+            readTimeoutSeconds = p.ReadTimeoutSeconds,
+            preventSleepDuringTransfer = p.PreventSleepDuringTransfer,
             androidFtpHost = p.AndroidFtpHost,
             androidFtpPort = p.AndroidFtpPort,
             androidFtpUser = p.AndroidFtpUser,

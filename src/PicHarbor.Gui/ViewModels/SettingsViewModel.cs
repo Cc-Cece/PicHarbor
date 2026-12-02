@@ -530,6 +530,7 @@ public partial class SettingsViewModel : ObservableObject
         SyncExifToLastWriteTime = config.SyncExifToLastWriteTime;
         SyncExifToCreationTime = config.SyncExifToCreationTime;
         ReadTimeoutSeconds = config.ReadTimeoutSeconds;
+        DisablePcSleepNotice = config.PreventSleepDuringTransfer;
         AutoCompleteLivePhotoPair = config.AutoCompleteLivePhotoPair;
         AutoCompleteAaeSidecar = config.AutoCompleteAaeSidecar;
         AutoCompleteRawJpg = config.AutoCompleteRawJpg;
@@ -574,6 +575,7 @@ public partial class SettingsViewModel : ObservableObject
         config.SyncExifToLastWriteTime = SyncExifToLastWriteTime;
         config.SyncExifToCreationTime = SyncExifToCreationTime;
         config.ReadTimeoutSeconds = ReadTimeoutSeconds;
+        config.PreventSleepDuringTransfer = DisablePcSleepNotice;
         config.AutoCompleteLivePhotoPair = AutoCompleteLivePhotoPair;
         config.AutoCompleteAaeSidecar = AutoCompleteAaeSidecar;
         config.AutoCompleteRawJpg = AutoCompleteRawJpg;
@@ -784,6 +786,7 @@ public partial class SettingsViewModel : ObservableObject
     partial void OnSyncExifToLastWriteTimeChanged(bool value) => SaveConfig();
     partial void OnSyncExifToCreationTimeChanged(bool value) => SaveConfig();
     partial void OnReadTimeoutSecondsChanged(int value) => SaveConfig();
+    partial void OnDisablePcSleepNoticeChanged(bool value) => SaveConfig();
     partial void OnAutoCompleteLivePhotoPairChanged(bool value) => SaveConfig();
     partial void OnAutoCompleteAaeSidecarChanged(bool value) => SaveConfig();
     partial void OnAutoCompleteRawJpgChanged(bool value) => SaveConfig();
