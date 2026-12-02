@@ -585,7 +585,7 @@ export function initSettingsView() {
           );
           toolReorgPreviewBody.innerHTML = "";
           const items = Array.isArray(res.items) ? res.items : [];
-          toolReorgPreviewWrap.classList.toggle("hidden", items.length === 0);
+          toolReorgPreviewWrap.scrollTop = 0;
           for (const it of items) {
             const tr = document.createElement("tr");
             const tdSrc = document.createElement("td");
@@ -610,7 +610,7 @@ export function initSettingsView() {
         async () => {
           setInlineStatus(toolReorgStatus, "", "");
           const res = await toolsApi.reorganizeExecute(store.primaryRootId, toolReorgScheme.value);
-          toolReorgPreviewWrap.classList.add("hidden");
+          toolReorgPreviewBody.innerHTML = "";
           setInlineStatus(
             toolReorgStatus,
             t("ReorgDoneFormat", res.moved ?? 0, res.failed ?? 0, res.directoriesRemoved ?? 0),

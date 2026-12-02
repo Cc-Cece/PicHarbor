@@ -2488,14 +2488,27 @@ details.pcl-expander > .expander-body {
   border-top: 1px solid var(--border-soft);
 }
 
-/* Fixed-height scrollable recycled copies card body */
+/* Fixed-height scrollable recycled copies & reorg preview boxes */
 .recycled-scroll-box {
-  max-height: 280px;
+  height: 240px;
   overflow-y: auto;
   border: 1px solid var(--border-soft);
   border-radius: 6px;
   padding: 8px;
   background: var(--toolbar-bg);
+}
+.reorg-scroll-box {
+  height: 240px;
+  overflow-y: auto;
+  border: 1px solid var(--border-soft);
+  border-radius: 6px;
+  background: var(--toolbar-bg);
+}
+.reorg-scroll-box thead th {
+  position: sticky;
+  top: 0;
+  background: var(--panel-header-bg);
+  z-index: 1;
 }
 
 /* Loading spinner (800ms linear, matching WPF) */
