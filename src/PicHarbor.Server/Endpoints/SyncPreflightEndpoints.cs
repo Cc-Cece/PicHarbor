@@ -20,7 +20,7 @@ public static class SyncPreflightEndpoints
 
             LibraryRoot? root = !string.IsNullOrWhiteSpace(body.LibraryId) && registry.TryGet(body.LibraryId, out LibraryRoot? found)
                 ? found
-                : registry.GetPrimary();
+                : registry.GetPrimaryRoot();
 
             if (root is null)
             {

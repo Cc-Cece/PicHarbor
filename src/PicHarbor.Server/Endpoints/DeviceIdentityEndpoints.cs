@@ -1,9 +1,9 @@
-using System.Text;
-using FluentFTP;
 using Microsoft.Data.Sqlite;
+using PicHarbor.Core.Android;
 using PicHarbor.Core.Device;
 using PicHarbor.Core.Journal;
 using PicHarbor.Core.Storage;
+using PicHarbor.Core.Util;
 using PicHarbor.Server.Storage;
 
 namespace PicHarbor.Server.Endpoints;
@@ -357,7 +357,7 @@ public static class DeviceIdentityEndpoints
         {
             return found;
         }
-        return registry.GetPrimary();
+        return registry.GetPrimaryRoot();
     }
 
     private static string ResolveFtpPassword(string host, string? explicitPassword, ServerSettingsStore settingsStore)
@@ -375,21 +375,16 @@ public static class DeviceIdentityEndpoints
     {
         try
         {
-            using var client = new AsyncFtpClient(host, user, pass, port);
-            client.Config.ConnectTimeout = 5000;
-            client.Config.ReadTimeout = 5000;
-            await client.Connect(ct);
+            using var client = new SimpleFtpClient();
+            await client.ConnectAsync(host, port, user, pass, ct).ConfigureAwait(false);
 
             string[] candidatePaths = [$"/{DeviceCodeIdentity.IdentityFileName}", $"/DCIM/{DeviceCodeIdentity.IdentityFileName}"];
             foreach (string remote in candidatePaths)
             {
-                if (await client.FileExists(remote, ct))
+                string? content = await client.DownloadTextAsync(remote, ct).ConfigureAwait(false);
+                if (!string.IsNullOrWhiteSpace(content))
                 {
-                    byte[]? bytes = await client.DownloadBytes(remote, ct);
-                    if (bytes is { Length: > 0 })
-                    {
-                        return Encoding.UTF8.GetString(bytes);
-                    }
+                    return content;
                 }
             }
         }
@@ -412,27 +407,19 @@ public static class DeviceIdentityEndpoints
         var steps = new List<object>();
         try
         {
-            using var client = new AsyncFtpClient(host, user, pass, port);
-            client.Config.ConnectTimeout = 8000;
-            client.Config.ReadTimeout = 8000;
-            await client.Connect(ct);
+            using var client = new SimpleFtpClient();
+            await client.ConnectAsync(host, port, user, pass, ct).ConfigureAwait(false);
             steps.Add(new { step = "connect", ok = true });
 
             string remotePath = $"/{DeviceCodeIdentity.IdentityFileName}";
-            bool existed = await client.FileExists(remotePath, ct);
-            steps.Add(new { step = "read", ok = true, existed });
+            string? existing = await client.DownloadTextAsync(remotePath, ct).ConfigureAwait(false);
+            steps.Add(new { step = "read", ok = true, existed = !string.IsNullOrWhiteSpace(existing) });
 
-            byte[] bytes = Encoding.UTF8.GetBytes(payload);
-            FtpStatus status = await client.UploadBytes(bytes, remotePath, FtpRemoteExists.Overwrite, createRemoteDir: false, token: ct);
-            if (status != FtpStatus.Success)
-            {
-                steps.Add(new { step = "write", ok = false });
-                return (false, "FTP upload returned failure.", steps);
-            }
+            await client.UploadTextAsync(remotePath, payload, ct).ConfigureAwait(false);
             steps.Add(new { step = "write", ok = true });
 
-            byte[]? readBack = await client.DownloadBytes(remotePath, ct);
-            ParsedIdentityFile parsed = DeviceCodeIdentity.ParseIdentityFile(readBack is not null ? Encoding.UTF8.GetString(readBack) : null);
+            string? readBack = await client.DownloadTextAsync(remotePath, ct).ConfigureAwait(false);
+            ParsedIdentityFile parsed = DeviceCodeIdentity.ParseIdentityFile(readBack);
             bool verified = parsed.Kind == IdentityFileKind.DeviceCodeV2
                 && string.Equals(parsed.DeviceCode, expectedCode, StringComparison.OrdinalIgnoreCase);
             steps.Add(new { step = "verify", ok = verified });

@@ -127,6 +127,10 @@ export function initSettingsView() {
   const aboutVersion = document.getElementById("aboutVersion");
   const aboutBindMode = document.getElementById("aboutBindMode");
   const aboutPort = document.getElementById("aboutPort");
+  const aboutReleasesLink = document.getElementById("aboutReleasesLink");
+  if (aboutReleasesLink) {
+    aboutReleasesLink.href = "https://github.com/Cc-Cece/PicHarbor/releases";
+  }
 
   function renderSubNav() {
     const active = store.settingsSubTab;

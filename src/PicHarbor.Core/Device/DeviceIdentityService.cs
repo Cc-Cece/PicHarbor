@@ -1,3 +1,4 @@
+#pragma warning disable CS1591
 using Microsoft.Data.Sqlite;
 using PicHarbor.Core.Journal;
 
@@ -463,6 +464,7 @@ public static class DeviceIdentityService
         };
         var conn = new SqliteConnection(csb.ToString());
         conn.Open();
+        conn.CreateFunction("picharbor_writer_version", () => TransferJournal.SchemaVersion, isDeterministic: true);
         return conn;
     }
 

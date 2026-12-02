@@ -33,7 +33,7 @@ public static class VaultEndpoints
             }
 
             registry.Refresh();
-            BroadcastVaultEvent(hub, "vault.unlocked", "unlocked");
+            BroadcastVaultEvent(hub, "vault.unlocked");
             return Results.Ok(result.Status);
         });
 
@@ -50,7 +50,7 @@ public static class VaultEndpoints
             }
 
             registry.Refresh();
-            BroadcastVaultEvent(hub, "vault.locked", "locked");
+            BroadcastVaultEvent(hub, "vault.locked");
             return Results.Ok(result.Status);
         });
 
@@ -111,14 +111,14 @@ public static class VaultEndpoints
             statusCode: statusCode);
     }
 
-    private static void BroadcastVaultEvent(TaskProgressHub hub, string type, string state)
+    private static void BroadcastVaultEvent(TaskProgressHub hub, string type)
     {
         hub.Publish(new TaskProgressEvent(
             Type: type,
             Timestamp: DateTimeOffset.UtcNow,
             TaskId: "vault",
-            Kind: "Vault",
-            State: state,
+            Kind: default,
+            State: ServerTaskState.Completed,
             PlannedCount: 0,
             CompletedCount: 0,
             CopiedCount: 0,
