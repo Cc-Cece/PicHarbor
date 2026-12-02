@@ -50,7 +50,7 @@ public static class SettingsEndpoints
         { "unlimited", "original", "storageSaver" };
 
     private static readonly HashSet<string> ValidLiveStrategies = new(StringComparer.OrdinalIgnoreCase)
-        { "motion", "applePair", "appleReconcile" };
+        { "automatic", "motion", "applePair", "appleReconcile" };
 
     public static IEndpointRouteBuilder MapSettingsEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -245,8 +245,9 @@ public static class SettingsEndpoints
         raw.Trim().ToLowerInvariant() switch
         {
             "motion" => "motion",
+            "applepair" => "applePair",
             "applereconcile" => "appleReconcile",
-            _ => "applePair"
+            _ => "automatic"
         };
 
     private static object ToPreferencesDto(PersistedServerSettings snap)

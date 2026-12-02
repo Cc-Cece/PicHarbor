@@ -234,9 +234,10 @@ public partial class MainViewModel : ObservableObject
             {
                 GooglePhotosVM.LiveStrategy = SettingsVM.SelectedGooglePhotosLiveStrategyIndex switch
                 {
-                    0 => GooglePhotosLiveStrategy.Motion,
-                    2 => GooglePhotosLiveStrategy.AppleReconcile,
-                    _ => GooglePhotosLiveStrategy.ApplePair,
+                    1 => GooglePhotosLiveStrategy.Motion,
+                    2 => GooglePhotosLiveStrategy.ApplePair,
+                    3 => GooglePhotosLiveStrategy.AppleReconcile,
+                    _ => GooglePhotosLiveStrategy.Automatic,
                 };
             }
             if (e.PropertyName is nameof(SettingsViewModel.SelectedScheme) or nameof(SettingsViewModel.GroupMediaByDevice))

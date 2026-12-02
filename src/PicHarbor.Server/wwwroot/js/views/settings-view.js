@@ -317,7 +317,7 @@ export function initSettingsView() {
 
     prefProxy.value = p.googlePhotosProxy || "";
     prefGpQuality.value = p.googlePhotosQuality || "unlimited";
-    prefGpLiveStrategy.value = p.googlePhotosLiveStrategy || "applePair";
+    prefGpLiveStrategy.value = p.googlePhotosLiveStrategy || "automatic";
     prefGpSkipExisting.checked = Boolean(p.googlePhotosSkipExistingFilenames);
     prefGpThreads.value = String(p.googlePhotosThreads ?? 3);
     prefGpTimeout.value = String(p.googlePhotosTimeoutSeconds ?? 60);

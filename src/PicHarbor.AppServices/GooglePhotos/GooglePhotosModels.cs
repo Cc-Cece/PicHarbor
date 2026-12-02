@@ -41,7 +41,7 @@ public sealed class GooglePhotosConfigSnapshot
     public bool StorageSaver { get; set; }
 
     /// <summary>Live Photo upload strategy.</summary>
-    public GooglePhotosLiveStrategy LiveStrategy { get; set; } = GooglePhotosLiveStrategy.ApplePair;
+    public GooglePhotosLiveStrategy LiveStrategy { get; set; } = GooglePhotosLiveStrategy.Automatic;
 
     /// <summary>Skip files whose filename already exists in the cloud.</summary>
     public bool SkipExistingFilenames { get; set; }

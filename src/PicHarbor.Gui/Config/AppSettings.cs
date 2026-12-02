@@ -86,8 +86,8 @@ public sealed class AppConfig
     public bool GooglePhotosUnlimitedQuality { get; set; } = true;
     public bool GooglePhotosStorageSaver { get; set; } = false;
 
-    /// <summary>motion, applePair, or appleReconcile. New uploads only.</summary>
-    public string GooglePhotosLiveStrategy { get; set; } = "applePair";
+    /// <summary>automatic, motion, applePair, or appleReconcile. New uploads only.</summary>
+    public string GooglePhotosLiveStrategy { get; set; } = "automatic";
     public bool GooglePhotosSkipExistingFilenames { get; set; } = false;
     public string GooglePhotosGpmcPath { get; set; } = string.Empty;
     public int GooglePhotosTimeoutSeconds { get; set; } = 60;
@@ -346,7 +346,7 @@ public static class AppSettings
                 GooglePhotosAutoRetryAttempts: config.GooglePhotosAutoRetryAttempts,
                 GooglePhotosQuality: quality,
                 GooglePhotosSkipExistingFilenames: config.GooglePhotosSkipExistingFilenames,
-                GooglePhotosLiveStrategy: config.GooglePhotosLiveStrategy ?? "applePair",
+                GooglePhotosLiveStrategy: config.GooglePhotosLiveStrategy ?? "automatic",
                 ReadTimeoutSeconds: config.ReadTimeoutSeconds,
                 PreventSleepDuringTransfer: config.PreventSleepDuringTransfer,
                 IdleLockMinutes: config.IdleLockMinutes,

@@ -429,9 +429,14 @@
     <sys:String x:Key="QualityStorageSaver">Storage Saver (Uses Account Storage)</sys:String>
     <sys:String x:Key="SettingsLiveStrategyLabel">Live Photo upload:</sys:String>
     <sys:String x:Key="SettingsLiveStrategyHint">Applies only to new uploads of paired Live Photos. Items already in the cloud stay as they are. A single motion-photo file is uploaded unchanged.</sys:String>
+    <sys:String x:Key="LiveStrategyAutomatic">Automatic (Recommended)</sys:String>
     <sys:String x:Key="LiveStrategyMotion">Motion Photo package</sys:String>
     <sys:String x:Key="LiveStrategyApplePair">Original photo pair</sys:String>
     <sys:String x:Key="LiveStrategyAppleReconcile">Original photo pair (attach later)</sys:String>
+    <sys:String x:Key="LiveWarnPairIncomplete">Incomplete Live Photo pair (uploaded as raw files)</sys:String>
+    <sys:String x:Key="LiveWarnPairAmbiguous">Ambiguous Live Photo stem (uploaded separately)</sys:String>
+    <sys:String x:Key="LiveWarnMotionUnknown">Unconfirmed Motion Photo structure (uploaded as raw)</sys:String>
+    <sys:String x:Key="LiveWarnMixedRepresentations">Mixed Live Photo representations (uploaded separately)</sys:String>
     <sys:String x:Key="HeroReceiveWireless">Receive from Phone</sys:String>
     <sys:String x:Key="WirelessWindowTitle">Wireless Receive</sys:String>
     <sys:String x:Key="WirelessWindowIntro">Connect the phone and this computer to the same Wi-Fi, then scan with PicHarbor. USB and FTP backup stay available.</sys:String>

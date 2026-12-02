@@ -65,11 +65,12 @@ public sealed class GooglePhotosScopeServiceTests : IDisposable
     }
 
     [Theory]
+    [InlineData("automatic", GooglePhotosLiveStrategy.Automatic)]
     [InlineData("motion", GooglePhotosLiveStrategy.Motion)]
     [InlineData("appleReconcile", GooglePhotosLiveStrategy.AppleReconcile)]
     [InlineData("applePair", GooglePhotosLiveStrategy.ApplePair)]
-    [InlineData("unknown", GooglePhotosLiveStrategy.ApplePair)]
-    public void LiveStrategy_round_trips_and_defaults_to_apple_pair(string raw, GooglePhotosLiveStrategy expected)
+    [InlineData("unknown", GooglePhotosLiveStrategy.Automatic)]
+    public void LiveStrategy_round_trips_and_defaults_to_automatic(string raw, GooglePhotosLiveStrategy expected)
     {
         GooglePhotosLiveStrategy parsed = GooglePhotosScopeService.ParseLiveStrategy(raw);
         parsed.ShouldBe(expected);

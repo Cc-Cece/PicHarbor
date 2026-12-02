@@ -84,7 +84,14 @@ def one_pair(api, item, quality, route):
         emit({"phase": "skipped", "filename": photo_name, "path": photo, "bytes_completed": os.path.getsize(photo), "bytes_total": os.path.getsize(photo)})
         emit({"phase": "skipped", "filename": video_name, "path": video, "bytes_completed": os.path.getsize(video), "bytes_total": os.path.getsize(video)})
         return still_key, "skipped"
-    chosen = "joint" if route == "joint" and not still_key else "reconcile"
+    frozen = item.get("frozen_route")
+    if frozen in ("joint", "reconcile"):
+        chosen = frozen
+    elif route == "auto":
+        chosen = "reconcile" if still_key else "joint"
+    else:
+        chosen = "joint" if route == "joint" and not still_key else "reconcile"
+    emit({"phase": "route_frozen", "filename": photo_name, "path": photo, "route": chosen, "bytes_completed": 0, "bytes_total": 0})
     if chosen == "reconcile" and not still_key:
         emit({"phase": "uploading", "filename": photo_name, "path": photo, "bytes_completed": 0, "bytes_total": os.path.getsize(photo)})
         receipt = upload_raw(api, photo, photo_hash)
@@ -119,7 +126,7 @@ def main():
     )
     quality = config.get("quality") or "original"
     route = config.get("route") or "joint"
-    if quality not in ("original", "quota", "saver") or route not in ("joint", "reconcile"):
+    if quality not in ("original", "quota", "saver") or route not in ("joint", "reconcile", "auto"):
         result({"status": "error", "error": "INVALID_PAIR_POLICY"})
         return 1
     results = {}

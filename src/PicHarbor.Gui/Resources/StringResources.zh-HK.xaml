@@ -429,9 +429,14 @@
     <sys:String x:Key="QualityStorageSaver">壓縮畫質（佔用帳號空間）</sys:String>
     <sys:String x:Key="SettingsLiveStrategyLabel">實況相片上載:</sys:String>
     <sys:String x:Key="SettingsLiveStrategyHint">只影響之後新上載的成對實況相片。已經在雲端的不會重傳。單個動態相片檔案仍按原檔上載。</sys:String>
+    <sys:String x:Key="LiveStrategyAutomatic">自動（推薦）</sys:String>
     <sys:String x:Key="LiveStrategyMotion">動態相片封裝</sys:String>
     <sys:String x:Key="LiveStrategyApplePair">原始相片配對</sys:String>
     <sys:String x:Key="LiveStrategyAppleReconcile">原始相片配對（分步上載）</sys:String>
+    <sys:String x:Key="LiveWarnPairIncomplete">配對唔完整（已按普通檔案上載）</sys:String>
+    <sys:String x:Key="LiveWarnPairAmbiguous">配對存在歧義（已保守分開上載）</sys:String>
+    <sys:String x:Key="LiveWarnMotionUnknown">動態相片結構無法確認（已按普通檔案上載）</sys:String>
+    <sys:String x:Key="LiveWarnMixedRepresentations">存在混合實況版本（已保守分開上載）</sys:String>
     <sys:String x:Key="HeroReceiveWireless">從手機無線接收</sys:String>
     <sys:String x:Key="WirelessWindowTitle">無線接收</sys:String>
     <sys:String x:Key="WirelessWindowIntro">讓手機和這部電腦連接同一個 Wi-Fi，然後用 PicHarbor 掃碼。現有的數據線和 FTP 備份仍然可用。</sys:String>

@@ -219,13 +219,14 @@ public partial class SettingsViewModel : ObservableObject
 
     public ObservableCollection<string> GooglePhotosLiveStrategyOptions { get; } = new()
     {
+        "自动（推荐）",
         "动态照片封装",
         "原始照片配对",
         "原始照片配对（分步上传）"
     };
 
     [ObservableProperty]
-    private int selectedGooglePhotosLiveStrategyIndex = 1;
+    private int selectedGooglePhotosLiveStrategyIndex = 0;
 
     [ObservableProperty]
     private bool googlePhotosSkipExistingFilenames = false;
@@ -552,9 +553,10 @@ public partial class SettingsViewModel : ObservableObject
         }
         SelectedGooglePhotosLiveStrategyIndex = config.GooglePhotosLiveStrategy switch
         {
-            "motion" => 0,
-            "appleReconcile" => 2,
-            _ => 1,
+            "motion" => 1,
+            "applePair" => 2,
+            "appleReconcile" => 3,
+            _ => 0,
         };
         GooglePhotosSkipExistingFilenames = config.GooglePhotosSkipExistingFilenames;
         RefreshIdleProxyText();
@@ -587,9 +589,10 @@ public partial class SettingsViewModel : ObservableObject
         config.GooglePhotosStorageSaver = SelectedGooglePhotosQualityIndex == 2;
         config.GooglePhotosLiveStrategy = SelectedGooglePhotosLiveStrategyIndex switch
         {
-            0 => "motion",
-            2 => "appleReconcile",
-            _ => "applePair",
+            1 => "motion",
+            2 => "applePair",
+            3 => "appleReconcile",
+            _ => "automatic",
         };
         config.GooglePhotosSkipExistingFilenames = GooglePhotosSkipExistingFilenames;
         Config.AppSettings.Save(config);
@@ -732,9 +735,10 @@ public partial class SettingsViewModel : ObservableObject
 
     private void RefreshLiveStrategyLabels()
     {
-        int index = SelectedGooglePhotosLiveStrategyIndex is >= 0 and <= 2 ? SelectedGooglePhotosLiveStrategyIndex : 1;
+        int index = SelectedGooglePhotosLiveStrategyIndex is >= 0 and <= 3 ? SelectedGooglePhotosLiveStrategyIndex : 0;
         UiLists.Replace(
             GooglePhotosLiveStrategyOptions,
+            App.GetString("LiveStrategyAutomatic", "自动（推荐）"),
             App.GetString("LiveStrategyMotion", "动态照片封装"),
             App.GetString("LiveStrategyApplePair", "原始照片配对"),
             App.GetString("LiveStrategyAppleReconcile", "原始照片配对（分步上传）"));

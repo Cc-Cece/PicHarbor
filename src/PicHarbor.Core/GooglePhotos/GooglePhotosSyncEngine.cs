@@ -723,7 +723,35 @@ public static class GooglePhotosSyncEngine
         long effectiveTotalBytes = config.SessionTotalBytes ?? totalBytes;
 
         string tempConfigFile = SecureTemporaryFile.CreatePath("gpmc_upload");
-        var (ordinaryFiles, livePairs) = LivePhotoGrouper.Separate(plan.Files);
+        List<GooglePhotosPreparedFile> ordinaryFiles;
+        List<LivePhotoPair> livePairs;
+        IReadOnlyList<LivePlanEntry> autoPairEntries = [];
+        IReadOnlyList<LivePlanWarning> liveWarnings = [];
+
+        if (config.LiveStrategy == GooglePhotosLiveStrategy.Automatic)
+        {
+            LivePhotoPlanResult autoPlan = LivePhotoPlanner.PlanAutomatic(plan.Files);
+            ordinaryFiles = autoPlan.DirectUploadFiles;
+            autoPairEntries = autoPlan.ApplePairs;
+            livePairs = autoPairEntries.Select(e => new LivePhotoPair(e.Primary, e.Companion!)).ToList();
+            liveWarnings = autoPlan.Warnings;
+            foreach (LivePlanWarning w in liveWarnings)
+            {
+                onLog?.Invoke($"[Google Photos] [{w.Code}] {Path.GetFileName(w.FilePath)}: {w.Detail}");
+                onItemProcessed?.Invoke(new GooglePhotosProgressEvent
+                {
+                    Phase = "warning",
+                    Filename = Path.GetFileName(w.FilePath),
+                    Path = w.FilePath,
+                    Error = w.Code,
+                });
+            }
+        }
+        else
+        {
+            (ordinaryFiles, livePairs) = LivePhotoGrouper.Separate(plan.Files);
+        }
+
         var uploadFiles = new List<GooglePhotosPreparedFile>(ordinaryFiles);
         var motionAliases = new Dictionary<string, (string Still, string Video)>(StringComparer.OrdinalIgnoreCase);
         string? motionDirectory = null;
@@ -1021,7 +1049,7 @@ public static class GooglePhotosSyncEngine
 
             if (config.LiveStrategy != GooglePhotosLiveStrategy.Motion && livePairs.Count > 0)
             {
-                await UploadLivePairsAsync(config, livePairs, mediaKeys, (completed, skipped, failed) =>
+                await UploadLivePairsAsync(config, livePairs, autoPairEntries, mediaKeys, (completed, skipped, failed) =>
                 {
                     completedCount += completed;
                     skippedCount += skipped;
@@ -1041,7 +1069,8 @@ public static class GooglePhotosSyncEngine
                     saved => ReportStage("saving_records", saved, records.Count), cancellationToken);
             }
 
-            onLog?.Invoke($"[Google Photos] 同步完成! 上传: {completedCount}, 跳过: {skippedCount}, 失败: {failedCount}");
+            string warnSuffix = liveWarnings.Count > 0 ? $", 警告: {liveWarnings.Count}" : "";
+            onLog?.Invoke($"[Google Photos] 同步完成! 上传: {completedCount}, 跳过: {skippedCount}, 失败: {failedCount}{warnSuffix}");
 
             int totalUploaded = config.BaseUploadedFiles + completedCount;
             int totalSkipped = config.BaseSkippedFiles + skippedCount;
@@ -1053,7 +1082,8 @@ public static class GooglePhotosSyncEngine
                 totalSkipped,
                 totalFailed,
                 totalUploadedBytes,
-                mediaKeys
+                mediaKeys,
+                liveWarnings
             );
         }
         finally
@@ -1067,9 +1097,12 @@ public static class GooglePhotosSyncEngine
         }
     }
 
+    private static readonly LivePairRouteFreezeStore AutomaticRouteFreezeStore = new();
+
     private static async Task UploadLivePairsAsync(
         GooglePhotosSyncConfig config,
         IReadOnlyList<LivePhotoPair> pairs,
+        IReadOnlyList<LivePlanEntry> autoPairEntries,
         Dictionary<string, string> mediaKeys,
         Action<int, int, int> note,
         Action<string>? onLog,
@@ -1078,7 +1111,13 @@ public static class GooglePhotosSyncEngine
     {
         string script = LocateLivePairScript();
         string quality = config.StorageSaver ? "saver" : config.UnlimitedQuality ? "original" : "quota";
-        string route = config.LiveStrategy == GooglePhotosLiveStrategy.AppleReconcile ? "reconcile" : "joint";
+        string route = config.LiveStrategy switch
+        {
+            GooglePhotosLiveStrategy.Automatic => "auto",
+            GooglePhotosLiveStrategy.AppleReconcile => "reconcile",
+            _ => "joint",
+        };
+        var entryByPhotoPath = autoPairEntries.ToDictionary(e => e.Primary.Path, e => e, StringComparer.OrdinalIgnoreCase);
         var payload = new
         {
             auth_data = config.EffectiveAuthCredential,
@@ -1087,13 +1126,24 @@ public static class GooglePhotosSyncEngine
             gpmc_path = config.GpmcPath ?? "",
             quality,
             route,
-            pairs = pairs.Select(pair => new
+            pairs = pairs.Select(pair =>
             {
-                photo = pair.Still.Path,
-                video = pair.Video.Path,
-                photo_name = Path.GetFileName(pair.Still.Path),
-                video_name = Path.GetFileName(pair.Video.Path),
-                created = pair.Still.ModifiedUnixMilliseconds / 1000,
+                string? frozenRoute = null;
+                if (config.LiveStrategy == GooglePhotosLiveStrategy.Automatic
+                    && entryByPhotoPath.TryGetValue(pair.Still.Path, out LivePlanEntry? entry)
+                    && AutomaticRouteFreezeStore.TryGetFrozenRoute(entry, out string? existingRoute))
+                {
+                    frozenRoute = existingRoute;
+                }
+                return new
+                {
+                    photo = pair.Still.Path,
+                    video = pair.Video.Path,
+                    photo_name = Path.GetFileName(pair.Still.Path),
+                    video_name = Path.GetFileName(pair.Video.Path),
+                    created = pair.Still.ModifiedUnixMilliseconds / 1000,
+                    frozen_route = frozenRoute,
+                };
             }),
         };
         string tempConfigFile = SecureTemporaryFile.CreatePath("gpmc_live_pair");
@@ -1101,7 +1151,13 @@ public static class GooglePhotosSyncEngine
         {
             await File.WriteAllTextAsync(tempConfigFile, JsonSerializer.Serialize(payload), Utf8NoBom, cancellationToken).ConfigureAwait(false);
             var psi = CreateGpmcProcess(script, tempConfigFile);
-            onLog?.Invoke($"[Google Photos] 按{(route == "joint" ? "原始照片配对" : "分步配对")}上传 {pairs.Count} 组实况照片...");
+            string routeLabel = route switch
+            {
+                "auto" => "自动（推荐）",
+                "reconcile" => "分步配对",
+                _ => "原始照片配对",
+            };
+            onLog?.Invoke($"[Google Photos] 按{routeLabel}上传 {pairs.Count} 组实况照片...");
             using var process = new Process { StartInfo = psi };
             process.Start();
             using var stop = cancellationToken.Register(() =>
@@ -1129,7 +1185,17 @@ public static class GooglePhotosSyncEngine
                         }
 
                         string phase = evt.Phase?.ToLowerInvariant() ?? "";
-                        if (phase is "completed" or "complete")
+                        if (phase == "route_frozen")
+                        {
+                            if (config.LiveStrategy == GooglePhotosLiveStrategy.Automatic
+                                && !string.IsNullOrWhiteSpace(evt.Path)
+                                && !string.IsNullOrWhiteSpace(evt.Route)
+                                && entryByPhotoPath.TryGetValue(evt.Path, out LivePlanEntry? frozenEntry))
+                            {
+                                AutomaticRouteFreezeStore.RecordFrozenRoute(frozenEntry, evt.Route);
+                            }
+                        }
+                        else if (phase is "completed" or "complete")
                         {
                             note(1, 0, 0);
                             onItemProcessed?.Invoke(evt);

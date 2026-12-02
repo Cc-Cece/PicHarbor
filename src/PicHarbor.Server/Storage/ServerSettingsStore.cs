@@ -24,7 +24,7 @@ public sealed record ServerPreferences(
     int GooglePhotosAutoRetryAttempts = 3,
     string GooglePhotosQuality = "unlimited",
     bool GooglePhotosSkipExistingFilenames = false,
-    string GooglePhotosLiveStrategy = "applePair",
+    string GooglePhotosLiveStrategy = "automatic",
     int ReadTimeoutSeconds = 30,
     bool PreventSleepDuringTransfer = true,
     string AndroidFtpHost = "",

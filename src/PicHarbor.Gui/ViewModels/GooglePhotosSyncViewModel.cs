@@ -412,7 +412,7 @@ public partial class GooglePhotosSyncViewModel : ObservableObject
     private bool storageSaver;
 
     [ObservableProperty]
-    private GooglePhotosLiveStrategy liveStrategy = GooglePhotosLiveStrategy.ApplePair;
+    private GooglePhotosLiveStrategy liveStrategy = GooglePhotosLiveStrategy.Automatic;
 
     [ObservableProperty]
     private bool skipExistingFilenames = true;

@@ -65,6 +65,10 @@ public sealed class GooglePhotosProgressEvent
     /// <summary>Total units in the current operation.</summary>
     [JsonPropertyName("phase_total")]
     public int PhaseTotal { get; set; }
+
+    /// <summary>Frozen per-pair commit route when Phase is "route_frozen" ("joint" or "reconcile").</summary>
+    [JsonPropertyName("route")]
+    public string? Route { get; set; }
 }
 
 /// <summary>
@@ -99,7 +103,8 @@ public sealed record GooglePhotosSyncResult(
     int SkippedCount,
     int FailedCount,
     long BytesUploaded,
-    IReadOnlyDictionary<string, string> UploadedMediaKeys);
+    IReadOnlyDictionary<string, string> UploadedMediaKeys,
+    IReadOnlyList<LivePlanWarning>? LiveWarnings = null);
 
 /// <summary>
 /// Result of an authentication/connection test.

@@ -17,16 +17,18 @@ public sealed class GooglePhotosScopeService
     public static GooglePhotosLiveStrategy ParseLiveStrategy(string? value) => value switch
     {
         "motion" => GooglePhotosLiveStrategy.Motion,
+        "applePair" => GooglePhotosLiveStrategy.ApplePair,
         "appleReconcile" => GooglePhotosLiveStrategy.AppleReconcile,
-        _ => GooglePhotosLiveStrategy.ApplePair,
+        _ => GooglePhotosLiveStrategy.Automatic,
     };
 
     /// <summary>Formats a <see cref="GooglePhotosLiveStrategy"/> to its persisted config token.</summary>
     public static string FormatLiveStrategy(GooglePhotosLiveStrategy value) => value switch
     {
         GooglePhotosLiveStrategy.Motion => "motion",
+        GooglePhotosLiveStrategy.ApplePair => "applePair",
         GooglePhotosLiveStrategy.AppleReconcile => "appleReconcile",
-        _ => "applePair",
+        _ => "automatic",
     };
 
     /// <summary>Returns <c>true</c> if the active auth method has a non-empty credential.</summary>
