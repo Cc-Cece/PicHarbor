@@ -3,6 +3,7 @@ using PicHarbor.Core.Journal;
 using PicHarbor.Core.Organize;
 using PicHarbor.Core.Preflight;
 using PicHarbor.Core.Progress;
+using PicHarbor.Core.Scope;
 using PicHarbor.Core.Storage;
 using PicHarbor.Core.Transfer;
 using PicHarbor.Core.Util;
@@ -14,6 +15,12 @@ public sealed record IPhoneBackupExecutionRequest(
     string? DeviceSubdir,
     string? OrganizeScheme,
     bool GroupByDevice = false,
+    string? ScopeMode = null,
+    DateTimeOffset? DateFrom = null,
+    DateTimeOffset? DateTo = null,
+    IReadOnlyList<string>? SelectedSubfolders = null,
+    IReadOnlyList<string>? TargetRelativePaths = null,
+    bool IncludeUndated = true,
     Action<TaskTransferItem>? OnItemCompleted = null);
 
 public sealed record IPhoneBackupExecutionResult(
@@ -57,12 +64,13 @@ public sealed class CoreIPhoneBackupRunner : IIPhoneBackupRunner
 
         var enumerator = new DcimEnumerator(client);
         var files = new List<RemoteFile>();
-        long totalBytes = 0;
         await foreach (RemoteFile file in enumerator.EnumerateAsync(cancellationToken: cancellationToken).ConfigureAwait(false))
         {
             files.Add(file);
-            totalBytes += file.Size;
         }
+
+        files = ApplyScopeFilter(files, request);
+        long totalBytes = files.Sum(f => f.Size);
 
         string destination = Path.GetFullPath(request.DestinationPath);
         preflight.EnsureDestinationWritable(destination);
@@ -156,4 +164,83 @@ public sealed class CoreIPhoneBackupRunner : IIPhoneBackupRunner
 
         return new IPhoneBackupExecutionResult(copied, skipped, failed, WasCancelled: false);
     }
+
+    public static List<RemoteFile> ApplyScopeFilter(
+        IReadOnlyList<RemoteFile> sourceFiles,
+        IPhoneBackupExecutionRequest request)
+    {
+        if (sourceFiles.Count == 0)
+        {
+            return [];
+        }
+
+        ScopeMode mode = ParseScopeMode(request.ScopeMode);
+        if (mode == ScopeMode.All)
+        {
+            return sourceFiles.ToList();
+        }
+
+        if (mode == ScopeMode.Manual)
+        {
+            if (request.TargetRelativePaths is null || request.TargetRelativePaths.Count == 0)
+            {
+                return [];
+            }
+
+            var targetNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string raw in request.TargetRelativePaths)
+            {
+                if (string.IsNullOrWhiteSpace(raw)) continue;
+                string normalized = raw.Replace('\\', '/').Trim();
+                targetNames.Add(normalized);
+                string fileName = Path.GetFileName(normalized);
+                if (!string.IsNullOrWhiteSpace(fileName))
+                {
+                    targetNames.Add(fileName);
+                }
+            }
+
+            var matchedStems = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (RemoteFile f in sourceFiles)
+            {
+                string normPath = f.Path.Replace('\\', '/').TrimStart('/');
+                string name = Path.GetFileName(normPath);
+                if (targetNames.Contains(normPath) || targetNames.Contains(f.Path) || targetNames.Contains(name))
+                {
+                    matchedStems.Add(IPhoneBackupScopeResolver.GetMediaStemKey(f.Path));
+                }
+            }
+
+            return sourceFiles
+                .Where(f => matchedStems.Contains(IPhoneBackupScopeResolver.GetMediaStemKey(f.Path)))
+                .ToList();
+        }
+
+        IReadOnlyList<RemoteFile> candidates = sourceFiles;
+        if (mode == ScopeMode.Date && !request.IncludeUndated)
+        {
+            candidates = sourceFiles.Where(f => f.ModifiedAt.HasValue).ToList();
+        }
+
+        var criteria = new IPhoneBackupScopeCriteria
+        {
+            ScopeMode = mode,
+            DateFrom = request.DateFrom?.LocalDateTime.Date,
+            DateTo = request.DateTo?.LocalDateTime.Date,
+            SelectedSubfolders = mode == ScopeMode.Folder && request.SelectedSubfolders is { Count: > 0 }
+                ? new HashSet<string>(request.SelectedSubfolders, StringComparer.OrdinalIgnoreCase)
+                : null
+        };
+
+        return IPhoneBackupScopeResolver.Filter(candidates, criteria);
+    }
+
+    internal static ScopeMode ParseScopeMode(string? raw) =>
+        raw?.Trim().ToLowerInvariant() switch
+        {
+            "date" or "daterange" => ScopeMode.Date,
+            "folder" or "subfolder" or "subfolders" => ScopeMode.Folder,
+            "manual" or "manualselection" or "selected" => ScopeMode.Manual,
+            _ => ScopeMode.All
+        };
 }

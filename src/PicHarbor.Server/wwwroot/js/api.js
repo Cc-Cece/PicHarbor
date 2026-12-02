@@ -181,6 +181,12 @@ export const wirelessApi = {
     apiFetch(`/api/wireless/offers/${encodeURIComponent(offerId)}/accept`, { method: "POST", body: { pairingId } }),
   rejectOffer: (offerId, pairingId) =>
     apiFetch(`/api/wireless/offers/${encodeURIComponent(offerId)}/reject`, { method: "POST", body: { pairingId } }),
+  getScope: (pairingId) =>
+    apiFetch(`/api/wireless/scope/${encodeURIComponent(pairingId || "default")}`),
+  saveScope: (pairingId, spec) =>
+    apiFetch(`/api/wireless/scope/${encodeURIComponent(pairingId || "default")}`, { method: "PUT", body: spec }),
+  askPeer: (pairingId) =>
+    apiFetch(`/api/wireless/ask/${encodeURIComponent(pairingId)}`, { method: "POST" }),
   writeIphoneIdentity: () =>
     apiFetch("/api/wireless/write-iphone-identity", { method: "POST" })
 };

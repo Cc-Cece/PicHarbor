@@ -247,7 +247,9 @@ public sealed class ServerTaskManager : IDisposable
                 IncludePhotos = request.IncludePhotos,
                 IncludeVideos = request.IncludeVideos,
                 IncludeScreenshots = request.IncludeScreenshots,
-                IncludeHeic = request.IncludeHeic
+                IncludeHeic = request.IncludeHeic,
+                IgnoreSmallImages = request.IgnoreSmallImages,
+                MinFileSizeBytes = Math.Clamp(request.MinImageKb, 10, 1024) * 1024L
             },
             DateFrom: request.DateFrom?.LocalDateTime.Date,
             DateTo: request.DateTo?.LocalDateTime.Date);
@@ -381,6 +383,12 @@ public sealed class ServerTaskManager : IDisposable
             DeviceSubdir: validatedSubdir,
             OrganizeScheme: effectiveScheme,
             GroupByDevice: groupByDevice,
+            ScopeMode: request.ScopeMode,
+            DateFrom: request.DateFrom,
+            DateTo: request.DateTo,
+            SelectedSubfolders: request.SelectedSubfolders,
+            TargetRelativePaths: request.TargetRelativePaths,
+            IncludeUndated: request.IncludeUndated,
             OnItemCompleted: item => RecordItem(managed, item));
 
         PublishEvent(managed);

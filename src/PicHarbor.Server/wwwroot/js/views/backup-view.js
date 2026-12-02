@@ -2,6 +2,7 @@ import { deviceApi, deviceIdentityApi, libraryApi, runCommand, taskApi, wireless
 import { t, tError } from "../i18n.js";
 import { store } from "../shell-store.js";
 import { icon } from "../components/icons.js";
+import { openManualModal } from "../components/manual-modal.js";
 import { openTaskDetailModal, setDrawerOpen } from "../components/task-dock.js";
 import { taskRegistry } from "../task-registry.js";
 import { getVaultStatus, openVaultUnlockOverlay } from "../components/vault-overlay.js";
@@ -43,24 +44,140 @@ let statsErrorCode = null;
 let statsLoading = false;
 let heroError = "";
 
+const iphoneScopeState = {
+  scopeMode: "all", // "all" | "date" | "folder" | "manual"
+  dateFrom: "",
+  dateTo: "",
+  selectedSubfolders: [],
+  includeUndated: true
+};
+
 const androidState = {
   host: "",
   port: 2121,
   username: "anonymous",
   password: "",
   deviceModel: "Android",
+  scopeMode: "default", // "default" | "all" | "date" | "advanced" | "manual"
   albums: [],
   selectedAlbumPaths: ["/DCIM/Camera"],
+  customAlbumPaths: [],
   albumsScanned: false,
   discoveredHosts: [],
   includePhotos: true,
   includeVideos: true,
   includeScreenshots: true,
   includeHeic: true,
+  ignoreSmallImages: true,
+  minImageKb: 100,
+  includeUndated: true,
   groupByDevice: true,
   dateFrom: "",
   dateTo: ""
 };
+
+let selectedWirelessPeerId = null;
+const wirelessScopeState = {
+  mode: "default", // "default" | "all" | "date" | "advanced"
+  albums: [],
+  dateEnabled: false,
+  from: "",
+  to: "",
+  photos: true,
+  videos: true,
+  ignoreSmallImages: true,
+  minImageKb: 100,
+  filterCache: true,
+  catalog: null
+};
+
+function computeDatePreset(preset) {
+  const now = new Date();
+  const fmt = (d) => d.toISOString().slice(0, 10);
+  const to = fmt(now);
+  if (preset === "30d") {
+    const d = new Date(now);
+    d.setDate(d.getDate() - 30);
+    return { from: fmt(d), to };
+  }
+  if (preset === "90d") {
+    const d = new Date(now);
+    d.setDate(d.getDate() - 90);
+    return { from: fmt(d), to };
+  }
+  if (preset === "1y") {
+    const d = new Date(now);
+    d.setFullYear(d.getFullYear() - 1);
+    return { from: fmt(d), to };
+  }
+  if (preset === "thisYear") {
+    return { from: `${now.getFullYear()}-01-01`, to };
+  }
+  return { from: "", to: "" };
+}
+
+function pendingRelativePathsForBackup() {
+  return (store.pendingItems || [])
+    .map((it) => it.relativePath || it.selectionKey || it.key)
+    .filter(Boolean);
+}
+
+function formatIPhoneScopeSummary() {
+  if (iphoneScopeState.scopeMode === "date") {
+    const range = `${iphoneScopeState.dateFrom || "—"} ~ ${iphoneScopeState.dateTo || "—"}`;
+    const undated = iphoneScopeState.includeUndated ? t("ScopeUndatedInclude") : t("ScopeUndatedSkip");
+    return `${t("ScopeModalDateRange")}: ${range} · ${undated}`;
+  }
+  if (iphoneScopeState.scopeMode === "folder") {
+    const list = iphoneScopeState.selectedSubfolders;
+    return list.length > 0
+      ? `${t("LabelSubfolderFilter")}: ${list.join(", ")}`
+      : t("ScopeModalFull");
+  }
+  if (iphoneScopeState.scopeMode === "manual") {
+    return `${t("ScopeGoogleManual")} (${(store.pendingItems || []).length})`;
+  }
+  return t("ScopeModalFull");
+}
+
+function formatAndroidScopeSummary() {
+  const modeLabel = {
+    default: t("ScopeModalDefaultMode"),
+    all: t("ScopeModalAllMode"),
+    date: t("ScopeModalDateRange"),
+    advanced: t("ScopeModalAdvanced"),
+    manual: `${t("ScopeGoogleManual")} (${(store.pendingItems || []).length})`
+  }[androidState.scopeMode] || t("ScopeModalDefaultMode");
+  const parts = [modeLabel];
+  if (androidState.scopeMode === "date" && (androidState.dateFrom || androidState.dateTo)) {
+    parts.push(`${androidState.dateFrom || "—"} ~ ${androidState.dateTo || "—"}`);
+  }
+  if (androidState.scopeMode !== "manual") {
+    parts.push(`${androidState.selectedAlbumPaths.length} ${t("FieldAlbums")}`);
+  }
+  if (androidState.ignoreSmallImages) {
+    parts.push(`≥${androidState.minImageKb} KB`);
+  }
+  return parts.join(" · ");
+}
+
+function formatWirelessScopeSummary() {
+  const modeLabel = {
+    default: t("PairDefault"),
+    all: t("ScopeModalAllMode"),
+    date: t("ScopeModalDateRange"),
+    advanced: t("PairAdvanced")
+  }[wirelessScopeState.mode] || t("PairDefault");
+  const parts = [modeLabel];
+  if (wirelessScopeState.dateEnabled && (wirelessScopeState.from || wirelessScopeState.to)) {
+    parts.push(`${wirelessScopeState.from || "—"} ~ ${wirelessScopeState.to || "—"}`);
+  }
+  if (wirelessScopeState.catalog && !wirelessScopeState.catalog.error) {
+    const mb = ((wirelessScopeState.catalog.bytes || 0) / 1048576).toFixed(1);
+    parts.push(`${wirelessScopeState.catalog.count ?? 0} · ${mb} MB`);
+  }
+  return parts.join(" · ");
+}
 
 let lastCompletedBackupIds = new Set();
 
@@ -353,6 +470,13 @@ function renderHero() {
     miniRow.appendChild(refreshBtn);
     body.appendChild(miniRow);
 
+    const iphoneSummary = document.createElement("div");
+    iphoneSummary.className = "muted-text";
+    iphoneSummary.style.fontSize = "12px";
+    iphoneSummary.style.marginTop = "6px";
+    iphoneSummary.textContent = formatIPhoneScopeSummary();
+    body.appendChild(iphoneSummary);
+
     const foot = document.createElement("div");
     foot.className = "hero-actions";
 
@@ -372,7 +496,8 @@ function renderHero() {
       const startBtn = document.createElement("button");
       startBtn.type = "button";
       startBtn.className = "hero-main-btn primary";
-      startBtn.disabled = !iphoneProbe.connected || !root;
+      startBtn.disabled = !iphoneProbe.connected || !root
+        || (iphoneScopeState.scopeMode === "manual" && (store.pendingItems || []).length === 0);
       startBtn.innerHTML = `
         <span class="hero-btn-label">${escapeHtml(t("HeroStartBackup"))}</span>
         <span class="hero-btn-sub">${escapeHtml(root ? root.name : "—")}</span>
@@ -385,7 +510,21 @@ function renderHero() {
             const task = await taskApi.startIPhoneBackup({
               libraryId: store.primaryRootId,
               organizeScheme: store.preferences.organizeScheme,
-              groupByDevice: store.preferences.groupMediaByDevice
+              groupByDevice: store.preferences.groupMediaByDevice,
+              scopeMode: iphoneScopeState.scopeMode,
+              dateFrom: iphoneScopeState.scopeMode === "date" && iphoneScopeState.dateFrom
+                ? new Date(iphoneScopeState.dateFrom).toISOString()
+                : null,
+              dateTo: iphoneScopeState.scopeMode === "date" && iphoneScopeState.dateTo
+                ? new Date(iphoneScopeState.dateTo).toISOString()
+                : null,
+              selectedSubfolders: iphoneScopeState.scopeMode === "folder" && iphoneScopeState.selectedSubfolders.length > 0
+                ? iphoneScopeState.selectedSubfolders
+                : null,
+              targetRelativePaths: iphoneScopeState.scopeMode === "manual"
+                ? pendingRelativePathsForBackup()
+                : null,
+              includeUndated: iphoneScopeState.includeUndated
             });
             taskRegistry.upsertTask(task, true);
           },
@@ -399,7 +538,14 @@ function renderHero() {
     }
 
     const secRow = document.createElement("div");
-    secRow.className = "hero-sec-row single";
+    secRow.className = "hero-sec-row";
+    const scopeBtn = document.createElement("button");
+    scopeBtn.type = "button";
+    scopeBtn.className = "tool-btn";
+    scopeBtn.id = "iphoneScopeBtn";
+    scopeBtn.textContent = t("HeroBackupScope");
+    scopeBtn.addEventListener("click", openIPhoneScopeModal);
+
     const logBtn = document.createElement("button");
     logBtn.type = "button";
     logBtn.className = "tool-btn";
@@ -408,7 +554,7 @@ function renderHero() {
       if (latestTask) openTaskDetailModal(latestTask.taskId, "all");
       else setDrawerOpen(true);
     });
-    secRow.appendChild(logBtn);
+    secRow.append(scopeBtn, logBtn);
     foot.appendChild(secRow);
 
     if (heroError) {
@@ -499,6 +645,13 @@ function renderHero() {
     miniRow.append(paramsBtn, scanBtn, bindBtn);
     body.appendChild(miniRow);
 
+    const androidSummary = document.createElement("div");
+    androidSummary.className = "muted-text";
+    androidSummary.style.fontSize = "12px";
+    androidSummary.style.marginTop = "6px";
+    androidSummary.textContent = formatAndroidScopeSummary();
+    body.appendChild(androidSummary);
+
     const foot = document.createElement("div");
     foot.className = "hero-actions";
 
@@ -555,6 +708,11 @@ function renderHero() {
               includeVideos: androidState.includeVideos,
               includeScreenshots: androidState.includeScreenshots,
               includeHeic: androidState.includeHeic,
+              ignoreSmallImages: androidState.ignoreSmallImages,
+              minImageKb: androidState.minImageKb,
+              scopeMode: androidState.scopeMode,
+              includeUndated: androidState.includeUndated,
+              targetRelativePaths: androidState.scopeMode === "manual" ? pendingRelativePathsForBackup() : null,
               dateFrom: androidState.dateFrom ? new Date(androidState.dateFrom).toISOString() : null,
               dateTo: androidState.dateTo ? new Date(androidState.dateTo).toISOString() : null
             };
@@ -641,13 +799,19 @@ function renderHero() {
   body.appendChild(pairHoverMenu);
 
   if (w.running && w.peers?.length) {
+    if (!selectedWirelessPeerId || !w.peers.some((p) => p.pairingId === selectedWirelessPeerId)) {
+      selectedWirelessPeerId = (w.peers.find((p) => p.online) || w.peers[0]).pairingId;
+    }
     const peerList = document.createElement("div");
     peerList.className = "stack";
     peerList.style.width = "100%";
     peerList.style.marginTop = "8px";
     for (const p of w.peers) {
+      const isSelected = p.pairingId === selectedWirelessPeerId;
       const card = document.createElement("div");
       card.className = "wireless-offer-row";
+      card.style.cursor = "pointer";
+      if (isSelected) card.style.borderColor = "var(--blue)";
       const statusDot = p.online ? "ok" : "idle";
       const transferLine = p.transferStatus
         ? `<div class="inline-status ok" style="margin-top:4px">${escapeHtml(p.transferStatus)}</div>`
@@ -660,16 +824,28 @@ function renderHero() {
         <div class="muted-text mono" style="font-size:11.5px">${escapeHtml(p.platform || "")}${p.archiveId ? ` · ${escapeHtml(p.archiveId)}` : ""}</div>
         ${transferLine}
       `;
+      card.addEventListener("click", () => {
+        selectedWirelessPeerId = p.pairingId;
+        renderHero();
+      });
       peerList.appendChild(card);
     }
     body.appendChild(peerList);
   } else if (w.running) {
+    selectedWirelessPeerId = null;
     const emptyPeers = document.createElement("div");
     emptyPeers.className = "muted-text";
     emptyPeers.style.marginTop = "8px";
     emptyPeers.textContent = t("PairNoDevices");
     body.appendChild(emptyPeers);
   }
+
+  const wirelessSummary = document.createElement("div");
+  wirelessSummary.className = "muted-text";
+  wirelessSummary.style.fontSize = "12px";
+  wirelessSummary.style.marginTop = "6px";
+  wirelessSummary.textContent = formatWirelessScopeSummary();
+  body.appendChild(wirelessSummary);
 
   if (w.running && w.offers?.length) {
     const offersBox = document.createElement("div");
@@ -715,33 +891,62 @@ function renderHero() {
   foot.className = "hero-actions";
 
   if (w.running) {
-    const stopBtn = document.createElement("button");
-    stopBtn.type = "button";
-    stopBtn.className = "hero-main-btn danger";
-    stopBtn.innerHTML = `<span class="hero-btn-label">${escapeHtml(t("BtnWirelessStop"))}</span>`;
-    stopBtn.addEventListener("click", () => {
-      runCommand(stopBtn, async () => {
-        wirelessStatus = await wirelessApi.stop();
-        renderHero();
+    const selectedPeer = (w.peers || []).find((p) => p.pairingId === selectedWirelessPeerId);
+    if (selectedPeer?.online) {
+      const askBtn = document.createElement("button");
+      askBtn.type = "button";
+      askBtn.className = "hero-main-btn primary";
+      askBtn.innerHTML = `
+        <span class="hero-btn-label">${escapeHtml(t("HeroStartBackup"))}</span>
+        <span class="hero-btn-sub">${escapeHtml(selectedPeer.name || selectedPeer.pairingId.slice(0, 8))}</span>
+      `;
+      askBtn.addEventListener("click", () => {
+        heroError = "";
+        runCommand(
+          askBtn,
+          async () => {
+            wirelessStatus = await wirelessApi.askPeer(selectedPeer.pairingId);
+            showToast(t("WirelessListening"), "ok");
+            renderHero();
+          },
+          (err) => {
+            heroError = err.message || tError(err.code);
+            renderHero();
+          }
+        );
       });
-    });
+      foot.appendChild(askBtn);
+    } else {
+      const stopBtn = document.createElement("button");
+      stopBtn.type = "button";
+      stopBtn.className = "hero-main-btn danger";
+      stopBtn.innerHTML = `<span class="hero-btn-label">${escapeHtml(t("BtnWirelessStop"))}</span>`;
+      stopBtn.addEventListener("click", () => {
+        runCommand(stopBtn, async () => {
+          wirelessStatus = await wirelessApi.stop();
+          renderHero();
+        });
+      });
+      foot.appendChild(stopBtn);
+    }
 
     const secRow = document.createElement("div");
     secRow.className = "hero-sec-row";
-    const qrBtn = document.createElement("button");
-    qrBtn.type = "button";
-    qrBtn.className = "tool-btn";
-    qrBtn.textContent = t("PairConnectionInfo");
-    qrBtn.addEventListener("click", openWirelessConnectionModal);
+    const scopeBtn = document.createElement("button");
+    scopeBtn.type = "button";
+    scopeBtn.className = "tool-btn";
+    scopeBtn.id = "wirelessScopeBtn";
+    scopeBtn.textContent = t("HeroBackupScope");
+    scopeBtn.addEventListener("click", openWirelessScopeModal);
 
     const logBtn = document.createElement("button");
     logBtn.type = "button";
     logBtn.className = "tool-btn";
     logBtn.textContent = t("HeroTransferLog");
     logBtn.addEventListener("click", openWirelessLogModal);
-    secRow.append(qrBtn, logBtn);
+    secRow.append(scopeBtn, logBtn);
 
-    foot.append(stopBtn, secRow);
+    foot.appendChild(secRow);
   } else {
     const startBtn = document.createElement("button");
     startBtn.type = "button";
@@ -1205,10 +1410,490 @@ function openAndroidFtpModal() {
   });
 }
 
+function buildDatePresetBar(onPreset) {
+  const row = document.createElement("div");
+  row.className = "action-row";
+  for (const p of [
+    { key: "30d", label: t("BtnPresetLast30Days") },
+    { key: "90d", label: t("BtnPresetLast90Days") },
+    { key: "1y", label: t("BtnPresetLast1Year") },
+    { key: "thisYear", label: t("BtnPresetThisYear") },
+    { key: "clear", label: t("BtnClear") }
+  ]) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "tool-btn";
+    btn.textContent = p.label;
+    btn.addEventListener("click", () => onPreset(computeDatePreset(p.key), p.key));
+    row.appendChild(btn);
+  }
+  return row;
+}
+
+function openIPhoneScopeModal() {
+  openHostModal("iphone-scope", (host, close) => {
+    const card = document.createElement("div");
+    card.className = "modal-card";
+
+    const head = document.createElement("div");
+    head.className = "modal-head";
+    const title = document.createElement("span");
+    title.className = "modal-title";
+    title.textContent = t("ScopeModalTitle");
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "tool-btn";
+    closeBtn.textContent = t("CloseBtn");
+    closeBtn.addEventListener("click", close);
+    head.append(title, closeBtn);
+
+    const draft = {
+      scopeMode: iphoneScopeState.scopeMode,
+      dateFrom: iphoneScopeState.dateFrom,
+      dateTo: iphoneScopeState.dateTo,
+      selectedSubfolders: [...iphoneScopeState.selectedSubfolders],
+      includeUndated: iphoneScopeState.includeUndated
+    };
+
+    const body = document.createElement("div");
+    body.className = "modal-body stack";
+
+    const renderBody = () => {
+      body.innerHTML = "";
+      const pendingCount = (store.pendingItems || []).length;
+
+      const modeStack = document.createElement("div");
+      modeStack.className = "radio-stack";
+      for (const opt of [
+        { val: "all", label: t("ScopeModalFull") },
+        { val: "date", label: t("ScopeModalDateRange") },
+        { val: "folder", label: t("LabelSubfolderFilter") },
+        { val: "manual", label: `${t("ScopeGoogleManual")} (${pendingCount})` }
+      ]) {
+        const row = document.createElement("label");
+        row.className = "check-row";
+        const r = document.createElement("input");
+        r.type = "radio";
+        r.name = "iphoneScopeMode";
+        r.value = opt.val;
+        r.checked = draft.scopeMode === opt.val;
+        r.addEventListener("change", () => {
+          if (!r.checked) return;
+          draft.scopeMode = opt.val;
+          renderBody();
+        });
+        const span = document.createElement("span");
+        span.textContent = opt.label;
+        row.append(r, span);
+        if (opt.val === "manual") {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "tool-btn";
+          btn.textContent = t("BtnViewEditPendingList");
+          btn.addEventListener("click", (e) => {
+            e.preventDefault();
+            openManualModal();
+          });
+          row.appendChild(btn);
+        }
+        modeStack.appendChild(row);
+      }
+      body.appendChild(modeStack);
+
+      if (draft.scopeMode === "date") {
+        const grid = document.createElement("div");
+        grid.className = "grid-2";
+        grid.innerHTML = `
+          <div class="field-group">
+            <label>${escapeHtml(t("LabelDateFrom"))}</label>
+            <input type="date" class="field-input mono" data-role="from" value="${escapeAttr(draft.dateFrom)}" />
+          </div>
+          <div class="field-group">
+            <label>${escapeHtml(t("LabelDateTo"))}</label>
+            <input type="date" class="field-input mono" data-role="to" value="${escapeAttr(draft.dateTo)}" />
+          </div>
+        `;
+        const fromIn = grid.querySelector('[data-role="from"]');
+        const toIn = grid.querySelector('[data-role="to"]');
+        fromIn.addEventListener("change", () => { draft.dateFrom = fromIn.value; renderSummary(); });
+        toIn.addEventListener("change", () => { draft.dateTo = toIn.value; renderSummary(); });
+        body.appendChild(grid);
+
+        body.appendChild(buildDatePresetBar(({ from, to }) => {
+          draft.dateFrom = from;
+          draft.dateTo = to;
+          fromIn.value = from;
+          toIn.value = to;
+          renderSummary();
+        }));
+
+        const undatedRow = document.createElement("div");
+        undatedRow.className = "action-row";
+        for (const u of [
+          { val: true, label: t("ScopeUndatedInclude") },
+          { val: false, label: t("ScopeUndatedSkip") }
+        ]) {
+          const lbl = document.createElement("label");
+          lbl.className = "check-row";
+          const cb = document.createElement("input");
+          cb.type = "radio";
+          cb.name = "iphoneUndated";
+          cb.checked = draft.includeUndated === u.val;
+          cb.addEventListener("change", () => { draft.includeUndated = u.val; renderSummary(); });
+          lbl.append(cb, document.createTextNode(u.label));
+          undatedRow.appendChild(lbl);
+        }
+        body.appendChild(undatedRow);
+      }
+
+      if (draft.scopeMode === "folder") {
+        const fg = document.createElement("div");
+        fg.className = "field-group";
+        const lbl = document.createElement("label");
+        lbl.textContent = t("LabelSubfolderFilter");
+        const inp = document.createElement("input");
+        inp.type = "text";
+        inp.className = "field-input mono";
+        inp.placeholder = "100APPLE, 101APPLE";
+        inp.value = draft.selectedSubfolders.join(", ");
+        inp.addEventListener("input", () => {
+          draft.selectedSubfolders = inp.value.split(",").map((s) => s.trim()).filter(Boolean);
+          renderSummary();
+        });
+        fg.append(lbl, inp);
+        body.appendChild(fg);
+      }
+
+      const sumBox = document.createElement("div");
+      sumBox.className = "inline-status ok";
+      sumBox.dataset.role = "summary";
+      body.appendChild(sumBox);
+      renderSummary();
+    };
+
+    const renderSummary = () => {
+      const box = body.querySelector('[data-role="summary"]');
+      if (!box) return;
+      if (draft.scopeMode === "date") {
+        box.textContent = `${t("ScopeModalDateRange")}: ${draft.dateFrom || "—"} ~ ${draft.dateTo || "—"} · ${draft.includeUndated ? t("ScopeUndatedInclude") : t("ScopeUndatedSkip")}`;
+      } else if (draft.scopeMode === "folder") {
+        box.textContent = draft.selectedSubfolders.length > 0
+          ? `${t("LabelSubfolderFilter")}: ${draft.selectedSubfolders.join(", ")}`
+          : t("ScopeSubfolderFilterOffHint");
+      } else if (draft.scopeMode === "manual") {
+        box.textContent = `${t("ScopeGoogleManual")} (${(store.pendingItems || []).length})`;
+      } else {
+        box.textContent = t("ScopeModalFull");
+      }
+    };
+
+    renderBody();
+
+    const foot = document.createElement("div");
+    foot.className = "modal-foot";
+    const okBtn = document.createElement("button");
+    okBtn.type = "button";
+    okBtn.className = "tool-btn primary";
+    okBtn.textContent = t("BtnConfirm");
+    okBtn.addEventListener("click", () => {
+      Object.assign(iphoneScopeState, draft);
+      renderHero();
+      close();
+    });
+    foot.appendChild(okBtn);
+
+    card.append(head, body, foot);
+    host.appendChild(card);
+  });
+}
+
 function openAndroidScopeModal() {
   openHostModal("android-scope", (host, close) => {
     const card = document.createElement("div");
-    card.className = "modal-card";
+    card.className = "modal-card modal-card-wide";
+
+    const head = document.createElement("div");
+    head.className = "modal-head";
+    const title = document.createElement("span");
+    title.className = "modal-title";
+    title.textContent = t("ScopeModalTitle");
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "tool-btn";
+    closeBtn.textContent = t("CloseBtn");
+    closeBtn.addEventListener("click", close);
+    head.append(title, closeBtn);
+
+    const draft = {
+      scopeMode: androidState.scopeMode || "default",
+      selectedAlbumPaths: [...androidState.selectedAlbumPaths],
+      customAlbumPaths: [...(androidState.customAlbumPaths || [])],
+      includePhotos: androidState.includePhotos,
+      includeVideos: androidState.includeVideos,
+      includeScreenshots: androidState.includeScreenshots,
+      includeHeic: androidState.includeHeic,
+      ignoreSmallImages: androidState.ignoreSmallImages,
+      minImageKb: androidState.minImageKb || 100,
+      includeUndated: androidState.includeUndated !== false,
+      groupByDevice: androidState.groupByDevice,
+      dateFrom: androidState.dateFrom,
+      dateTo: androidState.dateTo
+    };
+
+    const body = document.createElement("div");
+    body.className = "modal-body stack";
+
+    const renderBody = () => {
+      body.innerHTML = "";
+      const pendingCount = (store.pendingItems || []).length;
+
+      // 1. Mode radios (WPF ScopeModalScopeModeHeader)
+      const modeHead = document.createElement("div");
+      modeHead.style.fontWeight = "600";
+      modeHead.textContent = t("ScopeModalScopeModeHeader");
+      body.appendChild(modeHead);
+
+      const modeStack = document.createElement("div");
+      modeStack.className = "radio-stack";
+      for (const opt of [
+        { val: "default", label: t("ScopeModalDefaultMode") },
+        { val: "all", label: t("ScopeModalAllMode") },
+        { val: "date", label: t("ScopeModalDateRange") },
+        { val: "advanced", label: t("ScopeModalAdvanced") },
+        { val: "manual", label: `${t("ScopeGoogleManual")} (${pendingCount})` }
+      ]) {
+        const row = document.createElement("label");
+        row.className = "check-row";
+        const r = document.createElement("input");
+        r.type = "radio";
+        r.name = "androidScopeMode";
+        r.value = opt.val;
+        r.checked = draft.scopeMode === opt.val;
+        r.addEventListener("change", () => {
+          if (!r.checked) return;
+          draft.scopeMode = opt.val;
+          if (opt.val === "default" && androidState.albums.length > 0) {
+            draft.selectedAlbumPaths = androidState.albums.filter((a) => a.isDefaultSelected).map((a) => a.remotePath);
+          } else if (opt.val === "all" && androidState.albums.length > 0) {
+            draft.selectedAlbumPaths = androidState.albums.map((a) => a.remotePath);
+          }
+          renderBody();
+        });
+        const span = document.createElement("span");
+        span.textContent = opt.label;
+        row.append(r, span);
+        if (opt.val === "manual") {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "tool-btn";
+          btn.textContent = t("BtnViewEditPendingList");
+          btn.addEventListener("click", (e) => {
+            e.preventDefault();
+            openManualModal();
+          });
+          row.appendChild(btn);
+        }
+        modeStack.appendChild(row);
+      }
+      body.appendChild(modeStack);
+
+      // Date range + presets when date mode
+      if (draft.scopeMode === "date") {
+        const grid = document.createElement("div");
+        grid.className = "grid-2";
+        grid.innerHTML = `
+          <div class="field-group">
+            <label>${escapeHtml(t("LabelDateFrom"))}</label>
+            <input type="date" class="field-input mono" data-filter="dateFrom" value="${escapeAttr(draft.dateFrom)}" />
+          </div>
+          <div class="field-group">
+            <label>${escapeHtml(t("LabelDateTo"))}</label>
+            <input type="date" class="field-input mono" data-filter="dateTo" value="${escapeAttr(draft.dateTo)}" />
+          </div>
+        `;
+        const fIn = grid.querySelector('[data-filter="dateFrom"]');
+        const tIn = grid.querySelector('[data-filter="dateTo"]');
+        fIn.addEventListener("change", () => { draft.dateFrom = fIn.value; updateSum(); });
+        tIn.addEventListener("change", () => { draft.dateTo = tIn.value; updateSum(); });
+        body.appendChild(grid);
+        body.appendChild(buildDatePresetBar(({ from, to }) => {
+          draft.dateFrom = from;
+          draft.dateTo = to;
+          fIn.value = from;
+          tIn.value = to;
+          updateSum();
+        }));
+      }
+
+      // 2. Albums section (WPF ScopeAlbumHeader + Rescan / Select All / Deselect All + custom path)
+      if (draft.scopeMode !== "manual") {
+        const albBar = document.createElement("div");
+        albBar.className = "action-row";
+        const albTitle = document.createElement("strong");
+        albTitle.textContent = t("ScopeAlbumHeader");
+        const rescanBtn = document.createElement("button");
+        rescanBtn.type = "button";
+        rescanBtn.className = "tool-btn";
+        rescanBtn.textContent = t("BtnRescanAlbums");
+        rescanBtn.disabled = !androidState.host.trim();
+        rescanBtn.addEventListener("click", () => {
+          runCommand(rescanBtn, async () => {
+            await scanAndroidAlbums();
+            draft.selectedAlbumPaths = [...androidState.selectedAlbumPaths];
+            renderBody();
+          });
+        });
+        const selAllBtn = document.createElement("button");
+        selAllBtn.type = "button";
+        selAllBtn.className = "tool-btn";
+        selAllBtn.textContent = t("BtnSelectAllAlbums");
+        selAllBtn.addEventListener("click", () => {
+          draft.scopeMode = "advanced";
+          draft.selectedAlbumPaths = androidState.albums.map((a) => a.remotePath).concat(draft.customAlbumPaths);
+          renderBody();
+        });
+        const deselBtn = document.createElement("button");
+        deselBtn.type = "button";
+        deselBtn.className = "tool-btn";
+        deselBtn.textContent = t("BtnDeselectAllAlbums");
+        deselBtn.addEventListener("click", () => {
+          draft.scopeMode = "advanced";
+          draft.selectedAlbumPaths = [];
+          renderBody();
+        });
+        albBar.append(albTitle, rescanBtn, selAllBtn, deselBtn);
+        body.appendChild(albBar);
+
+        const albumList = document.createElement("div");
+        albumList.className = "recycled-scroll-box stack";
+        const selected = new Set(draft.selectedAlbumPaths);
+        const allAlbums = [
+          ...androidState.albums,
+          ...draft.customAlbumPaths
+            .filter((cp) => !androidState.albums.some((a) => a.remotePath === cp))
+            .map((cp) => ({ remotePath: cp, displayName: cp, fileCount: null, totalSizeText: "" }))
+        ];
+        if (allAlbums.length > 0) {
+          for (const alb of allAlbums) {
+            const label = document.createElement("label");
+            label.className = "check-row";
+            const cb = document.createElement("input");
+            cb.type = "checkbox";
+            cb.checked = selected.has(alb.remotePath);
+            cb.addEventListener("change", () => {
+              draft.scopeMode = "advanced";
+              if (cb.checked) selected.add(alb.remotePath);
+              else selected.delete(alb.remotePath);
+              draft.selectedAlbumPaths = Array.from(selected);
+              updateSum();
+            });
+            const span = document.createElement("span");
+            span.textContent = alb.fileCount !== null
+              ? `${alb.displayName} (${alb.fileCount} · ${alb.totalSizeText})`
+              : alb.displayName;
+            label.append(cb, span);
+            albumList.appendChild(label);
+          }
+        } else {
+          const empty = document.createElement("div");
+          empty.className = "muted-text";
+          empty.textContent = draft.selectedAlbumPaths.join(", ") || "/DCIM/Camera";
+          albumList.appendChild(empty);
+        }
+        body.appendChild(albumList);
+
+        const customRow = document.createElement("div");
+        customRow.className = "inline-form";
+        const customIn = document.createElement("input");
+        customIn.type = "text";
+        customIn.className = "field-input mono grow";
+        customIn.placeholder = "/DCIM/CustomAlbum";
+        const addCustomBtn = document.createElement("button");
+        addCustomBtn.type = "button";
+        addCustomBtn.className = "tool-btn";
+        addCustomBtn.textContent = t("BtnAddCustomAlbumPath");
+        addCustomBtn.addEventListener("click", () => {
+          const val = customIn.value.trim();
+          if (!val) return;
+          if (!draft.customAlbumPaths.includes(val)) draft.customAlbumPaths.push(val);
+          if (!draft.selectedAlbumPaths.includes(val)) draft.selectedAlbumPaths.push(val);
+          draft.scopeMode = "advanced";
+          renderBody();
+        });
+        customRow.append(customIn, addCustomBtn);
+        body.appendChild(customRow);
+
+        // 3. Filters (WPF ScopeFilterHeader)
+        const filtHead = document.createElement("div");
+        filtHead.style.fontWeight = "600";
+        filtHead.textContent = t("ScopeFilterHeader");
+        body.appendChild(filtHead);
+
+        const filters = document.createElement("div");
+        filters.className = "stack";
+        filters.innerHTML = `
+          <label class="check-row"><input type="checkbox" data-filter="ignoreSmallImages" ${draft.ignoreSmallImages ? "checked" : ""} /><span>${escapeHtml(t("ScopeFilterSmallImages"))}</span></label>
+          <div class="range-row">
+            <input type="range" min="10" max="1024" step="10" data-filter="minImageKb" value="${draft.minImageKb}" />
+            <span class="range-val mono" data-role="minKbVal">${draft.minImageKb} KB</span>
+          </div>
+          <label class="check-row"><input type="checkbox" data-filter="includePhotos" ${draft.includePhotos ? "checked" : ""} /><span>${escapeHtml(t("ScopeIncludePhotos"))}</span></label>
+          <label class="check-row"><input type="checkbox" data-filter="includeVideos" ${draft.includeVideos ? "checked" : ""} /><span>${escapeHtml(t("ScopeIncludeVideos"))}</span></label>
+        `;
+        const smallCb = filters.querySelector('[data-filter="ignoreSmallImages"]');
+        const kbSlider = filters.querySelector('[data-filter="minImageKb"]');
+        const kbVal = filters.querySelector('[data-role="minKbVal"]');
+        const pCb = filters.querySelector('[data-filter="includePhotos"]');
+        const vCb = filters.querySelector('[data-filter="includeVideos"]');
+        smallCb.addEventListener("change", () => { draft.ignoreSmallImages = smallCb.checked; updateSum(); });
+        kbSlider.addEventListener("input", () => { draft.minImageKb = Number(kbSlider.value) || 100; kbVal.textContent = `${draft.minImageKb} KB`; updateSum(); });
+        pCb.addEventListener("change", () => { draft.includePhotos = pCb.checked; updateSum(); });
+        vCb.addEventListener("change", () => { draft.includeVideos = vCb.checked; updateSum(); });
+        body.appendChild(filters);
+      }
+
+      const sumBox = document.createElement("div");
+      sumBox.className = "inline-status ok";
+      sumBox.dataset.role = "summary";
+      body.appendChild(sumBox);
+      updateSum();
+    };
+
+    const updateSum = () => {
+      const box = body.querySelector('[data-role="summary"]');
+      if (!box) return;
+      const parts = [draft.scopeMode];
+      if (draft.scopeMode === "date") parts.push(`${draft.dateFrom || "—"} ~ ${draft.dateTo || "—"}`);
+      if (draft.scopeMode !== "manual") parts.push(`${draft.selectedAlbumPaths.length} ${t("FieldAlbums")}`);
+      if (draft.ignoreSmallImages) parts.push(`≥${draft.minImageKb} KB`);
+      box.textContent = parts.join(" · ");
+    };
+
+    renderBody();
+
+    const foot = document.createElement("div");
+    foot.className = "modal-foot";
+    const doneBtn = document.createElement("button");
+    doneBtn.type = "button";
+    doneBtn.className = "tool-btn primary";
+    doneBtn.textContent = t("BtnConfirm");
+    doneBtn.addEventListener("click", () => {
+      Object.assign(androidState, draft);
+      renderHero();
+      close();
+    });
+    foot.appendChild(doneBtn);
+
+    card.append(head, body, foot);
+    host.appendChild(card);
+  });
+}
+
+function openWirelessScopeModal() {
+  const pairingId = selectedWirelessPeerId || "default";
+  openHostModal("wireless-scope", (host, close) => {
+    const card = document.createElement("div");
+    card.className = "modal-card modal-card-wide";
 
     const head = document.createElement("div");
     head.className = "modal-head";
@@ -1225,83 +1910,215 @@ function openAndroidScopeModal() {
     const body = document.createElement("div");
     body.className = "modal-body stack";
 
-    const albumList = document.createElement("div");
-    albumList.className = "stack";
-    if (androidState.albums.length > 0) {
-      const selected = new Set(androidState.selectedAlbumPaths);
-      for (const alb of androidState.albums) {
-        const label = document.createElement("label");
-        label.className = "check-row";
-        const cb = document.createElement("input");
-        cb.type = "checkbox";
-        cb.checked = selected.has(alb.remotePath);
-        cb.addEventListener("change", () => {
-          if (cb.checked) selected.add(alb.remotePath);
-          else selected.delete(alb.remotePath);
-          androidState.selectedAlbumPaths = Array.from(selected);
-        });
-        const span = document.createElement("span");
-        span.textContent = `${alb.displayName} (${alb.fileCount} · ${alb.totalSizeText})`;
-        label.append(cb, span);
-        albumList.appendChild(label);
-      }
-    } else {
-      const grp = document.createElement("div");
-      grp.className = "field-group";
-      grp.innerHTML = `
-        <label>${escapeHtml(t("FieldAlbums"))}</label>
-        <input type="text" class="field-input mono" data-role="customAlbums" value="${escapeAttr(androidState.selectedAlbumPaths.join(", "))}" />
-      `;
-      albumList.appendChild(grp);
-    }
+    const draft = {
+      mode: wirelessScopeState.mode || "default",
+      albums: [...(wirelessScopeState.albums || [])],
+      dateEnabled: Boolean(wirelessScopeState.dateEnabled),
+      from: wirelessScopeState.from || "",
+      to: wirelessScopeState.to || "",
+      photos: wirelessScopeState.photos !== false,
+      videos: wirelessScopeState.videos !== false,
+      ignoreSmallImages: wirelessScopeState.ignoreSmallImages !== false,
+      minImageKb: wirelessScopeState.minImageKb || 100,
+      filterCache: wirelessScopeState.filterCache !== false
+    };
+    let catalog = wirelessScopeState.catalog;
 
-    const filters = document.createElement("div");
-    filters.className = "stack";
-    filters.innerHTML = `
-      <label class="check-row"><input type="checkbox" data-filter="includePhotos" ${androidState.includePhotos ? "checked" : ""} /><span>${escapeHtml(t("ScopeIncludePhotos"))}</span></label>
-      <label class="check-row"><input type="checkbox" data-filter="includeVideos" ${androidState.includeVideos ? "checked" : ""} /><span>${escapeHtml(t("ScopeIncludeVideos"))}</span></label>
-      <label class="check-row"><input type="checkbox" data-filter="includeScreenshots" ${androidState.includeScreenshots ? "checked" : ""} /><span>${escapeHtml(t("FilterScreenshots"))}</span></label>
-      <label class="check-row"><input type="checkbox" data-filter="includeHeic" ${androidState.includeHeic ? "checked" : ""} /><span>HEIC / HEIF</span></label>
-      <label class="check-row"><input type="checkbox" data-filter="groupByDevice" ${androidState.groupByDevice ? "checked" : ""} /><span>${escapeHtml(t("SettingsSubdirDeviceOption"))}</span></label>
-      <div class="grid-2">
-        <div class="field-group">
-          <label>${escapeHtml(t("FieldDateFrom"))}</label>
-          <input type="date" class="field-input" data-filter="dateFrom" value="${escapeAttr(androidState.dateFrom)}" />
-        </div>
-        <div class="field-group">
-          <label>${escapeHtml(t("FieldDateTo"))}</label>
-          <input type="date" class="field-input" data-filter="dateTo" value="${escapeAttr(androidState.dateTo)}" />
-        </div>
-      </div>
-    `;
+    const pushPreview = async () => {
+      try {
+        const res = await wirelessApi.saveScope(pairingId, {
+          mode: draft.mode,
+          albums: draft.albums,
+          dateEnabled: draft.dateEnabled,
+          from: draft.from || null,
+          to: draft.to || null,
+          photos: draft.photos,
+          videos: draft.videos,
+          ignoreSmallImages: draft.ignoreSmallImages,
+          minImageKb: draft.minImageKb,
+          filterCache: draft.filterCache
+        });
+        if (res?.catalog) catalog = res.catalog;
+        Object.assign(wirelessScopeState, draft, { catalog });
+        renderBody();
+      } catch (err) {
+        showToast(err?.message || tError(err?.code), "err");
+      }
+    };
+
+    const renderBody = () => {
+      body.innerHTML = "";
+      const modeRow = document.createElement("div");
+      modeRow.className = "form-row";
+      const modeLbl = document.createElement("label");
+      modeLbl.textContent = t("ScopeModalScopeModeHeader");
+      const modeSel = document.createElement("select");
+      modeSel.className = "field-select";
+      for (const m of [
+        { val: "default", label: t("PairDefault") },
+        { val: "all", label: t("ScopeModalAllMode") },
+        { val: "date", label: t("ScopeModalDateRange") },
+        { val: "advanced", label: t("PairAdvanced") }
+      ]) {
+        const o = document.createElement("option");
+        o.value = m.val;
+        o.textContent = m.label;
+        o.selected = draft.mode === m.val;
+        modeSel.appendChild(o);
+      }
+      modeSel.addEventListener("change", () => {
+        draft.mode = modeSel.value;
+        if (draft.mode === "date") draft.dateEnabled = true;
+        renderBody();
+        pushPreview();
+      });
+      modeRow.append(modeLbl, modeSel);
+      body.appendChild(modeRow);
+
+      const dateCbRow = document.createElement("label");
+      dateCbRow.className = "check-row";
+      const dateCb = document.createElement("input");
+      dateCb.type = "checkbox";
+      dateCb.checked = draft.dateEnabled;
+      dateCb.addEventListener("change", () => {
+        draft.dateEnabled = dateCb.checked;
+        renderBody();
+        pushPreview();
+      });
+      dateCbRow.append(dateCb, document.createTextNode(t("ScopeModalDateRange")));
+      body.appendChild(dateCbRow);
+
+      if (draft.dateEnabled) {
+        const grid = document.createElement("div");
+        grid.className = "grid-2";
+        grid.innerHTML = `
+          <div class="field-group">
+            <label>${escapeHtml(t("LabelDateFrom"))}</label>
+            <input type="date" class="field-input mono" data-role="wFrom" value="${escapeAttr(draft.from)}" />
+          </div>
+          <div class="field-group">
+            <label>${escapeHtml(t("LabelDateTo"))}</label>
+            <input type="date" class="field-input mono" data-role="wTo" value="${escapeAttr(draft.to)}" />
+          </div>
+        `;
+        const fIn = grid.querySelector('[data-role="wFrom"]');
+        const tIn = grid.querySelector('[data-role="wTo"]');
+        fIn.addEventListener("change", () => { draft.from = fIn.value; pushPreview(); });
+        tIn.addEventListener("change", () => { draft.to = tIn.value; pushPreview(); });
+        body.appendChild(grid);
+        body.appendChild(buildDatePresetBar(({ from, to }, key) => {
+          draft.from = from;
+          draft.to = to;
+          if (key === "clear") draft.dateEnabled = false;
+          renderBody();
+          pushPreview();
+        }));
+      }
+
+      // Albums from phone catalog
+      const albHead = document.createElement("div");
+      albHead.className = "action-row";
+      const albTitle = document.createElement("strong");
+      albTitle.textContent = t("ScopeAlbumHeader");
+      const refreshAlbBtn = document.createElement("button");
+      refreshAlbBtn.type = "button";
+      refreshAlbBtn.className = "tool-btn";
+      refreshAlbBtn.textContent = t("PairRefresh");
+      refreshAlbBtn.addEventListener("click", () => runCommand(refreshAlbBtn, pushPreview));
+      const allBtn = document.createElement("button");
+      allBtn.type = "button";
+      allBtn.className = "tool-btn";
+      allBtn.textContent = t("BtnSelectAllAlbums");
+      allBtn.addEventListener("click", () => {
+        draft.mode = "advanced";
+        draft.albums = (catalog?.albums || []).map((a) => a.id);
+        renderBody();
+        pushPreview();
+      });
+      const noneBtn = document.createElement("button");
+      noneBtn.type = "button";
+      noneBtn.className = "tool-btn";
+      noneBtn.textContent = t("BtnDeselectAllAlbums");
+      noneBtn.addEventListener("click", () => {
+        draft.mode = "advanced";
+        draft.albums = [];
+        renderBody();
+        pushPreview();
+      });
+      albHead.append(albTitle, refreshAlbBtn, allBtn, noneBtn);
+      body.appendChild(albHead);
+
+      const albBox = document.createElement("div");
+      albBox.className = "recycled-scroll-box stack";
+      const phoneAlbums = catalog?.albums || [];
+      if (phoneAlbums.length > 0) {
+        const set = new Set(draft.albums);
+        for (const a of phoneAlbums) {
+          const lbl = document.createElement("label");
+          lbl.className = "check-row";
+          const cb = document.createElement("input");
+          cb.type = "checkbox";
+          cb.checked = draft.mode === "default" ? a.isDefault : draft.mode === "advanced" ? set.has(a.id) : true;
+          cb.addEventListener("change", () => {
+            draft.mode = "advanced";
+            if (cb.checked) set.add(a.id);
+            else set.delete(a.id);
+            draft.albums = Array.from(set);
+            pushPreview();
+          });
+          lbl.append(cb, document.createTextNode(`${a.name} (${a.count})`));
+          albBox.appendChild(lbl);
+        }
+      } else {
+        const muted = document.createElement("div");
+        muted.className = "muted-text";
+        muted.textContent = t("PairNoDevices");
+        albBox.appendChild(muted);
+      }
+      body.appendChild(albBox);
+
+      // Media filters
+      const filt = document.createElement("div");
+      filt.className = "stack";
+      filt.innerHTML = `
+        <label class="check-row"><input type="checkbox" data-w="photos" ${draft.photos ? "checked" : ""} /><span>${escapeHtml(t("ScopeIncludePhotos"))}</span></label>
+        <label class="check-row"><input type="checkbox" data-w="videos" ${draft.videos ? "checked" : ""} /><span>${escapeHtml(t("ScopeIncludeVideos"))}</span></label>
+        <label class="check-row"><input type="checkbox" data-w="small" ${draft.ignoreSmallImages ? "checked" : ""} /><span>${escapeHtml(t("PairSmallImages"))}</span></label>
+        <label class="check-row"><input type="checkbox" data-w="cache" ${draft.filterCache ? "checked" : ""} /><span>${escapeHtml(t("PairFilterCache"))}</span></label>
+      `;
+      filt.querySelector('[data-w="photos"]').addEventListener("change", (e) => { draft.photos = e.target.checked; pushPreview(); });
+      filt.querySelector('[data-w="videos"]').addEventListener("change", (e) => { draft.videos = e.target.checked; pushPreview(); });
+      filt.querySelector('[data-w="small"]').addEventListener("change", (e) => { draft.ignoreSmallImages = e.target.checked; pushPreview(); });
+      filt.querySelector('[data-w="cache"]').addEventListener("change", (e) => { draft.filterCache = e.target.checked; pushPreview(); });
+      body.appendChild(filt);
+
+      const sumBox = document.createElement("div");
+      sumBox.className = catalog?.error ? "inline-status err" : "inline-status ok";
+      sumBox.textContent = catalog?.error || formatWirelessScopeSummary();
+      body.appendChild(sumBox);
+    };
+
+    renderBody();
+    wirelessApi.getScope(pairingId).then((res) => {
+      if (res?.scope) Object.assign(draft, res.scope);
+      if (res?.catalog) catalog = res.catalog;
+      Object.assign(wirelessScopeState, draft, { catalog });
+      renderBody();
+    }).catch(() => {});
 
     const foot = document.createElement("div");
     foot.className = "modal-foot";
-    const doneBtn = document.createElement("button");
-    doneBtn.type = "button";
-    doneBtn.className = "tool-btn primary";
-    doneBtn.textContent = t("BtnDone");
-    doneBtn.addEventListener("click", () => {
-      const customInput = albumList.querySelector('[data-role="customAlbums"]');
-      if (customInput) {
-        androidState.selectedAlbumPaths = customInput.value
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean);
-      }
-      androidState.includePhotos = filters.querySelector('[data-filter="includePhotos"]').checked;
-      androidState.includeVideos = filters.querySelector('[data-filter="includeVideos"]').checked;
-      androidState.includeScreenshots = filters.querySelector('[data-filter="includeScreenshots"]').checked;
-      androidState.includeHeic = filters.querySelector('[data-filter="includeHeic"]').checked;
-      androidState.groupByDevice = filters.querySelector('[data-filter="groupByDevice"]').checked;
-      androidState.dateFrom = filters.querySelector('[data-filter="dateFrom"]').value;
-      androidState.dateTo = filters.querySelector('[data-filter="dateTo"]').value;
+    const okBtn = document.createElement("button");
+    okBtn.type = "button";
+    okBtn.className = "tool-btn primary";
+    okBtn.textContent = t("BtnConfirm");
+    okBtn.addEventListener("click", async () => {
+      await pushPreview();
       renderHero();
       close();
     });
-    foot.appendChild(doneBtn);
+    foot.appendChild(okBtn);
 
-    body.append(albumList, filters);
     card.append(head, body, foot);
     host.appendChild(card);
   });

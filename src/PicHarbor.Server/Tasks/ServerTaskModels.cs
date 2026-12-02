@@ -93,6 +93,11 @@ public sealed record StartAndroidBackupRequest(
     bool IncludeVideos = true,
     bool IncludeScreenshots = true,
     bool IncludeHeic = true,
+    bool IgnoreSmallImages = true,
+    int MinImageKb = 100,
+    string? ScopeMode = null,
+    bool IncludeUndated = true,
+    List<string>? TargetRelativePaths = null,
     DateTimeOffset? DateFrom = null,
     DateTimeOffset? DateTo = null);
 
@@ -118,7 +123,13 @@ public sealed record StartIPhoneBackupRequest(
     string? LibraryId = null,
     string? DeviceSubdir = null,
     string? OrganizeScheme = null,
-    bool? GroupByDevice = null);
+    bool? GroupByDevice = null,
+    string? ScopeMode = null,
+    DateTimeOffset? DateFrom = null,
+    DateTimeOffset? DateTo = null,
+    List<string>? SelectedSubfolders = null,
+    List<string>? TargetRelativePaths = null,
+    bool IncludeUndated = true);
 
 public sealed record StartIPhoneSyncRequest(
     string? LibraryId = null,
