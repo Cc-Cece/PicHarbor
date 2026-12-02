@@ -106,18 +106,36 @@ internal static class Program
             this.readyFile = readyFile;
 
             Text = "PicHarbor - Google Sign-in";
-            Rectangle workArea = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1280, 900);
-            Width = Math.Min(680, Math.Max(540, workArea.Width - 40));
-            Height = Math.Min(800, Math.Max(640, workArea.Height - 40));
-            MinimumSize = new Size(Math.Min(540, Width), Math.Min(640, Height));
-            StartPosition = FormStartPosition.CenterScreen;
+            Screen activeScreen = Screen.FromPoint(Cursor.Position) ?? Screen.PrimaryScreen ?? Screen.AllScreens[0];
+            Rectangle workArea = activeScreen.WorkingArea;
+            float dpiScale = Math.Max(1.0f, DeviceDpi / 96f);
+
+            int margin = (int)Math.Round(32 * dpiScale);
+            int maxWorkWidth = Math.Max(400, workArea.Width - margin);
+            int maxWorkHeight = Math.Max(480, workArea.Height - margin);
+
+            int minWidth = Math.Min((int)Math.Round(560 * dpiScale), maxWorkWidth);
+            int maxWidth = Math.Min((int)Math.Round(1100 * dpiScale), maxWorkWidth);
+            int minHeight = Math.Min((int)Math.Round(660 * dpiScale), maxWorkHeight);
+            int maxHeight = Math.Min((int)Math.Round(1050 * dpiScale), maxWorkHeight);
+
+            int targetWidth = (int)Math.Round(workArea.Width * 0.48);
+            int targetHeight = (int)Math.Round(workArea.Height * 0.84);
+
+            Width = Math.Clamp(targetWidth, minWidth, Math.Max(minWidth, maxWidth));
+            Height = Math.Clamp(targetHeight, minHeight, Math.Max(minHeight, maxHeight));
+            MinimumSize = new Size(Math.Min(minWidth, Width), Math.Min(minHeight, Height));
+            StartPosition = FormStartPosition.Manual;
+            Location = new Point(
+                workArea.Left + Math.Max(0, (workArea.Width - Width) / 2),
+                workArea.Top + Math.Max(0, (workArea.Height - Height) / 2));
             MinimizeBox = true;
             MaximizeBox = true;
 
             statusLabel = new Label
             {
                 Dock = DockStyle.Bottom,
-                Height = 26,
+                Height = (int)Math.Round(26 * dpiScale),
                 TextAlign = ContentAlignment.MiddleLeft,
                 Padding = new Padding(10, 0, 10, 0),
                 BackColor = Color.FromArgb(245, 247, 250),

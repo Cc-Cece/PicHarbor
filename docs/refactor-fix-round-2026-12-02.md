@@ -140,7 +140,10 @@ WPF 应用锁（Vault）通过 `AclEngine` 收回用户 ACE 后，.NET 的 `File
   - 清理 `ServerPreferences.GooglePhotosLoginMethod`、`SettingsEndpoints` 校验与前端登录方式下拉框及对应 3 个三语键；非 Windows 平台无 WebView2 时直接呈现手动粘贴 `oauth_token` 兜底，不再出现不可用的路线选项。
 
 ### 2. WebView2 登录窗口默认尺寸优化
-- 参考 WPF `GoogleLoginWindow.xaml`（`Width="680" Height="800" MinWidth="540" MinHeight="640"`），将 `PicHarbor.WebView2LoginHost` 默认窗口尺寸由 `480×720` 提升至 `680×800`（并按屏幕工作区自动夹紧，最小 `540×640`），打开即可完整操作登录表单。
+- 初始参照 WPF `GoogleLoginWindow.xaml`（`Width="680" Height="800"`）设置固定像素尺寸，但在高 DPI 屏幕下 WinForms 的 `Width`/`Height` 为物理像素而非 WPF 的逻辑 DIP，观感偏小且不同分辨率下比例不一致。
+- **13:47 按比例再优化**：
+  - `PicHarbor.WebView2LoginHost.csproj` 显式启用 `<ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>`。
+  - `GoogleWebView2LoginForm` 改为读取鼠标所在屏幕（`Screen.FromPoint(Cursor.Position)`）的工作区尺寸，按 **宽 48% × 高 84%** 比例计算目标窗口大小，并按当前显示器 `DeviceDpi / 96` 对逻辑最小/最大边界（宽 `560–1100` DIP、高 `660–1050` DIP）及工作区留白（`32` DIP）做钳制，同时在当前屏幕工作区内居中打开；底部状态栏高度同步按 DPI 缩放，保证不同分辨率与系统缩放下比例一致、表单完整清晰且不溢出。
 
 ### 3. 查看器 LIVE 按钮悬浮配色修复
 - 原因：`.tool-btn:hover:not(:disabled)` 优先级高于 `.lb-live-btn.active`，鼠标悬浮激活态 LIVE 按钮时背景被覆写为浅色 `--control-hover-bg` 而文字保持白色，造成浅底浅字。
