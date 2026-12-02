@@ -111,12 +111,7 @@
   "FieldThreads": "并发数",
   "GoogleAccountTitle": "Google 账号",
   "BtnGoogleLoginSwitch": "登录 / 切换账号",
-  "BtnOpenGoogleAuth": "打开 Google 授权页",
-  "BtnBookmarklet": "获取 oauth_token（拖到书签栏）",
   "BookmarkletHint": "将按钮拖到书签栏，在 Google 授权页登录后点击即可提取 oauth_token，或从开发者工具 Application > Cookies 复制粘贴。",
-  "BookmarkletCopied": "已复制 oauth_token，请返回 PicHarbor 粘贴。",
-  "BookmarkletPrompt": "复制以下 oauth_token：",
-  "BookmarkletHttpOnly": "当前 oauth_token 为 HttpOnly Cookie，脚本无法直接读取。请按 F12 打开开发者工具 → Application → Cookies → accounts.google.com 复制 oauth_token。",
   "FieldGoogleCredential": "粘贴 oauth_token Cookie 或 auth_data",
   "BtnVerifyAndSave": "验证并保存",
   "BtnTestSaveProxy": "测试并保存",
@@ -422,5 +417,8 @@
     "ATTACHMENT_TOO_LARGE": "附件超过 5 MB 限制",
     "TOO_MANY_ATTACHMENTS": "附件数量超出上限",
     "UNKNOWN": "请求失败"
-  }
+  },
+  "Loading": "加载中…",
+  "OfferTitle": "收到无线传输请求",
+  "WebLoginHelperSteps": "1. 下载并打开对应系统的登录小工具  2. 登录 Google 账号并复制令牌  3. 粘贴到下方输入框完成授权"
 }

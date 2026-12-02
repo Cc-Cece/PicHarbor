@@ -111,12 +111,7 @@
   "FieldThreads": "併發數",
   "GoogleAccountTitle": "Google 帳號",
   "BtnGoogleLoginSwitch": "登入 / 切換帳號",
-  "BtnOpenGoogleAuth": "開啟 Google 授權頁",
-  "BtnBookmarklet": "取得 oauth_token（拖到書籤列）",
   "BookmarkletHint": "將按鈕拖到書籤列，喺 Google 授權頁登入後點擊提取 oauth_token，或由開發者工具 Application > Cookies 複製貼上。",
-  "BookmarkletCopied": "已複製 oauth_token，請返回 PicHarbor 貼上。",
-  "BookmarkletPrompt": "複製以下 oauth_token：",
-  "BookmarkletHttpOnly": "目前 oauth_token 係 HttpOnly Cookie，腳本無法直接讀取。請按 F12 開啟開發者工具 → Application → Cookies → accounts.google.com 複製 oauth_token。",
   "FieldGoogleCredential": "貼上 oauth_token Cookie 或 auth_data",
   "BtnVerifyAndSave": "驗證並儲存",
   "BtnTestSaveProxy": "測試並儲存",
@@ -422,5 +417,8 @@
     "ATTACHMENT_TOO_LARGE": "附件超過 5 MB 限制",
     "TOO_MANY_ATTACHMENTS": "附件數量超出上限",
     "UNKNOWN": "請求失敗"
-  }
+  },
+  "Loading": "載入中…",
+  "OfferTitle": "收到無線傳輸請求",
+  "WebLoginHelperSteps": "1. 下載並開啟對應系統的登入小工具  2. 登入 Google 帳戶並複製權杖  3. 貼到下方輸入框完成授權"
 }
