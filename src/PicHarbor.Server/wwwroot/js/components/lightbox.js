@@ -1,6 +1,7 @@
 import { fsApi, libraryApi } from "../api.js";
 import { t, tError } from "../i18n.js";
 import { store } from "../shell-store.js";
+import { icon } from "./icons.js";
 import { showToast } from "./modal-stack.js";
 
 const HEIC_RE = /\.(heic|heif)$/i;
@@ -9,14 +10,14 @@ const ZOOM_STEP = 1.25;
 const MIN_SCALE = 0.2;
 const MAX_SCALE = 8;
 
-const ICON_PLAY = `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>`;
-const ICON_PAUSE = `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>`;
-const ICON_MUTED = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>`;
-const ICON_UNMUTED = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>`;
-const ICON_ROTATE_LEFT = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>`;
-const ICON_ROTATE_RIGHT = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>`;
-const ICON_ZOOM_OUT = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/></svg>`;
-const ICON_ZOOM_IN = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>`;
+const ICON_PLAY = icon("play", "sm");
+const ICON_PAUSE = icon("pause", "sm");
+const ICON_MUTED = icon("mute", "sm");
+const ICON_UNMUTED = icon("volume", "sm");
+const ICON_ROTATE_LEFT = icon("rotate-l", "sm");
+const ICON_ROTATE_RIGHT = icon("rotate-r", "sm");
+const ICON_ZOOM_OUT = icon("zoom-out", "sm");
+const ICON_ZOOM_IN = icon("zoom-in", "sm");
 
 let cachedHevcSupport = null;
 
@@ -522,8 +523,9 @@ class LightboxController {
     this.els.close.textContent = t("BtnBack");
     this.els.title.textContent = item.fileName || item.relativePath;
     this.els.counter.textContent = `${this.index + 1} / ${this.items.length}`;
+    const itemRootId = item.rootId || this.libraryId;
     this.els.download.textContent = t("BtnDownloadOriginal");
-    this.els.download.href = libraryApi.fileUrl(this.libraryId, item.relativePath);
+    this.els.download.href = libraryApi.fileUrl(itemRootId, item.relativePath);
     this.els.download.setAttribute("download", item.fileName || "");
     this.els.copyPath.textContent = t("BtnCopyPath");
     this.els.propsToggle.textContent = t("PropHeader");
@@ -567,12 +569,13 @@ class LightboxController {
       v.loop = false;
       v.muted = this.previewMuted;
       v.preload = "auto";
-      v.poster = libraryApi.thumbUrl(this.libraryId, item.relativePath, "lg");
+      const itemRootId = item.rootId || this.libraryId;
+      v.poster = libraryApi.thumbUrl(itemRootId, item.relativePath, "lg");
       this.els.scrub.value = "0";
       this.els.scrub.max = "1";
       this.els.time.textContent = "0:00 / 0:00";
       this.els.playPause.innerHTML = ICON_PAUSE;
-      this.cleanupVideo = bindVideoCompatFallback(v, libraryApi.streamUrl(this.libraryId, item.relativePath));
+      this.cleanupVideo = bindVideoCompatFallback(v, libraryApi.streamUrl(itemRootId, item.relativePath));
       v.play().catch(() => {
         if (!v.muted) {
           v.muted = true;
@@ -588,12 +591,13 @@ class LightboxController {
       img.classList.remove("hidden");
       img.alt = "";
       const isHeic = HEIC_RE.test(item.relativePath);
+      const itemRootId = item.rootId || this.libraryId;
       const primarySrc = isHeic
-        ? libraryApi.thumbUrl(this.libraryId, item.relativePath, "xl")
-        : libraryApi.fileUrl(this.libraryId, item.relativePath);
+        ? libraryApi.thumbUrl(itemRootId, item.relativePath, "xl")
+        : libraryApi.fileUrl(itemRootId, item.relativePath);
       img.onerror = () => {
-        if (!isHeic && img.src !== libraryApi.thumbUrl(this.libraryId, item.relativePath, "xl")) {
-          img.src = libraryApi.thumbUrl(this.libraryId, item.relativePath, "xl");
+        if (!isHeic && img.src !== libraryApi.thumbUrl(itemRootId, item.relativePath, "xl")) {
+          img.src = libraryApi.thumbUrl(itemRootId, item.relativePath, "xl");
           return;
         }
         if (isHeic && store.settings?.capabilities && store.settings.capabilities.libheif === false) {
@@ -631,7 +635,7 @@ class LightboxController {
       const img = document.createElement("img");
       img.loading = "lazy";
       img.decoding = "async";
-      img.src = libraryApi.thumbUrl(this.libraryId, item.relativePath, "sm");
+      img.src = item.isOffline ? "" : libraryApi.thumbUrl(item.rootId || this.libraryId, item.relativePath, "sm");
       img.alt = "";
       btn.appendChild(img);
       btn.addEventListener("click", () => this.jump(idx));
@@ -654,11 +658,12 @@ class LightboxController {
   async #loadProps() {
     const item = this.items[this.index];
     if (!item) return;
-    const cacheKey = `${this.libraryId}:${item.relativePath}`;
+    const itemRootId = item.rootId || this.libraryId;
+    const cacheKey = `${itemRootId}:${item.relativePath}`;
     let meta = this.propsCache.get(cacheKey);
     if (!meta) {
       try {
-        meta = await libraryApi.getItem(this.libraryId, item.relativePath);
+        meta = await libraryApi.getItem(itemRootId, item.relativePath);
         this.propsCache.set(cacheKey, meta);
       } catch (_) {
         meta = item;

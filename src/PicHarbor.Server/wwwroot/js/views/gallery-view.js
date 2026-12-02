@@ -1,6 +1,7 @@
 import { fsApi, libraryApi, runCommand } from "../api.js";
 import { applyDom, getLocale, t, tError } from "../i18n.js";
 import { store } from "../shell-store.js";
+import { icon } from "../components/icons.js";
 import { bindVideoCompatFallback, openLightbox } from "../components/lightbox.js";
 import { openManualModal } from "../components/manual-modal.js";
 import { showToast } from "../components/modal-stack.js";
@@ -85,8 +86,12 @@ function defaultDimensionsForItem(item) {
 function mapApiItemToAlbumPhoto(libraryId, item) {
   const ext = (item.fileName || item.relativePath || "").split(".").pop()?.toUpperCase() || "IMG";
   const dims = defaultDimensionsForItem(item);
+  const itemRootId = item.rootId || libraryId;
+  const offline = Boolean(item.isOffline);
   return {
     id: item.selectionKey || item.relativePath,
+    rootId: itemRootId,
+    archiveRoot: item.archiveRoot || "",
     selectionKey: item.selectionKey || item.relativePath,
     relativePath: item.relativePath,
     fileName: item.fileName,
@@ -99,14 +104,15 @@ function mapApiItemToAlbumPhoto(libraryId, item) {
     deviceName: item.deviceName || "",
     gpsCoordinates: item.gpsCoordinates || "",
     isLivePhoto: Boolean(item.isLivePhoto),
-    liveVideo: item.liveVideo || null,
+    liveVideo: offline ? null : (item.liveVideo || null),
     isVideo: item.mediaType === "video",
-    isOffline: Boolean(item.isOffline),
-    format: ext,
+    isOffline: offline,
+    availability: item.availability || (offline ? "offline" : "available"),
+    format: offline ? `${ext} · ${t("LibraryOffline")}` : ext,
     width: dims.width,
     height: dims.height,
-    thumbUrl: libraryApi.thumbUrl(libraryId, item.relativePath, "md"),
-    url: libraryApi.thumbUrl(libraryId, item.relativePath, "xl"),
+    thumbUrl: offline ? "" : libraryApi.thumbUrl(itemRootId, item.relativePath, "md"),
+    url: offline ? "" : libraryApi.thumbUrl(itemRootId, item.relativePath, "xl"),
     isPending: store.isPending(item)
   };
 }
@@ -151,14 +157,15 @@ export function initGalleryView() {
   let activeLiveTileEl = null;
   let liveLongPressTimer = null;
   let archiveBannerKey = "";
+  let offlineRoots = [];
 
   // Build Sidebar DOM
   sidebar.innerHTML = `
     <div class="side-head" data-i18n="GalleryNavHeader"></div>
-    <button type="button" class="side-item active" data-gallery-cat="all" data-i18n="CatAll"></button>
-    <button type="button" class="side-item" data-gallery-cat="video" data-i18n="CatVideos"></button>
-    <button type="button" class="side-item" data-gallery-cat="photo" data-i18n="CatPhotosLive"></button>
-    <button type="button" class="side-item" data-gallery-cat="screenshot" data-i18n="CatScreenshots"></button>
+    <button type="button" class="side-item active" data-gallery-cat="all">${icon("gallery", "sm")}<span data-i18n="CatAll"></span></button>
+    <button type="button" class="side-item" data-gallery-cat="video">${icon("video", "sm")}<span data-i18n="CatVideos"></span></button>
+    <button type="button" class="side-item" data-gallery-cat="photo">${icon("gallery", "sm")}<span data-i18n="CatPhotosLive"></span></button>
+    <button type="button" class="side-item" data-gallery-cat="screenshot">${icon("phone", "sm")}<span data-i18n="CatScreenshots"></span></button>
     <button type="button" class="side-item" data-gallery-cat="pending" id="galCatPendingBtn"></button>
     <div class="side-spacer"></div>
     <div class="side-foot stack">
@@ -305,14 +312,26 @@ export function initGalleryView() {
   function renderLibrarySwitcher() {
     if (!els.libSwitcherWrap || !els.libSelect) return;
     const roots = store.settings.roots || [];
-    if (roots.length <= 1) {
+    // Q4: Group roots by logical LibraryId; hide switcher when all roots belong to 1 library.
+    const byGroup = new Map();
+    for (const r of roots) {
+      const gid = r.libraryGroupId || r.id;
+      if (!byGroup.has(gid)) {
+        byGroup.set(gid, r);
+      } else if (r.isPrimary) {
+        byGroup.set(gid, r);
+      }
+    }
+    const groups = Array.from(byGroup.values());
+    if (groups.length <= 1) {
       els.libSwitcherWrap.classList.add("hidden");
+      state.selectedLibraryId = null;
       return;
     }
     els.libSwitcherWrap.classList.remove("hidden");
-    const activeId = state.selectedLibraryId || store.primaryRootId || roots[0]?.id || "";
+    const activeId = state.selectedLibraryId || store.primaryRootId || groups[0]?.id || "";
     els.libSelect.innerHTML = "";
-    for (const r of roots) {
+    for (const r of groups) {
       const opt = document.createElement("option");
       opt.value = r.id;
       opt.textContent = r.name || r.rootPath;
@@ -327,7 +346,7 @@ export function initGalleryView() {
     const caps = store.settings?.capabilities;
     const missingDecoder = caps && (caps.libheif === false || caps.ffmpeg === false);
 
-    if (!archiveBannerKey && !missingDecoder) {
+    if (!archiveBannerKey && offlineRoots.length === 0 && !missingDecoder) {
       els.archiveBanner.classList.add("hidden");
       return;
     }
@@ -346,6 +365,10 @@ export function initGalleryView() {
         unlockBtn.addEventListener("click", () => openVaultUnlockOverlay());
         els.archiveBanner.appendChild(unlockBtn);
       }
+    } else if (offlineRoots.length > 0) {
+      const msg = document.createElement("span");
+      msg.textContent = `${t("LibraryOffline")}: ${offlineRoots.join(", ")}`;
+      els.archiveBanner.appendChild(msg);
     } else if (missingDecoder) {
       const parts = [];
       if (caps.libheif === false) parts.push(t("DecoderMissingLibHeif"));
@@ -447,6 +470,14 @@ export function initGalleryView() {
         onClick: (it) => store.togglePending(it, state.libraryId)
       });
     }
+    if (item.isOffline) {
+      list.push({
+        id: "badge-offline",
+        corner: "topLeft",
+        className: "gal-badge gal-badge-meta",
+        content: t("LibraryOffline")
+      });
+    }
     if (item.isLivePhoto) {
       list.push({
         id: "badge-live",
@@ -485,8 +516,12 @@ export function initGalleryView() {
         id: "ctx-download",
         label: t("BtnDownloadOriginal"),
         onClick: () => {
+          if (item.isOffline) {
+            showToast(t("LibraryOffline"), "warn");
+            return;
+          }
           const a = document.createElement("a");
-          a.href = libraryApi.fileUrl(state.libraryId, item.relativePath);
+          a.href = libraryApi.fileUrl(item.rootId || state.libraryId, item.relativePath);
           a.download = item.fileName || "";
           a.click();
         }
@@ -500,10 +535,12 @@ export function initGalleryView() {
         id: "ctx-reveal",
         label: t("BtnRevealInExplorer"),
         onClick: () => {
-          const root = (store.settings.roots || []).find((r) => r.id === state.libraryId) || store.primaryRoot;
-          if (!root?.rootPath) return;
-          const sep = root.rootPath.includes("\\") ? "\\" : "/";
-          const full = `${root.rootPath.replace(/[\\/]+$/, "")}${sep}${item.relativePath.replace(/[\\/]/g, sep)}`;
+          const itemRootPath = item.archiveRoot
+            || (store.settings.roots || []).find((r) => r.id === (item.rootId || state.libraryId))?.rootPath
+            || store.primaryRoot?.rootPath;
+          if (!itemRootPath) return;
+          const sep = itemRootPath.includes("\\") ? "\\" : "/";
+          const full = `${itemRootPath.replace(/[\\/]+$/, "")}${sep}${item.relativePath.replace(/[\\/]/g, sep)}`;
           fsApi.reveal(full).catch((err) => showToast(tError(err.code) || err.message, "err"));
         }
       }] : [])
@@ -677,16 +714,22 @@ export function initGalleryView() {
       tr.className = "gal-tr";
 
       const tdThumb = document.createElement("td");
-      const img = document.createElement("img");
-      img.className = "gal-table-thumb";
-      img.loading = "lazy";
-      img.src = libraryApi.thumbUrl(state.libraryId, item.relativePath, "sm");
-      img.alt = "";
-      tdThumb.appendChild(img);
+      if (!item.isOffline) {
+        const img = document.createElement("img");
+        img.className = "gal-table-thumb";
+        img.loading = "lazy";
+        img.src = libraryApi.thumbUrl(item.rootId || state.libraryId, item.relativePath, "sm");
+        img.alt = "";
+        tdThumb.appendChild(img);
+      } else {
+        tdThumb.innerHTML = icon("gallery", "md");
+      }
 
       const tdName = document.createElement("td");
       tdName.className = "mono";
-      tdName.textContent = item.fileName || item.relativePath;
+      tdName.textContent = item.isOffline
+        ? `${item.fileName || item.relativePath} (${t("LibraryOffline")})`
+        : (item.fileName || item.relativePath);
 
       const tdDate = document.createElement("td");
       tdDate.className = "mono";
@@ -788,6 +831,7 @@ export function initGalleryView() {
       }
 
       els.summary.textContent = formatSummaryCount(state.totalCount);
+      offlineRoots = Array.isArray(data.offlineRoots) ? data.offlineRoots : [];
       archiveBannerKey = (data.archiveInaccessible || data.fromCachedCatalog)
         ? "ArchiveCachedOutdatedBanner"
         : "";
@@ -972,7 +1016,8 @@ export function initGalleryView() {
     state.wasActive = isActive;
 
     if (isActive && store.authenticated) {
-      if (store.primaryRootId && state.loadedForRoot !== store.primaryRootId) {
+      const targetRootId = state.selectedLibraryId || store.primaryRootId;
+      if (targetRootId && state.loadedForRoot !== targetRootId) {
         executeQuery(true);
       } else if (state.viewMode === "grid" && album) {
         requestAnimationFrame(() => {

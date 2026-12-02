@@ -23,6 +23,7 @@ public static class LibraryEndpoints
             var items = registry.All.Select(root => new
             {
                 id = root.Id,
+                libraryGroupId = ResolveLibraryGroupId(root.RootPath, root.Id),
                 name = root.Name,
                 rootPath = root.RootPath,
                 driveLetter = root.DriveLetter,
@@ -526,12 +527,14 @@ public static class LibraryEndpoints
             return ApiError.Result(StatusCodes.Status404NotFound, "DATABASE_NOT_FOUND", "Library catalog database not found.");
         }
 
-        // Unified catalog rows span every storage root of the library; the gallery
-        // is scoped to the selected root, so keep only that root's rows (media and
-        // thumbnail endpoints resolve under the selected root).
-        rows = rows
-            .Where(r => string.IsNullOrEmpty(r.ArchiveRoot) || SameRootPath(r.ArchiveRoot, root.RootPath))
-            .ToList();
+        // Merged library view (matching WPF): keep all storage roots of the library
+        // and tag each item with its owning rootId and availability.
+        string[] offlineRoots = rows
+            .Where(r => r.Availability != ReplicaState.Available && !string.IsNullOrWhiteSpace(r.ArchiveRoot))
+            .Select(r => r.ArchiveRoot!)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
 
         SearchViewCategory viewCategory = ParseCategory(category);
         SearchSortMode sortMode = ParseSortMode(sort);
@@ -565,19 +568,25 @@ public static class LibraryEndpoints
             MediaSearchHit hit = snapshot.Hits[offset + i];
             string rel = NormalizeRelative(hit.RelativePath);
             snapshot.DisplayByPath.TryGetValue(hit.RelativePath, out SearchDisplayMeta? meta);
-            object? liveVideo = BuildLiveVideoDto(root.Id, hit.SelectionKey, liveVideoRelByImageKey);
+            string itemRootId = ResolveItemRootId(registry, hit.ArchiveRoot, root.Id);
+            string itemRootPath = !string.IsNullOrWhiteSpace(hit.ArchiveRoot) ? hit.ArchiveRoot : root.RootPath;
+            object? liveVideo = hit.Availability == ReplicaState.Available
+                ? BuildLiveVideoDto(itemRootId, hit.SelectionKey, liveVideoRelByImageKey)
+                : null;
 
             string deviceName = InferDeviceFolderFromRelativePath(rel);
             int pixelWidth = 0;
             int pixelHeight = 0;
             if (!root.IsInaccessible && hit.Availability == ReplicaState.Available)
             {
-                string fullMediaPath = Path.Combine(root.RootPath, hit.RelativePath.Replace('/', Path.DirectorySeparatorChar));
+                string fullMediaPath = Path.Combine(itemRootPath, hit.RelativePath.Replace('/', Path.DirectorySeparatorChar));
                 MediaDimensionCache.TryGetDimensions(fullMediaPath, out pixelWidth, out pixelHeight);
             }
 
             pageHits.Add(new
             {
+                rootId = itemRootId,
+                archiveRoot = itemRootPath,
                 relativePath = rel,
                 fileName = Path.GetFileName(hit.RelativePath),
                 mediaId = hit.MediaId,
@@ -593,6 +602,7 @@ public static class LibraryEndpoints
                 gpsCoordinates = meta?.Gps ?? "",
                 isLivePhoto = liveVideo is not null || snapshot.LivePairKeys.Contains(hit.SelectionKey),
                 liveVideo,
+                availability = hit.Availability.ToString().ToLowerInvariant(),
                 isOffline = hit.Availability != ReplicaState.Available
             });
         }
@@ -602,12 +612,14 @@ public static class LibraryEndpoints
         return Results.Ok(new
         {
             libraryId = root.Id,
+            libraryGroupId = ResolveLibraryGroupId(root.RootPath, root.Id),
             page,
             pageSize,
             totalCount = total,
             hasMore = offset + take < total,
             archiveInaccessible = root.IsInaccessible,
             fromCachedCatalog,
+            offlineRoots,
             accessErrorCode = root.IsInaccessible ? "ARCHIVE_INACCESSIBLE" : null,
             cameraModels = snapshot.CameraModels,
             items = pageHits
@@ -795,12 +807,14 @@ public static class LibraryEndpoints
             {
                 selectionKey = row is not null ? SelectionKeyOf(row) : key,
                 key,
+                rootId = ResolveItemRootId(registry, row?.ArchiveRoot, root.Id),
                 relativePath = rel,
                 fileName = Path.GetFileName(rel),
                 mediaType = mediaType.ToString().ToLowerInvariant(),
                 capturedAt = row?.CapturedAt,
                 sizeBytes,
                 sizeText = ByteSize.Humanize(sizeBytes),
+                isOffline = row is not null && row.Availability != ReplicaState.Available,
                 isAutofilled
             });
         }
@@ -877,6 +891,44 @@ public static class LibraryEndpoints
         }
 
         return result.ToArray();
+    }
+
+    private static string ResolveLibraryGroupId(string rootPath, string fallbackRootId)
+    {
+        try
+        {
+            string libJson = Path.Combine(rootPath, TransferJournal.MetadataFolderName, "library.json");
+            if (File.Exists(libJson))
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(libJson));
+                if (doc.RootElement.TryGetProperty("libraryId", out var prop)
+                    || doc.RootElement.TryGetProperty("LibraryId", out prop))
+                {
+                    string? id = prop.GetString();
+                    if (!string.IsNullOrWhiteSpace(id)) return id;
+                }
+            }
+        }
+        catch
+        {
+            // Fall back to root id when library metadata is unavailable.
+        }
+
+        return fallbackRootId;
+    }
+
+    private static string ResolveItemRootId(LibraryRootRegistry registry, string? archiveRoot, string fallbackRootId)
+    {
+        if (string.IsNullOrWhiteSpace(archiveRoot)) return fallbackRootId;
+        foreach (LibraryRoot candidate in registry.All)
+        {
+            if (SameRootPath(candidate.RootPath, archiveRoot))
+            {
+                return candidate.Id;
+            }
+        }
+
+        return fallbackRootId;
     }
 
     public sealed record UpdatePendingListRequest(
