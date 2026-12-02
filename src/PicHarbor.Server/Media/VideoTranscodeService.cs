@@ -236,6 +236,11 @@ public sealed class FfmpegVideoMediaProcessor : IVideoMediaProcessor
             return false;
         }
 
+        if (string.Equals(Path.GetExtension(videoPath), ".webp", StringComparison.OrdinalIgnoreCase))
+        {
+            return TryExtractAtOffset(ffmpeg, videoPath, "0", outputJpegStream);
+        }
+
         if (TryExtractAtOffset(ffmpeg, videoPath, "0.5", outputJpegStream))
         {
             return true;

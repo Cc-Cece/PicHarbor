@@ -1192,7 +1192,13 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 .lb-live-btn.active {
   background: var(--blue);
   border-color: var(--blue);
-  color: #fff;
+  color: #ffffff;
+}
+
+.lb-live-btn.active:hover:not(:disabled) {
+  background: var(--blue-dark);
+  border-color: var(--blue-dark);
+  color: #ffffff;
 }
 
 .lb-body {

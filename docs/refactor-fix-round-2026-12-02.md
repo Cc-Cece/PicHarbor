@@ -129,3 +129,32 @@ WPF 应用锁（Vault）通过 `AclEngine` 收回用户 ACE 后，.NET 的 `File
   - 将 `src/PicHarbor.WebView2LoginHost/PicHarbor.WebView2LoginHost.csproj` 加入 `PicHarbor.sln`（保持 `PicHarbor.CrossPlatform.slnf` 不变，Linux/macOS 构建完全不受影响）。
   - `PicHarbor.Server.csproj` 的 `BuildWindowsWebView2LoginHost` 目标在缺少 `obj/project.assets.json` 时自动补执行一次 `Restore`，确保单项目构建与全解决方案构建均可直接通过。
 
+---
+
+## 七、实测反馈轮修复（Yuto 13:26 实测反馈）
+
+### 1. 登录路线定案：删除宿主浏览器路线，统一走内嵌窗口（WebView2）
+- 实测结论：宿主浏览器路线仍会被 Google 拦截，Windows 内嵌窗口（WebView2）可正常完成登录。
+- 改法：
+  - 彻底删除 `CdpChromiumBrowserTokenCapturer`、`GoogleLoginMethods`、`IWindowsWebView2TokenCapturer` 冗余抽象及 `FindChromiumExecutable()` 等宿主浏览器检测代码，`WindowsWebView2TokenCapturer` 直接实现 `IGoogleBrowserTokenCapturer`。
+  - 清理 `ServerPreferences.GooglePhotosLoginMethod`、`SettingsEndpoints` 校验与前端登录方式下拉框及对应 3 个三语键；非 Windows 平台无 WebView2 时直接呈现手动粘贴 `oauth_token` 兜底，不再出现不可用的路线选项。
+
+### 2. WebView2 登录窗口默认尺寸优化
+- 参考 WPF `GoogleLoginWindow.xaml`（`Width="680" Height="800" MinWidth="540" MinHeight="640"`），将 `PicHarbor.WebView2LoginHost` 默认窗口尺寸由 `480×720` 提升至 `680×800`（并按屏幕工作区自动夹紧，最小 `540×640`），打开即可完整操作登录表单。
+
+### 3. 查看器 LIVE 按钮悬浮配色修复
+- 原因：`.tool-btn:hover:not(:disabled)` 优先级高于 `.lb-live-btn.active`，鼠标悬浮激活态 LIVE 按钮时背景被覆写为浅色 `--control-hover-bg` 而文字保持白色，造成浅底浅字。
+- 改法：在 `app.css` 补充 `.lb-live-btn.active:hover:not(:disabled)` 使用 `--blue-dark` 深底白字，深浅主题下均清晰可读。
+
+### 4. 图库缩略图重复加载 / 跑马灯闪烁修复
+- 原因：上一轮在前端 `<img>` `load` 回调中触发 `album.setData(state.items)` 重排，而 `SweetAlbum.setData()` 会重建已挂载瓦片 DOM，引发连续重新加载与闪烁；同时滚动时缺少 `immutable` 强缓存头。
+- 改法：
+  - 新增服务端纯文件头尺寸缓存 `MediaDimensionCache`（基于 `MetadataExtractor`，自动处理 EXIF 方向 5–8 宽高互换，按路径+修改时间内存缓存），在 `/api/libraries/{id}/search` 与 `/gallery` 直接返回真实 `pixelWidth` / `pixelHeight`。
+  - 移除 `gallery-view.js` 中 `load` 事件触发 `album.setData()` 的重排循环，首次挂载即具备真实宽高比，零闪烁、零重复加载。
+  - `/thumbnails` 响应头升级为 `Cache-Control: private, max-age=86400, immutable`。
+
+### 5. WEBP 缩略图 415 修复
+- 原因：`StbThumbnailEncoder` 未包含 `.webp`，请求 `.WEBP` 缩略图时直接返回 `415 Unsupported Media Type`。
+- 改法：`StbThumbnailEncoder` 与 `FfmpegVideoMediaProcessor` 增加 `.webp` 支持（通过随包 `ffmpeg` 0 秒抽帧缩放为 JPEG 缩略图）；若宿主机缺少 `ffmpeg`，`MediaEndpoints` 自动兜底直出原 `image/webp`（浏览器原生支持），不再返回 415。
+
+

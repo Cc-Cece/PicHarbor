@@ -108,6 +108,11 @@ public sealed class StbThumbnailEncoder(IHeicDecoder heicDecoder, IVideoMediaPro
         ".heic", ".heif"
     };
 
+    private static readonly HashSet<string> WebpExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".webp"
+    };
+
     private static readonly HashSet<string> VideoExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
         ".mov", ".mp4", ".m4v", ".mkv", ".webm", ".avi", ".3gp"
@@ -120,7 +125,7 @@ public sealed class StbThumbnailEncoder(IHeicDecoder heicDecoder, IVideoMediaPro
     public bool CanHandleExtension(string extension) =>
         DirectExtensions.Contains(extension)
         || HeicExtensions.Contains(extension)
-        || (videoProcessor is not null && VideoExtensions.Contains(extension));
+        || (videoProcessor is not null && (VideoExtensions.Contains(extension) || WebpExtensions.Contains(extension)));
 
     public void Encode(string sourcePath, int maxDimension, Stream output)
     {
@@ -139,7 +144,7 @@ public sealed class StbThumbnailEncoder(IHeicDecoder heicDecoder, IVideoMediaPro
         {
             (pixels, width, height, orientationApplied) = DecodeHeic(sourcePath);
         }
-        else if (VideoExtensions.Contains(ext))
+        else if (VideoExtensions.Contains(ext) || WebpExtensions.Contains(ext))
         {
             (pixels, width, height) = DecodeVideoPoster(sourcePath);
             orientationApplied = true;

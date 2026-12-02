@@ -5,6 +5,7 @@ using PicHarbor.Core.Organize;
 using PicHarbor.Core.Search;
 using PicHarbor.Core.Storage;
 using PicHarbor.Core.Util;
+using PicHarbor.Server.Media;
 using PicHarbor.Server.Storage;
 
 namespace PicHarbor.Server.Endpoints;
@@ -550,6 +551,13 @@ public static class LibraryEndpoints
             object? liveVideo = BuildLiveVideoDto(root.Id, hit.SelectionKey, liveVideoRelByImageKey);
 
             string deviceName = InferDeviceFolderFromRelativePath(rel);
+            int pixelWidth = 0;
+            int pixelHeight = 0;
+            if (!root.IsInaccessible && hit.Availability == ReplicaState.Available)
+            {
+                string fullMediaPath = Path.Combine(root.RootPath, hit.RelativePath.Replace('/', Path.DirectorySeparatorChar));
+                MediaDimensionCache.TryGetDimensions(fullMediaPath, out pixelWidth, out pixelHeight);
+            }
 
             pageHits.Add(new
             {
@@ -561,6 +569,8 @@ public static class LibraryEndpoints
                 sizeBytes = hit.SizeBytes,
                 sizeText = ByteSize.Humanize(hit.SizeBytes),
                 mediaType = hit.Type.ToString().ToLowerInvariant(),
+                pixelWidth,
+                pixelHeight,
                 cameraModel = meta?.Camera ?? "",
                 deviceName,
                 gpsCoordinates = meta?.Gps ?? "",

@@ -5,7 +5,6 @@ import { bindVideoCompatFallback, openLightbox } from "../components/lightbox.js
 import { openManualModal } from "../components/manual-modal.js";
 
 const PAGE_SIZE = 200;
-const dimensionCache = new Map();
 
 let SweetAlbumCtor = null;
 let sweetCssLoaded = false;
@@ -73,9 +72,6 @@ function albumSortOptions(sort, desc) {
 }
 
 function defaultDimensionsForItem(item) {
-  const id = item.selectionKey || item.relativePath;
-  const cached = id ? dimensionCache.get(id) : null;
-  if (cached) return cached;
   if (item.pixelWidth > 0 && item.pixelHeight > 0) {
     return { width: item.pixelWidth, height: item.pixelHeight };
   }
@@ -145,7 +141,6 @@ export function initGalleryView() {
 
   let album = null;
   let searchTimer = null;
-  let dimRelayoutTimer = null;
   let livePreviewEl = null;
   let livePreviewCleanup = null;
   let activeLiveTileEl = null;
@@ -487,39 +482,6 @@ export function initGalleryView() {
           });
         }
       });
-
-      // Measure real thumbnail aspect ratios on load and relayout justified rows (matching WPF SweetAlbum).
-      els.albumHost.addEventListener(
-        "load",
-        (e) => {
-          const img = e.target;
-          if (!img || img.tagName !== "IMG") return;
-          const nw = img.naturalWidth;
-          const nh = img.naturalHeight;
-          if (nw < 8 || nh < 8) return;
-          const tileEl = img.closest(".sp-tile");
-          const item = findItemByTile(tileEl);
-          if (!item) return;
-          const oldRatio = item.width / Math.max(1, item.height);
-          const newRatio = nw / nh;
-          dimensionCache.set(item.id, { width: nw, height: nh });
-          if (Math.abs(newRatio - oldRatio) > 0.04) {
-            item.width = nw;
-            item.height = nh;
-            clearTimeout(dimRelayoutTimer);
-            dimRelayoutTimer = setTimeout(async () => {
-              if (!album || store.tab !== "gallery" || state.viewMode !== "grid") return;
-              const prevTop = album.scroller ? album.scroller.scrollTop : state.savedGridScroll;
-              await album.setData(state.items);
-              if (album.scroller) {
-                album.scroller.scrollTop = prevTop;
-                state.savedGridScroll = prevTop;
-              }
-            }, 180);
-          }
-        },
-        true
-      );
 
       // Surface missing native decoder hints on failed thumbnails rather than silent placeholders.
       els.albumHost.addEventListener(

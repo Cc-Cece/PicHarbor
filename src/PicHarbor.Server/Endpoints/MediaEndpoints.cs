@@ -66,12 +66,27 @@ public static class MediaEndpoints
             }
             catch (UnsupportedMediaException ex)
             {
+                // Browsers render WebP natively: if ffmpeg is unavailable to resize, serve the original WebP directly instead of 415.
+                if (string.Equals(Path.GetExtension(resolvedPath), ".webp", StringComparison.OrdinalIgnoreCase))
+                {
+                    var webpInfo = new FileInfo(resolvedPath);
+                    (DateTimeOffset lastMod, EntityTagHeaderValue etag) = ComputeFileValidators(webpInfo);
+                    context.Response.Headers[HeaderNames.CacheControl] = "private, max-age=86400, immutable";
+                    context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+                    return Results.File(
+                        resolvedPath,
+                        contentType: "image/webp",
+                        lastModified: lastMod,
+                        entityTag: etag,
+                        enableRangeProcessing: false);
+                }
+
                 string code = ex.ErrorCode ?? "UNSUPPORTED_MEDIA";
                 context.Response.Headers["X-PicHarbor-Error-Code"] = code;
                 return ApiError.Result(StatusCodes.Status415UnsupportedMediaType, code, ex.Message);
             }
 
-            context.Response.Headers[HeaderNames.CacheControl] = "private, max-age=3600";
+            context.Response.Headers[HeaderNames.CacheControl] = "private, max-age=86400, immutable";
             context.Response.Headers["X-Content-Type-Options"] = "nosniff";
 
             return Results.File(
