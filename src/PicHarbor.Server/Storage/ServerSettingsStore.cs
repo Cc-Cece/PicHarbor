@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using PicHarbor.Core.Platform;
+using PicHarbor.Core.Storage;
 using PicHarbor.Server.Configuration;
 
 namespace PicHarbor.Server.Storage;
@@ -12,15 +13,20 @@ public sealed record ServerPreferences(
     bool GroupMediaByDevice = true,
     bool RebackupDeletedPhotos = true,
     string VerificationMode = "normal",
+    bool WirelessReceiveEnabled = true,
     bool AutoCompleteLivePair = true,
     bool AutoCompleteAaeSidecar = true,
     bool AutoCompleteRawJpg = false,
+    bool SyncExifToLastWriteTime = true,
+    bool SyncExifToCreationTime = false,
     int GooglePhotosThreads = 3,
     int GooglePhotosTimeoutSeconds = 60,
     int GooglePhotosAutoRetryAttempts = 3,
     string GooglePhotosQuality = "unlimited",
     bool GooglePhotosSkipExistingFilenames = false,
     string GooglePhotosLiveStrategy = "applePair",
+    int ReadTimeoutSeconds = 30,
+    bool PreventSleepDuringTransfer = true,
     string AndroidFtpHost = "",
     int AndroidFtpPort = 2121,
     string AndroidFtpUser = "anonymous",
@@ -52,11 +58,21 @@ public sealed class ServerSettingsStore
 
     private readonly object sync = new();
     private readonly string settingsPath;
+    private readonly SharedPreferencesStore sharedStore;
     private PersistedServerSettings current;
 
     public ServerSettingsStore(ServerOptions options)
     {
         settingsPath = Path.Combine(options.ResolveDataDir(), SettingsFileName);
+        // Use isolated preferences.json inside DataDir when tests explicitly override DataDir;
+        // in production, share %APPDATA%\PicHarbor\preferences.json with WPF.
+        string? customSharedPath = !string.IsNullOrWhiteSpace(options.DataDir)
+            ? Path.Combine(options.ResolveDataDir(), SharedPreferencesStore.FileName)
+            : null;
+        sharedStore = new SharedPreferencesStore(
+            filePath: customSharedPath,
+            legacyWpfConfigPath: customSharedPath is null ? null : "",
+            legacyServerSettingsPath: settingsPath);
         current = LoadOrDefault(settingsPath);
     }
 
@@ -66,12 +82,41 @@ public sealed class ServerSettingsStore
     {
         lock (sync)
         {
+            SharedPreferences shared = sharedStore.Load();
+            ServerPreferences basePrefs = current.Preferences ?? new ServerPreferences();
+            ServerPreferences mergedPrefs = basePrefs with
+            {
+                OrganizeScheme = shared.OrganizeScheme,
+                GroupMediaByDevice = shared.GroupMediaByDevice,
+                RebackupDeletedPhotos = shared.RebackupDeletedPhotos,
+                VerificationMode = shared.VerificationMode,
+                WirelessReceiveEnabled = shared.WirelessReceiveEnabled,
+                AutoCompleteLivePair = shared.AutoCompleteLivePair,
+                AutoCompleteAaeSidecar = shared.AutoCompleteAaeSidecar,
+                AutoCompleteRawJpg = shared.AutoCompleteRawJpg,
+                SyncExifToLastWriteTime = shared.SyncExifToLastWriteTime,
+                SyncExifToCreationTime = shared.SyncExifToCreationTime,
+                GooglePhotosThreads = shared.GooglePhotosThreads,
+                GooglePhotosTimeoutSeconds = shared.GooglePhotosTimeoutSeconds,
+                GooglePhotosAutoRetryAttempts = shared.GooglePhotosAutoRetryAttempts,
+                GooglePhotosQuality = shared.GooglePhotosQuality,
+                GooglePhotosSkipExistingFilenames = shared.GooglePhotosSkipExistingFilenames,
+                GooglePhotosLiveStrategy = shared.GooglePhotosLiveStrategy,
+                ReadTimeoutSeconds = shared.ReadTimeoutSeconds,
+                PreventSleepDuringTransfer = shared.PreventSleepDuringTransfer,
+                AndroidFtpHost = shared.AndroidFtpHost,
+                AndroidFtpPort = shared.AndroidFtpPort,
+                AndroidFtpUser = shared.AndroidFtpUser,
+                VaultIdleTimeoutMinutes = shared.IdleLockMinutes
+            };
+
             return current with
             {
+                GooglePhotosProxy = string.IsNullOrWhiteSpace(shared.GooglePhotosProxy) ? current.GooglePhotosProxy : shared.GooglePhotosProxy,
                 ConfiguredRoots = current.ConfiguredRoots is null
                     ? []
                     : new List<ConfiguredStorageRoot>(current.ConfiguredRoots),
-                Preferences = current.Preferences ?? new ServerPreferences()
+                Preferences = mergedPrefs
             };
         }
     }
@@ -80,9 +125,37 @@ public sealed class ServerSettingsStore
     {
         lock (sync)
         {
-            PersistedServerSettings updated = transform(current);
+            PersistedServerSettings seeded = Snapshot();
+            PersistedServerSettings updated = transform(seeded);
             PersistAtomically(settingsPath, updated);
             current = updated;
+
+            ServerPreferences p = updated.Preferences ?? new ServerPreferences();
+            sharedStore.Update(_ => new SharedPreferences(
+                OrganizeScheme: p.OrganizeScheme,
+                GroupMediaByDevice: p.GroupMediaByDevice,
+                RebackupDeletedPhotos: p.RebackupDeletedPhotos,
+                VerificationMode: p.VerificationMode,
+                WirelessReceiveEnabled: p.WirelessReceiveEnabled,
+                AutoCompleteLivePair: p.AutoCompleteLivePair,
+                AutoCompleteAaeSidecar: p.AutoCompleteAaeSidecar,
+                AutoCompleteRawJpg: p.AutoCompleteRawJpg,
+                SyncExifToLastWriteTime: p.SyncExifToLastWriteTime,
+                SyncExifToCreationTime: p.SyncExifToCreationTime,
+                GooglePhotosProxy: updated.GooglePhotosProxy ?? "",
+                GooglePhotosThreads: p.GooglePhotosThreads,
+                GooglePhotosTimeoutSeconds: p.GooglePhotosTimeoutSeconds,
+                GooglePhotosAutoRetryAttempts: p.GooglePhotosAutoRetryAttempts,
+                GooglePhotosQuality: p.GooglePhotosQuality,
+                GooglePhotosSkipExistingFilenames: p.GooglePhotosSkipExistingFilenames,
+                GooglePhotosLiveStrategy: p.GooglePhotosLiveStrategy,
+                ReadTimeoutSeconds: p.ReadTimeoutSeconds,
+                PreventSleepDuringTransfer: p.PreventSleepDuringTransfer,
+                IdleLockMinutes: p.VaultIdleTimeoutMinutes,
+                AndroidFtpHost: p.AndroidFtpHost,
+                AndroidFtpPort: p.AndroidFtpPort,
+                AndroidFtpUser: p.AndroidFtpUser));
+
             return updated;
         }
     }

@@ -1,4 +1,6 @@
+using System.Net;
 using System.Reflection;
+using System.Text.Json;
 using PicHarbor.Server.Auth;
 using PicHarbor.Server.Configuration;
 using PicHarbor.Server.Media;
@@ -15,9 +17,12 @@ public sealed record UpdatePreferencesRequest(
     bool? GroupMediaByDevice = null,
     bool? RebackupDeletedPhotos = null,
     string? VerificationMode = null,
+    bool? WirelessReceiveEnabled = null,
     bool? AutoCompleteLivePair = null,
     bool? AutoCompleteAaeSidecar = null,
     bool? AutoCompleteRawJpg = null,
+    bool? SyncExifToLastWriteTime = null,
+    bool? SyncExifToCreationTime = null,
     string? GooglePhotosProxy = null,
     int? GooglePhotosThreads = null,
     int? GooglePhotosTimeoutSeconds = null,
@@ -25,6 +30,8 @@ public sealed record UpdatePreferencesRequest(
     string? GooglePhotosQuality = null,
     bool? GooglePhotosSkipExistingFilenames = null,
     string? GooglePhotosLiveStrategy = null,
+    int? ReadTimeoutSeconds = null,
+    bool? PreventSleepDuringTransfer = null,
     string? AndroidFtpHost = null,
     int? AndroidFtpPort = null,
     string? AndroidFtpUser = null,
@@ -33,7 +40,7 @@ public sealed record UpdatePreferencesRequest(
 public static class SettingsEndpoints
 {
     private static readonly HashSet<string> ValidOrganizeSchemes = new(StringComparer.OrdinalIgnoreCase)
-        { "month", "year", "day", "flat" };
+        { "month", "year-month", "year", "day", "flat" };
 
     private static readonly HashSet<string> ValidVerificationModes = new(StringComparer.OrdinalIgnoreCase)
         { "fast", "normal", "strict" };
@@ -102,9 +109,12 @@ public static class SettingsEndpoints
                     GroupMediaByDevice = body.GroupMediaByDevice ?? prev.GroupMediaByDevice,
                     RebackupDeletedPhotos = body.RebackupDeletedPhotos ?? prev.RebackupDeletedPhotos,
                     VerificationMode = body.VerificationMode is not null ? body.VerificationMode.Trim().ToLowerInvariant() : prev.VerificationMode,
+                    WirelessReceiveEnabled = body.WirelessReceiveEnabled ?? prev.WirelessReceiveEnabled,
                     AutoCompleteLivePair = body.AutoCompleteLivePair ?? prev.AutoCompleteLivePair,
                     AutoCompleteAaeSidecar = body.AutoCompleteAaeSidecar ?? prev.AutoCompleteAaeSidecar,
                     AutoCompleteRawJpg = body.AutoCompleteRawJpg ?? prev.AutoCompleteRawJpg,
+                    SyncExifToLastWriteTime = body.SyncExifToLastWriteTime ?? prev.SyncExifToLastWriteTime,
+                    SyncExifToCreationTime = body.SyncExifToCreationTime ?? prev.SyncExifToCreationTime,
                     GooglePhotosThreads = body.GooglePhotosThreads.HasValue
                         ? Math.Clamp(body.GooglePhotosThreads.Value, 1, 6)
                         : prev.GooglePhotosThreads,
@@ -121,6 +131,10 @@ public static class SettingsEndpoints
                     GooglePhotosLiveStrategy = body.GooglePhotosLiveStrategy is not null
                         ? NormalizeLiveStrategy(body.GooglePhotosLiveStrategy)
                         : prev.GooglePhotosLiveStrategy,
+                    ReadTimeoutSeconds = body.ReadTimeoutSeconds.HasValue
+                        ? Math.Clamp(body.ReadTimeoutSeconds.Value, 10, 120)
+                        : prev.ReadTimeoutSeconds,
+                    PreventSleepDuringTransfer = body.PreventSleepDuringTransfer ?? prev.PreventSleepDuringTransfer,
                     AndroidFtpHost = body.AndroidFtpHost is not null ? body.AndroidFtpHost.Trim() : prev.AndroidFtpHost,
                     AndroidFtpPort = body.AndroidFtpPort.HasValue
                         ? Math.Clamp(body.AndroidFtpPort.Value, 1, 65535)
@@ -193,6 +207,65 @@ public static class SettingsEndpoints
             return Results.Ok(new { removed = true, id });
         });
 
+        endpoints.MapGet("/api/settings/latest-version", async (ServerSettingsStore settingsStore, CancellationToken ct) =>
+        {
+            string currentVersion = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.0.0";
+            const string releasePageUrl = "https://github.com/Cc-Cece/PicHarbor/releases";
+            try
+            {
+                var handler = new HttpClientHandler();
+                string? proxy = settingsStore.Snapshot().GooglePhotosProxy;
+                if (!string.IsNullOrWhiteSpace(proxy))
+                {
+                    handler.Proxy = new WebProxy(proxy.Trim());
+                    handler.UseProxy = true;
+                }
+
+                using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(6) };
+                http.DefaultRequestHeaders.UserAgent.ParseAdd("PicHarbor-Server");
+                using HttpResponseMessage resp = await http.GetAsync("https://api.github.com/repos/Cc-Cece/PicHarbor/releases/latest", ct).ConfigureAwait(false);
+                if (!resp.IsSuccessStatusCode)
+                {
+                    return Results.Ok(new
+                    {
+                        currentVersion,
+                        latestVersion = (string?)null,
+                        hasUpdate = false,
+                        releaseUrl = releasePageUrl,
+                        error = $"HTTP {(int)resp.StatusCode}"
+                    });
+                }
+
+                using JsonDocument doc = await JsonDocument.ParseAsync(await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false), cancellationToken: ct).ConfigureAwait(false);
+                string? tag = doc.RootElement.TryGetProperty("tag_name", out JsonElement tagEl) ? tagEl.GetString() : null;
+                string? htmlUrl = doc.RootElement.TryGetProperty("html_url", out JsonElement urlEl) ? urlEl.GetString() : releasePageUrl;
+                string normalizedLatest = (tag ?? "").Trim().TrimStart('v', 'V');
+                bool hasUpdate = Version.TryParse(normalizedLatest, out Version? vLatest)
+                    && Version.TryParse(currentVersion, out Version? vCur)
+                    && vLatest > vCur;
+
+                return Results.Ok(new
+                {
+                    currentVersion,
+                    latestVersion = string.IsNullOrWhiteSpace(normalizedLatest) ? tag : normalizedLatest,
+                    hasUpdate,
+                    releaseUrl = string.IsNullOrWhiteSpace(htmlUrl) ? releasePageUrl : htmlUrl,
+                    error = (string?)null
+                });
+            }
+            catch (Exception ex)
+            {
+                return Results.Ok(new
+                {
+                    currentVersion,
+                    latestVersion = (string?)null,
+                    hasUpdate = false,
+                    releaseUrl = releasePageUrl,
+                    error = ex.Message
+                });
+            }
+        });
+
         return endpoints;
     }
 
@@ -224,9 +297,12 @@ public static class SettingsEndpoints
             groupMediaByDevice = p.GroupMediaByDevice,
             rebackupDeletedPhotos = p.RebackupDeletedPhotos,
             verificationMode = p.VerificationMode,
+            wirelessReceiveEnabled = p.WirelessReceiveEnabled,
             autoCompleteLivePair = p.AutoCompleteLivePair,
             autoCompleteAaeSidecar = p.AutoCompleteAaeSidecar,
             autoCompleteRawJpg = p.AutoCompleteRawJpg,
+            syncExifToLastWriteTime = p.SyncExifToLastWriteTime,
+            syncExifToCreationTime = p.SyncExifToCreationTime,
             googlePhotosProxy = snap.GooglePhotosProxy ?? "",
             googlePhotosThreads = p.GooglePhotosThreads,
             googlePhotosTimeoutSeconds = p.GooglePhotosTimeoutSeconds,
@@ -234,6 +310,8 @@ public static class SettingsEndpoints
             googlePhotosQuality = p.GooglePhotosQuality,
             googlePhotosSkipExistingFilenames = p.GooglePhotosSkipExistingFilenames,
             googlePhotosLiveStrategy = p.GooglePhotosLiveStrategy,
+            readTimeoutSeconds = p.ReadTimeoutSeconds,
+            preventSleepDuringTransfer = p.PreventSleepDuringTransfer,
             androidFtpHost = p.AndroidFtpHost,
             androidFtpPort = p.AndroidFtpPort,
             androidFtpUser = p.AndroidFtpUser,

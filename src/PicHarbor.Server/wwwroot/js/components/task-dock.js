@@ -18,6 +18,12 @@ function taskKindTitle(kind) {
       return t("TaskKindIPhoneSync");
     case "AndroidSync":
       return t("TaskKindAndroidSync");
+    case "LibraryCheck":
+      return t("TaskKindLibraryCheck");
+    case "ExifSync":
+      return t("TaskKindExifSync");
+    case "DbRepair":
+      return t("TaskKindDbRepair");
     default:
       return kind || t("TaskGenericRunning");
   }

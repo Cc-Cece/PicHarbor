@@ -1,4 +1,5 @@
 using System.Text;
+using PicHarbor.Core.Device;
 using PicHarbor.Core.Link;
 using PicHarbor.Core.Organize;
 using PicHarbor.Server.Storage;
@@ -115,6 +116,15 @@ public sealed class ServerWirelessLinkService : IAsyncDisposable
         }
 
         return GetStatus();
+    }
+
+    public string? NoteIphoneUdid(string udid)
+    {
+        lock (sync)
+        {
+            host?.NoteIphoneUdid(udid);
+            return host is null ? null : udid;
+        }
     }
 
     public WirelessStatusSnapshot RefreshCode()
@@ -262,6 +272,31 @@ public static class WirelessEndpoints
 
         endpoints.MapPost("/api/wireless/refresh-code", (ServerWirelessLinkService wireless) =>
             Results.Ok(wireless.RefreshCode()));
+
+        endpoints.MapPost("/api/wireless/write-iphone-identity", async (
+            IIPhoneDeviceProber prober,
+            ServerWirelessLinkService wireless,
+            CancellationToken ct) =>
+        {
+            DeviceProbeResult probe = await prober.ProbeAsync(ct).ConfigureAwait(false);
+            if (probe.Status != DeviceProbeStatus.Connected || probe.Device is null || string.IsNullOrWhiteSpace(probe.Device.Udid))
+            {
+                return ApiError.Result(StatusCodes.Status409Conflict, "IPHONE_NOT_CONNECTED", "Connect an unlocked iPhone via USB first.");
+            }
+
+            if (!wireless.GetStatus().Running)
+            {
+                wireless.Start();
+            }
+
+            wireless.NoteIphoneUdid(probe.Device.Udid);
+            return Results.Ok(new
+            {
+                written = true,
+                udid = probe.Device.Udid,
+                deviceName = probe.Device.Name
+            });
+        });
 
         endpoints.MapPost("/api/wireless/offers/{offerId}/accept", (
             string offerId,

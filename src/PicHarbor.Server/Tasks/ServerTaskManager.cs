@@ -6,7 +6,9 @@ using PicHarbor.Core.Android;
 using PicHarbor.Core.Errors;
 using PicHarbor.Core.GooglePhotos;
 using PicHarbor.Core.iPhone;
+using PicHarbor.Core.Journal;
 using PicHarbor.Core.Organize;
+using PicHarbor.Core.Platform;
 using PicHarbor.Core.Progress;
 using PicHarbor.Core.Scope;
 using PicHarbor.Core.Storage;
@@ -50,6 +52,7 @@ public sealed class ServerTaskManager : IDisposable
         public required TransferPauseGate PauseGate { get; init; }
         public required CancellationTokenSource Cts { get; init; }
         public required bool SupportsPause { get; init; }
+        public IDisposable? SleepGuard { get; set; }
         public object SyncLock { get; } = new();
         public ServerTaskState State { get; set; } = ServerTaskState.Queued;
         public DateTimeOffset? FinishedAt { get; set; }
@@ -627,19 +630,261 @@ public sealed class ServerTaskManager : IDisposable
         return new TaskOperationResult(true, StatusCodes.Status200OK, Task: managed.Snapshot());
     }
 
+    public TaskOperationResult StartLibraryCheck(string? libraryId)
+    {
+        if (!TryResolveTargetRoot(libraryId, out LibraryRoot? root, out TaskOperationResult? rootError))
+        {
+            return rootError!;
+        }
+        if (root!.IsInaccessible)
+        {
+            return Fail(StatusCodes.Status403Forbidden, "ARCHIVE_INACCESSIBLE", "Archive is inaccessible.");
+        }
+
+        ManagedTask? managed = TryReserveTask(ServerTaskKind.LibraryCheck, root.Id);
+        if (managed is null)
+        {
+            return Fail(StatusCodes.Status409Conflict, "TASK_ALREADY_RUNNING", "A library check task is already running.");
+        }
+
+        PublishEvent(managed);
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var catalog = new LibraryCatalog(root.RootPath);
+                var result = await new LibraryMaintenanceService().CheckAsync(catalog, managed.Cts.Token).ConfigureAwait(false);
+                lock (managed.SyncLock)
+                {
+                    managed.PlannedCount = result.Checked;
+                    managed.CompletedCount = result.Checked;
+                    managed.CopiedCount = result.Recycled;
+                    managed.SkippedCount = result.Purged;
+                    managed.FailedCount = result.Errors.Count;
+                    managed.State = ServerTaskState.Completed;
+                    managed.FinishedAt = timeProvider.GetUtcNow();
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                MarkTerminal(managed, ServerTaskState.Cancelled, null, null);
+            }
+            catch (Exception ex)
+            {
+                MarkTerminal(managed, ServerTaskState.Failed, "MAINTENANCE_FAILED", ex.Message);
+            }
+            finally
+            {
+                ReleaseActiveSlot(managed);
+                PublishEvent(managed);
+            }
+        });
+
+        return new TaskOperationResult(true, StatusCodes.Status202Accepted, Task: managed.Snapshot());
+    }
+
+    public TaskOperationResult StartExifSync(string? libraryId, bool syncLastWriteTime, bool syncCreationTime)
+    {
+        if (!syncLastWriteTime && !syncCreationTime)
+        {
+            return Fail(StatusCodes.Status400BadRequest, "INVALID_REQUEST", "Select at least one timestamp option.");
+        }
+        if (!TryResolveTargetRoot(libraryId, out LibraryRoot? root, out TaskOperationResult? rootError))
+        {
+            return rootError!;
+        }
+        if (root!.IsInaccessible)
+        {
+            return Fail(StatusCodes.Status403Forbidden, "ARCHIVE_INACCESSIBLE", "Archive is inaccessible.");
+        }
+
+        ManagedTask? managed = TryReserveTask(ServerTaskKind.ExifSync, root.Id);
+        if (managed is null)
+        {
+            return Fail(StatusCodes.Status409Conflict, "TASK_ALREADY_RUNNING", "An EXIF sync task is already running.");
+        }
+
+        PublishEvent(managed);
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var files = Directory.EnumerateFiles(root.RootPath, "*", SearchOption.AllDirectories)
+                    .Where(f => !Path.GetRelativePath(root.RootPath, f).StartsWith(TransferJournal.MetadataFolderName, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+                lock (managed.SyncLock) { managed.PlannedCount = files.Count; }
+                PublishEvent(managed);
+
+                var extractor = new ExifMetadataExtractor();
+                int done = 0, updated = 0, skipped = 0, failed = 0;
+                foreach (string file in files)
+                {
+                    managed.Cts.Token.ThrowIfCancellationRequested();
+                    string rel = Path.GetRelativePath(root.RootPath, file);
+                    MediaMetadata meta = extractor.Extract(file);
+                    if (!meta.DateTimeOriginal.HasValue)
+                    {
+                        skipped++;
+                    }
+                    else
+                    {
+                        DateTime target = meta.DateTimeOriginal.Value;
+                        try
+                        {
+                            bool changed = false;
+                            if (syncLastWriteTime && Math.Abs((File.GetLastWriteTime(file) - target).TotalSeconds) > 2)
+                            {
+                                File.SetLastWriteTime(file, target);
+                                changed = true;
+                            }
+                            if (syncCreationTime && Math.Abs((File.GetCreationTime(file) - target).TotalSeconds) > 2)
+                            {
+                                File.SetCreationTime(file, target);
+                                changed = true;
+                            }
+                            if (changed) updated++; else skipped++;
+                        }
+                        catch
+                        {
+                            failed++;
+                        }
+                    }
+
+                    done++;
+                    if (done % 25 == 0 || done == files.Count)
+                    {
+                        lock (managed.SyncLock)
+                        {
+                            managed.CompletedCount = done;
+                            managed.CopiedCount = updated;
+                            managed.SkippedCount = skipped;
+                            managed.FailedCount = failed;
+                            managed.CurrentItem = Path.GetFileName(rel);
+                        }
+                        PublishEvent(managed);
+                    }
+                }
+
+                lock (managed.SyncLock)
+                {
+                    managed.CompletedCount = done;
+                    managed.CopiedCount = updated;
+                    managed.SkippedCount = skipped;
+                    managed.FailedCount = failed;
+                    managed.State = ServerTaskState.Completed;
+                    managed.FinishedAt = timeProvider.GetUtcNow();
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                MarkTerminal(managed, ServerTaskState.Cancelled, null, null);
+            }
+            catch (Exception ex)
+            {
+                MarkTerminal(managed, ServerTaskState.Failed, "EXIF_SYNC_FAILED", ex.Message);
+            }
+            finally
+            {
+                ReleaseActiveSlot(managed);
+                PublishEvent(managed);
+            }
+        });
+
+        return new TaskOperationResult(true, StatusCodes.Status202Accepted, Task: managed.Snapshot());
+    }
+
+    public TaskOperationResult StartDbRepair(string? libraryId)
+    {
+        if (!TryResolveTargetRoot(libraryId, out LibraryRoot? root, out TaskOperationResult? rootError))
+        {
+            return rootError!;
+        }
+        if (root!.IsInaccessible)
+        {
+            return Fail(StatusCodes.Status403Forbidden, "ARCHIVE_INACCESSIBLE", "Archive is inaccessible.");
+        }
+        if (!File.Exists(TransferJournal.ResolveDatabasePath(root.RootPath)))
+        {
+            return Fail(StatusCodes.Status404NotFound, "DATABASE_NOT_FOUND", "Archive database not found.");
+        }
+
+        ManagedTask? managed = TryReserveTask(ServerTaskKind.DbRepair, root.Id);
+        if (managed is null)
+        {
+            return Fail(StatusCodes.Status409Conflict, "TASK_ALREADY_RUNNING", "A database repair task is already running.");
+        }
+
+        PublishEvent(managed);
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var progress = new SynchronousProgress<(int Scanned, int Removed)>(p =>
+                {
+                    managed.Cts.Token.ThrowIfCancellationRequested();
+                    lock (managed.SyncLock)
+                    {
+                        managed.CompletedCount = p.Scanned;
+                        managed.CopiedCount = p.Removed;
+                    }
+                    PublishEvent(managed);
+                });
+
+                using TransferJournal journal = TransferJournal.Open(root.RootPath);
+                (int scanned, int removed) = journal.RepairDatabaseConsistency(root.RootPath, progress);
+                managed.Cts.Token.ThrowIfCancellationRequested();
+                journal.VacuumDatabase();
+
+                lock (managed.SyncLock)
+                {
+                    managed.PlannedCount = scanned;
+                    managed.CompletedCount = scanned;
+                    managed.CopiedCount = removed;
+                    managed.State = ServerTaskState.Completed;
+                    managed.FinishedAt = timeProvider.GetUtcNow();
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                MarkTerminal(managed, ServerTaskState.Cancelled, null, null);
+            }
+            catch (Exception ex)
+            {
+                MarkTerminal(managed, ServerTaskState.Failed, "DB_REPAIR_FAILED", ex.Message);
+            }
+            finally
+            {
+                ReleaseActiveSlot(managed);
+                PublishEvent(managed);
+            }
+        });
+
+        return new TaskOperationResult(true, StatusCodes.Status202Accepted, Task: managed.Snapshot());
+    }
+
     public void Dispose()
     {
         foreach (ManagedTask task in tasks.Values)
         {
             task.PauseGate.Resume();
             task.Cts.Cancel();
+            task.SleepGuard?.Dispose();
+            task.SleepGuard = null;
             task.Cts.Dispose();
         }
+    }
+
+    private void ReleaseActiveSlot(ManagedTask managed)
+    {
+        activeByKind.TryRemove(new KeyValuePair<ServerTaskKind, string>(managed.Kind, managed.TaskId));
+        managed.SleepGuard?.Dispose();
+        managed.SleepGuard = null;
     }
 
     private ManagedTask? TryReserveTask(ServerTaskKind kind, string libraryId)
     {
         string taskId = Guid.NewGuid().ToString("N");
+        bool preventSleep = settingsStore?.Snapshot().Preferences?.PreventSleepDuringTransfer ?? true;
         var managed = new ManagedTask
         {
             TaskId = taskId,
@@ -648,12 +893,15 @@ public sealed class ServerTaskManager : IDisposable
             StartedAt = timeProvider.GetUtcNow(),
             PauseGate = new TransferPauseGate(),
             Cts = new CancellationTokenSource(),
-            SupportsPause = kind != ServerTaskKind.GooglePhotosSync,
+            SupportsPause = kind is ServerTaskKind.AndroidBackup or ServerTaskKind.IPhoneBackup or ServerTaskKind.IPhoneSync or ServerTaskKind.AndroidSync,
+            SleepGuard = SystemSleepInhibitor.Acquire(preventSleep),
             State = ServerTaskState.Running
         };
 
         if (!activeByKind.TryAdd(kind, taskId))
         {
+            managed.SleepGuard?.Dispose();
+            managed.SleepGuard = null;
             managed.Cts.Dispose();
             return null;
         }
@@ -715,7 +963,7 @@ public sealed class ServerTaskManager : IDisposable
         }
         finally
         {
-            activeByKind.TryRemove(new KeyValuePair<ServerTaskKind, string>(managed.Kind, managed.TaskId));
+            ReleaseActiveSlot(managed);
             PublishEvent(managed);
         }
     }
@@ -799,7 +1047,7 @@ public sealed class ServerTaskManager : IDisposable
         }
         finally
         {
-            activeByKind.TryRemove(new KeyValuePair<ServerTaskKind, string>(managed.Kind, managed.TaskId));
+            ReleaseActiveSlot(managed);
             PublishEvent(managed);
         }
     }
@@ -866,7 +1114,7 @@ public sealed class ServerTaskManager : IDisposable
         }
         finally
         {
-            activeByKind.TryRemove(new KeyValuePair<ServerTaskKind, string>(managed.Kind, managed.TaskId));
+            ReleaseActiveSlot(managed);
             PublishEvent(managed);
         }
     }
@@ -903,7 +1151,7 @@ public sealed class ServerTaskManager : IDisposable
         }
         finally
         {
-            activeByKind.TryRemove(new KeyValuePair<ServerTaskKind, string>(managed.Kind, managed.TaskId));
+            ReleaseActiveSlot(managed);
             PublishEvent(managed);
         }
     }
@@ -948,7 +1196,7 @@ public sealed class ServerTaskManager : IDisposable
         }
         finally
         {
-            activeByKind.TryRemove(new KeyValuePair<ServerTaskKind, string>(managed.Kind, managed.TaskId));
+            ReleaseActiveSlot(managed);
             PublishEvent(managed);
         }
     }

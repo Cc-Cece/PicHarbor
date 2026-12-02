@@ -96,6 +96,18 @@ public static class TaskEndpoints
         endpoints.MapPost("/api/tasks/{taskId}/cancel", (string taskId, ServerTaskManager manager) =>
             ToHttpResult(manager.CancelTask(taskId)));
 
+        endpoints.MapPost("/api/tasks/tools/library-check", (LibraryMaintenanceRequest? body, ServerTaskManager manager) =>
+            ToHttpResult(manager.StartLibraryCheck(body?.LibraryId)));
+
+        endpoints.MapPost("/api/tasks/tools/exif-sync", (ExifSyncToolRequest? body, ServerTaskManager manager) =>
+            ToHttpResult(manager.StartExifSync(
+                body?.LibraryId,
+                body?.SyncLastWriteTime ?? true,
+                body?.SyncCreationTime ?? false)));
+
+        endpoints.MapPost("/api/tasks/tools/db-repair", (LibraryMaintenanceRequest? body, ServerTaskManager manager) =>
+            ToHttpResult(manager.StartDbRepair(body?.LibraryId)));
+
         return endpoints;
     }
 

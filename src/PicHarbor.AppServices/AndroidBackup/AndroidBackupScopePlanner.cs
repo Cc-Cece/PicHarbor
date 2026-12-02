@@ -297,12 +297,14 @@ public static class AndroidBackupScopePlanner
     }
 
     /// <summary>Parses a UI organize-scheme display token into an <see cref="OrganizeScheme"/>.</summary>
-    public static OrganizeScheme ParseSchemeToken(string? token) => token switch
+    public static OrganizeScheme ParseSchemeToken(string? token)
     {
-        "month (YYYY-MM)" => OrganizeScheme.Month,
-        "year-month (YYYY\\YYYY-MM)" => OrganizeScheme.YearMonth,
-        "year (YYYY)" => OrganizeScheme.Year,
-        "flat" => OrganizeScheme.Flat,
-        _ => OrganizeScheme.Month,
-    };
+        if (string.IsNullOrWhiteSpace(token)) return OrganizeScheme.Month;
+        string lower = token.Trim().ToLowerInvariant();
+        if (lower.StartsWith("year-month")) return OrganizeScheme.YearMonth;
+        if (lower.StartsWith("year")) return OrganizeScheme.Year;
+        if (lower.StartsWith("day")) return OrganizeScheme.Day;
+        if (lower.StartsWith("flat")) return OrganizeScheme.Flat;
+        return OrganizeScheme.Month;
+    }
 }

@@ -141,14 +141,33 @@
         <button type="button" class="side-item" data-settings-sub="tools" data-i18n="SettingsNavTools"></button>
         <button type="button" class="side-item" data-settings-sub="security" data-i18n="SettingsNavSecurity"></button>
         <button type="button" class="side-item" data-settings-sub="other" data-i18n="SettingsNavOther"></button>
+        <button type="button" class="side-item" data-settings-sub="more" data-i18n="SettingsNavMore"></button>
       </aside>
 
       <div class="canvas-pane">
         <!-- SETTINGS 0: BACKUP -->
         <div class="settings-section" id="settings-sec-backup">
           <div class="card">
-            <div class="card-head" data-i18n="SettingsCardBackupLocation"></div>
-            <div class="card-body">
+            <div class="card-head" data-i18n="SettingsCardWireless"></div>
+            <div class="card-body stack">
+              <label class="check-row">
+                <input type="checkbox" id="prefWirelessReceiveEnabled" />
+                <span data-i18n="SettingsWirelessReceiveOption"></span>
+              </label>
+              <div class="action-row">
+                <button type="button" class="tool-btn" id="settingsWriteIphoneIdentityBtn" data-i18n="BtnWriteIphoneIdentity"></button>
+                <span class="inline-status hidden" id="settingsWirelessStatus"></span>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head card-head-row">
+              <span data-i18n="SettingsCardBackupLocation"></span>
+              <button type="button" class="tool-btn hidden" id="settingsOpenPrimaryRootBtn" data-i18n="BtnOpenFolder"></button>
+            </div>
+            <div class="card-body stack">
+              <div class="inline-status hidden" id="settingsCrossDriveSummary"></div>
               <div class="table-wrap">
                 <table class="data-table">
                   <thead>
@@ -171,6 +190,12 @@
                 <button type="submit" class="tool-btn primary" id="addRootBtn" data-i18n="BtnAddRoot"></button>
               </form>
               <div class="inline-status hidden" id="settingsRootsStatus"></div>
+              <div class="inline-form">
+                <input id="settingsIncludeLibraryPath" type="text" class="field-input mono grow" data-i18n-placeholder="FieldIncludeLibraryPath" />
+                <button type="button" class="tool-btn hidden" id="settingsIncludeLibraryBrowseBtn" data-i18n="BtnBrowse"></button>
+                <button type="button" class="tool-btn" id="settingsIncludeLibraryBtn" data-i18n="BtnIncludeLibrary"></button>
+              </div>
+              <div class="inline-status hidden" id="settingsIncludeLibraryStatus"></div>
             </div>
           </div>
 
@@ -186,6 +211,7 @@
                 <label for="prefOrganizeScheme" data-i18n="SettingsLabelOrganizeFormat"></label>
                 <select id="prefOrganizeScheme" class="field-select">
                   <option value="month">month (YYYY-MM)</option>
+                  <option value="year-month">year-month (YYYY/YYYY-MM)</option>
                   <option value="year">year (YYYY)</option>
                   <option value="day">day (YYYY-MM-DD)</option>
                   <option value="flat" data-i18n="SchemeFlatFolder"></option>
@@ -224,6 +250,19 @@
         <!-- SETTINGS 1: GALLERY & SELECTION -->
         <div class="settings-section hidden" id="settings-sec-gallery">
           <div class="card">
+            <div class="card-head card-head-row">
+              <span data-i18n="SettingsCardCodecs"></span>
+              <button type="button" class="tool-btn" id="settingsCodecRecheckBtn" data-i18n="BtnRecheckCodecs"></button>
+            </div>
+            <div class="card-body stack">
+              <table class="kv-table">
+                <tr><th>HEIC / libheif</th><td class="mono" id="settingsCodecHeifStatus">—</td></tr>
+                <tr><th>Video / ffmpeg</th><td class="mono" id="settingsCodecFfmpegStatus">—</td></tr>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
             <div class="card-head" data-i18n="SettingsCardSmartBinding"></div>
             <div class="card-body stack">
               <label class="check-row">
@@ -239,6 +278,20 @@
                 <span data-i18n="SettingsRawJpgOption"></span>
               </label>
               <div class="inline-status hidden" id="settingsGalleryPrefStatus"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head" data-i18n="ToolCardExifSync"></div>
+            <div class="card-body stack">
+              <label class="check-row">
+                <input type="checkbox" id="prefSyncExifMtime" />
+                <span data-i18n="ToolExifSyncMtimeLabel"></span>
+              </label>
+              <label class="check-row">
+                <input type="checkbox" id="prefSyncExifCtime" />
+                <span data-i18n="ToolExifSyncCtimeLabel"></span>
+              </label>
             </div>
           </div>
         </div>
@@ -306,6 +359,21 @@
           </div>
 
           <div class="card">
+            <div class="card-head" data-i18n="SettingsCardTimeoutSleep"></div>
+            <div class="card-body stack">
+              <div class="range-row">
+                <label for="prefReadTimeout" data-i18n="SettingsReadTimeoutLabel"></label>
+                <input id="prefReadTimeout" type="range" min="10" max="120" step="5" />
+                <span class="range-val" id="prefReadTimeoutVal"></span>
+              </div>
+              <label class="check-row">
+                <input type="checkbox" id="prefPreventSleep" />
+                <span data-i18n="SettingsPreventSleepOption"></span>
+              </label>
+            </div>
+          </div>
+
+          <div class="card">
             <div class="card-head" data-i18n="CardAndroidFtpConn"></div>
             <div class="card-body">
               <form class="stack" id="settingsFtpForm">
@@ -341,11 +409,16 @@
           <div class="card">
             <div class="card-head" data-i18n="SettingsCardToolReorganize"></div>
             <div class="card-body stack">
+              <div class="form-row">
+                <span class="row-label" data-i18n="ReorgCurrentSchemeLabel"></span>
+                <span class="mono" id="toolReorgCurrentScheme">—</span>
+              </div>
               <div class="inline-form">
                 <select id="toolReorgScheme" class="field-select">
                   <option value="month">month (YYYY-MM)</option>
                   <option value="year-month">year-month (YYYY/YYYY-MM)</option>
                   <option value="year">year (YYYY)</option>
+                  <option value="day">day (YYYY-MM-DD)</option>
                   <option value="flat" data-i18n="SchemeFlatFolder"></option>
                 </select>
                 <button type="button" class="tool-btn" id="toolReorgPreviewBtn" data-i18n="BtnReorgPreview"></button>
@@ -410,16 +483,29 @@
               </table>
               <div class="inline-form">
                 <select id="toolDbPruneDays" class="field-select">
+                  <option value="-1" selected data-i18n="DbPruneForever"></option>
                   <option value="30" data-i18n="DbPruneDays30"></option>
-                  <option value="90" selected data-i18n="DbPruneDays90"></option>
+                  <option value="90" data-i18n="DbPruneDays90"></option>
                   <option value="180" data-i18n="DbPruneDays180"></option>
                   <option value="365" data-i18n="DbPruneDays365"></option>
+                  <option value="0" data-i18n="DbPruneAll"></option>
                 </select>
                 <button type="button" class="tool-btn" id="toolDbPruneBtn" data-i18n="BtnDbPrune"></button>
                 <button type="button" class="tool-btn" id="toolDbRepairBtn" data-i18n="BtnDbRepair"></button>
                 <button type="button" class="tool-btn" id="toolReclaimWriterBtn" data-i18n="BtnReclaimWriter"></button>
               </div>
               <div class="inline-status hidden" id="toolDbStatus"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head card-head-row">
+              <span data-i18n="ToolCardSyncFolders"></span>
+              <button type="button" class="tool-btn" id="toolSyncFoldersScanBtn" data-i18n="BtnScanSyncFolders"></button>
+            </div>
+            <div class="card-body stack">
+              <div class="inline-status hidden" id="toolSyncFoldersStatus"></div>
+              <div id="toolSyncFoldersList" class="stack"></div>
             </div>
           </div>
         </div>
@@ -498,16 +584,33 @@
           </div>
 
           <div class="card">
-            <div class="card-head" data-i18n="SettingsCardAbout"></div>
-            <div class="card-body">
+            <div class="card-head card-head-row">
+              <span data-i18n="SettingsCardAbout"></span>
+              <button type="button" class="tool-btn" id="aboutCheckLatestBtn" data-i18n="BtnCheckLatestVersion"></button>
+            </div>
+            <div class="card-body stack">
               <table class="kv-table">
                 <tr><th data-i18n="FieldVersion"></th><td class="mono" id="aboutVersion">—</td></tr>
+                <tr><th data-i18n="FieldLatestVersion"></th><td class="mono" id="aboutLatestStatus">—</td></tr>
                 <tr><th data-i18n="FieldBindMode"></th><td class="mono" id="aboutBindMode">—</td></tr>
                 <tr><th data-i18n="FieldPort"></th><td class="mono" id="aboutPort">—</td></tr>
-                <tr><th data-i18n="AboutReleasesLabel"></th><td><a id="aboutReleasesLink" href="#" target="_blank" rel="noopener noreferrer" data-i18n="AboutReleasesLink"></a></td></tr>
+                <tr><th data-i18n="AboutReleasesLabel"></th><td>
+                  <div class="action-row">
+                    <a id="aboutReleasesLink" href="#" target="_blank" rel="noopener noreferrer" data-i18n="AboutReleasesLink"></a>
+                    <a id="aboutGithubLink" href="#" target="_blank" rel="noopener noreferrer" data-i18n="AboutGithubLink"></a>
+                    <a id="aboutWebsiteLink" href="#" target="_blank" rel="noopener noreferrer" data-i18n="AboutWebsiteLink"></a>
+                    <a id="aboutLicenseLink" href="#" target="_blank" rel="noopener noreferrer" data-i18n="AboutLicenseLink"></a>
+                    <a id="aboutAckLink" href="#" target="_blank" rel="noopener noreferrer" data-i18n="AboutAckLink"></a>
+                  </div>
+                </td></tr>
               </table>
             </div>
           </div>
+        </div>
+
+        <!-- SETTINGS 6: MORE (REMOTE DYNAMIC PAGE) -->
+        <div class="settings-section hidden" id="settings-sec-more">
+          <div id="settingsMoreContainer" class="stack"></div>
         </div>
       </div>
     </section>

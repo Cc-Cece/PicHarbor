@@ -69,11 +69,13 @@ public sealed class DateFolderOrganizer
         {
             string year = captureDate.Value.Year.ToString("D4");
             string month = $"{captureDate.Value.Year:D4}-{captureDate.Value.Month:D2}";
+            string day = $"{captureDate.Value.Year:D4}-{captureDate.Value.Month:D2}-{captureDate.Value.Day:D2}";
             relative = scheme switch
             {
                 OrganizeScheme.Month => Path.Combine(month, fileName),
                 OrganizeScheme.YearMonth => Path.Combine(year, month, fileName),
                 OrganizeScheme.Year => Path.Combine(year, fileName),
+                OrganizeScheme.Day => Path.Combine(day, fileName),
                 OrganizeScheme.Flat => fileName,
                 _ => throw new ArgumentOutOfRangeException(nameof(scheme), scheme, "Unknown organize scheme."),
             };

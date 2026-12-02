@@ -1101,6 +1101,7 @@ public partial class MainViewModel : ObservableObject
     {
         if (schemeText.StartsWith("year-month", StringComparison.Ordinal)) return OrganizeScheme.YearMonth;
         if (schemeText.StartsWith("year", StringComparison.Ordinal)) return OrganizeScheme.Year;
+        if (schemeText.StartsWith("day", StringComparison.Ordinal)) return OrganizeScheme.Day;
         if (schemeText.StartsWith("flat", StringComparison.Ordinal)) return OrganizeScheme.Flat;
         return OrganizeScheme.Month;
     }

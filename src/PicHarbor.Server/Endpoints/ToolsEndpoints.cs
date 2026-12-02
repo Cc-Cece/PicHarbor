@@ -1,3 +1,4 @@
+using PicHarbor.Core.iPhone;
 using PicHarbor.Core.Journal;
 using PicHarbor.Core.Organize;
 using PicHarbor.Core.Reorganize;
@@ -17,6 +18,14 @@ public sealed record RestoreRecycledRequest(string? LibraryId = null, string? Op
 public sealed record DbPruneToolRequest(string? LibraryId = null, int RetainDays = 90);
 
 public sealed record ExifSyncToolRequest(string? LibraryId = null, bool SyncLastWriteTime = true, bool SyncCreationTime = false);
+
+public sealed record IncludeLibraryRequest(string? LibraryId = null, string? TargetPath = null);
+
+public sealed record SyncFolderMergeRequest(string? OldFolder = null, string? NewFolder = null);
+
+public sealed record SyncFolderCleanupRequest(string? Folder = null);
+
+public sealed record SyncFolderIgnoreRequest(string? LibraryId = null, string? Folder = null);
 
 public static class ToolsEndpoints
 {
@@ -257,8 +266,21 @@ public static class ToolsEndpoints
                 return ApiError.Result(StatusCodes.Status404NotFound, "DATABASE_NOT_FOUND", "Archive database not found.");
             }
 
-            int retainDays = Math.Clamp(body?.RetainDays ?? 90, 0, 3650);
-            DateTimeOffset cutoff = DateTimeOffset.UtcNow.AddDays(-retainDays);
+            int retainDays = body?.RetainDays ?? -1;
+            if (retainDays < 0)
+            {
+                return Results.Ok(new
+                {
+                    libraryId = root.Id,
+                    retainDays = -1,
+                    prunedSessions = 0,
+                    prunedRecords = 0
+                });
+            }
+
+            DateTimeOffset cutoff = retainDays == 0
+                ? DateTimeOffset.UtcNow.AddDays(1)
+                : DateTimeOffset.UtcNow.AddDays(-Math.Clamp(retainDays, 1, 3650));
 
             (int prunedSessions, int prunedRecords) = await Task.Run(() =>
             {
@@ -398,6 +420,138 @@ public static class ToolsEndpoints
                 reclaimed = true;
             }
             return Results.Ok(new { libraryId = root.Id, reclaimed });
+        });
+
+        endpoints.MapGet("/api/tools/organize-scheme", (
+            string? libraryId,
+            LibraryRootRegistry registry) =>
+        {
+            if (!TryResolveLibrary(registry, libraryId, out LibraryRoot? root, out IResult? err))
+            {
+                return err!;
+            }
+
+            string currentScheme = "month";
+            string dbPath = TransferJournal.ResolveDatabasePath(root!.RootPath);
+            if (File.Exists(dbPath))
+            {
+                try
+                {
+                    using TransferJournal journal = TransferJournal.OpenReadOnly(root.RootPath);
+                    OrganizeScheme? recorded = journal.GetOrganizeScheme();
+                    if (recorded.HasValue) currentScheme = OrganizeSchemes.ToToken(recorded.Value);
+                }
+                catch { }
+            }
+
+            return Results.Ok(new { libraryId = root.Id, currentScheme });
+        });
+
+        endpoints.MapPost("/api/tools/include-library", async (
+            IncludeLibraryRequest? body,
+            LibraryRootRegistry registry,
+            CancellationToken ct) =>
+        {
+            if (!TryResolveLibrary(registry, body?.LibraryId, out LibraryRoot? root, out IResult? err))
+            {
+                return err!;
+            }
+
+            if (body is null || string.IsNullOrWhiteSpace(body.TargetPath) || !Path.IsPathFullyQualified(body.TargetPath.Trim()))
+            {
+                return ApiError.Result(StatusCodes.Status400BadRequest, "INVALID_REQUEST", "Absolute target library path is required.");
+            }
+
+            string target = Path.GetFullPath(body.TargetPath.Trim());
+            if (!Directory.Exists(target))
+            {
+                return ApiError.Result(StatusCodes.Status404NotFound, "PATH_NOT_FOUND", "Target library folder does not exist.");
+            }
+
+            try
+            {
+                await Task.Run(() => new LibraryCatalog(root!.RootPath).Include(target), ct).ConfigureAwait(false);
+                registry.Refresh();
+                return Results.Ok(new { included = true, libraryId = root!.Id, targetPath = target });
+            }
+            catch (Exception ex)
+            {
+                return ApiError.Result(StatusCodes.Status400BadRequest, "INCLUDE_LIBRARY_FAILED", ex.Message);
+            }
+        });
+
+        endpoints.MapGet("/api/tools/iphone-sync-folders/scan", async (
+            string? libraryId,
+            LibraryRootRegistry registry,
+            CancellationToken ct) =>
+        {
+            if (!TryResolveLibrary(registry, libraryId, out LibraryRoot? root, out IResult? err))
+            {
+                return err!;
+            }
+
+            var items = await Task.Run(
+                () => IPhoneSyncFolderMaintenanceService.ScanSyncFolders(root!.RootPath),
+                ct).ConfigureAwait(false);
+
+            return Results.Ok(new { libraryId = root!.Id, items });
+        });
+
+        endpoints.MapPost("/api/tools/iphone-sync-folders/merge", async (
+            SyncFolderMergeRequest? body,
+            CancellationToken ct) =>
+        {
+            if (body is null
+                || string.IsNullOrWhiteSpace(body.OldFolder)
+                || string.IsNullOrWhiteSpace(body.NewFolder)
+                || !Path.IsPathFullyQualified(body.OldFolder.Trim())
+                || !Path.IsPathFullyQualified(body.NewFolder.Trim()))
+            {
+                return ApiError.Result(StatusCodes.Status400BadRequest, "INVALID_REQUEST", "Valid absolute OldFolder and NewFolder are required.");
+            }
+
+            IPhoneSyncFolderMergeResult result = await IPhoneSyncFolderMaintenanceService
+                .MergeSyncFolderAsync(body.OldFolder.Trim(), body.NewFolder.Trim(), cancellationToken: ct)
+                .ConfigureAwait(false);
+
+            return Results.Ok(result);
+        });
+
+        endpoints.MapPost("/api/tools/iphone-sync-folders/cleanup", (SyncFolderCleanupRequest? body) =>
+        {
+            if (body is null || string.IsNullOrWhiteSpace(body.Folder) || !Path.IsPathFullyQualified(body.Folder.Trim()))
+            {
+                return ApiError.Result(StatusCodes.Status400BadRequest, "INVALID_REQUEST", "Valid absolute Folder is required.");
+            }
+
+            try
+            {
+                IPhoneSyncFolderMaintenanceService.CleanupToRecycleBin(body.Folder.Trim());
+                return Results.Ok(new { cleaned = true, folder = body.Folder.Trim() });
+            }
+            catch (Exception ex)
+            {
+                return ApiError.Result(StatusCodes.Status400BadRequest, "CLEANUP_FAILED", ex.Message);
+            }
+        });
+
+        endpoints.MapPost("/api/tools/iphone-sync-folders/ignore", (
+            SyncFolderIgnoreRequest? body,
+            LibraryRootRegistry registry) =>
+        {
+            if (!TryResolveLibrary(registry, body?.LibraryId, out LibraryRoot? root, out IResult? err))
+            {
+                return err!;
+            }
+
+            if (body is null || string.IsNullOrWhiteSpace(body.Folder))
+            {
+                return ApiError.Result(StatusCodes.Status400BadRequest, "INVALID_REQUEST", "Folder path is required.");
+            }
+
+            using TransferJournal journal = TransferJournal.Open(root!.RootPath);
+            journal.AddIgnoredSyncFolder(body.Folder.Trim());
+            return Results.Ok(new { ignored = true, folder = body.Folder.Trim() });
         });
 
         return endpoints;

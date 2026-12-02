@@ -360,7 +360,9 @@ public sealed class WebFrontendTests
         backupJs.ShouldContain("wirelessApi.stop");
         backupJs.ShouldContain("wirelessApi.refreshCode");
         settingsJs.ShouldContain("toolsApi.reorganizePreview");
-        settingsJs.ShouldContain("toolsApi.maintenanceCheck");
+        settingsJs.ShouldContain("taskApi.startLibraryCheck");
+        settingsJs.ShouldContain("taskApi.startExifSync");
+        settingsJs.ShouldContain("taskApi.startDbRepair");
         settingsJs.ShouldContain("toolsApi.dbMetrics");
 
         // Task dock supports iPhoneSync, AndroidSync, and failed retry

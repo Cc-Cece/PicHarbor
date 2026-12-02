@@ -192,6 +192,7 @@ public partial class ReorganizeViewModel : ObservableObject
         OrganizeScheme.Month => "month (YYYY-MM)",
         OrganizeScheme.YearMonth => "year-month (YYYY\\YYYY-MM)",
         OrganizeScheme.Year => "year (YYYY)",
+        OrganizeScheme.Day => "day (YYYY-MM-DD)",
         OrganizeScheme.Flat => "flat",
         _ => scheme.ToString().ToLowerInvariant()
     };
@@ -200,6 +201,7 @@ public partial class ReorganizeViewModel : ObservableObject
     {
         if (schemeText.StartsWith("year-month")) return OrganizeScheme.YearMonth;
         if (schemeText.StartsWith("year")) return OrganizeScheme.Year;
+        if (schemeText.StartsWith("day")) return OrganizeScheme.Day;
         if (schemeText.StartsWith("flat")) return OrganizeScheme.Flat;
         return OrganizeScheme.Month;
     }

@@ -1,7 +1,10 @@
-import { authApi, runCommand, settingsApi, toolsApi, vaultApi } from "../api.js";
+import { authApi, fsApi, runCommand, settingsApi, taskApi, toolsApi, vaultApi, wirelessApi } from "../api.js";
 import { getLocale, loadLocale, onLocaleChange, t, tError } from "../i18n.js";
 import { store } from "../shell-store.js";
+import { taskRegistry } from "../task-registry.js";
 import { openFolderBrowserModal } from "../components/folder-browser-modal.js";
+import { showToast } from "../components/modal-stack.js";
+import { createRemoteMoreController } from "../components/remote-more.js";
 import {
   getVaultStatus,
   lockVaultNow,
@@ -46,11 +49,52 @@ export function initSettingsView() {
   const addRootBtn = document.getElementById("addRootBtn");
 
   // Backup prefs
+  const prefWirelessReceive = document.getElementById("prefWirelessReceiveEnabled");
+  const settingsWriteIphoneIdentityBtn = document.getElementById("settingsWriteIphoneIdentityBtn");
+  const settingsWirelessStatus = document.getElementById("settingsWirelessStatus");
+  const settingsOpenPrimaryRootBtn = document.getElementById("settingsOpenPrimaryRootBtn");
+  const settingsCrossDriveSummary = document.getElementById("settingsCrossDriveSummary");
+  const settingsIncludeLibraryPath = document.getElementById("settingsIncludeLibraryPath");
+  const settingsIncludeLibraryBrowseBtn = document.getElementById("settingsIncludeLibraryBrowseBtn");
+  const settingsIncludeLibraryBtn = document.getElementById("settingsIncludeLibraryBtn");
+  const settingsIncludeLibraryStatus = document.getElementById("settingsIncludeLibraryStatus");
   const prefGroupByDevice = document.getElementById("prefGroupByDevice");
   const prefOrganizeScheme = document.getElementById("prefOrganizeScheme");
   const prefRebackupDeleted = document.getElementById("prefRebackupDeleted");
   const prefVerificationRadios = screen.querySelectorAll('input[name="prefVerificationMode"]');
   const backupPrefStatus = document.getElementById("settingsBackupPrefStatus");
+
+  // Gallery codecs & EXIF prefs
+  const settingsCodecRecheckBtn = document.getElementById("settingsCodecRecheckBtn");
+  const settingsCodecHeifStatus = document.getElementById("settingsCodecHeifStatus");
+  const settingsCodecFfmpegStatus = document.getElementById("settingsCodecFfmpegStatus");
+  const prefSyncExifMtime = document.getElementById("prefSyncExifMtime");
+  const prefSyncExifCtime = document.getElementById("prefSyncExifCtime");
+
+  // Sync timeout & sleep prefs
+  const prefReadTimeout = document.getElementById("prefReadTimeout");
+  const prefReadTimeoutVal = document.getElementById("prefReadTimeoutVal");
+  const prefPreventSleep = document.getElementById("prefPreventSleep");
+
+  // Tools extras
+  const toolReorgCurrentScheme = document.getElementById("toolReorgCurrentScheme");
+  const toolSyncFoldersScanBtn = document.getElementById("toolSyncFoldersScanBtn");
+  const toolSyncFoldersStatus = document.getElementById("toolSyncFoldersStatus");
+  const toolSyncFoldersList = document.getElementById("toolSyncFoldersList");
+
+  // About links & latest version
+  const aboutCheckLatestBtn = document.getElementById("aboutCheckLatestBtn");
+  const aboutLatestStatus = document.getElementById("aboutLatestStatus");
+  const aboutGithubLink = document.getElementById("aboutGithubLink");
+  const aboutWebsiteLink = document.getElementById("aboutWebsiteLink");
+  const aboutLicenseLink = document.getElementById("aboutLicenseLink");
+  const aboutAckLink = document.getElementById("aboutAckLink");
+  if (aboutGithubLink) aboutGithubLink.href = "https://github.com/Cc-Cece/PicHarbor";
+  if (aboutWebsiteLink) aboutWebsiteLink.href = "https://picharbor.akihito.dpdns.org/";
+  if (aboutLicenseLink) aboutLicenseLink.href = "https://github.com/Cc-Cece/PicHarbor/blob/main/LICENSE";
+  if (aboutAckLink) aboutAckLink.href = "https://github.com/Cc-Cece/PicHarbor#acknowledgements";
+
+  const moreController = createRemoteMoreController(document.getElementById("settingsMoreContainer"));
 
   // Gallery prefs
   const prefLivePair = document.getElementById("prefAutoCompleteLivePair");
@@ -252,6 +296,7 @@ export function initSettingsView() {
 
     prefGroupByDevice.checked = Boolean(p.groupMediaByDevice);
     prefOrganizeScheme.value = p.organizeScheme || "month";
+    if (prefWirelessReceive) prefWirelessReceive.checked = p.wirelessReceiveEnabled !== false;
     prefRebackupDeleted.checked = Boolean(p.rebackupDeletedPhotos);
     prefVerificationRadios.forEach((r) => {
       r.checked = r.value === (p.verificationMode || "normal");
@@ -260,6 +305,10 @@ export function initSettingsView() {
     prefLivePair.checked = Boolean(p.autoCompleteLivePair);
     prefAaeSidecar.checked = Boolean(p.autoCompleteAaeSidecar);
     prefRawJpg.checked = Boolean(p.autoCompleteRawJpg);
+    if (prefSyncExifMtime) prefSyncExifMtime.checked = p.syncExifToLastWriteTime !== false;
+    if (prefSyncExifCtime) prefSyncExifCtime.checked = Boolean(p.syncExifToCreationTime);
+    if (toolExifSyncMtime) toolExifSyncMtime.checked = p.syncExifToLastWriteTime !== false;
+    if (toolExifSyncCtime) toolExifSyncCtime.checked = Boolean(p.syncExifToCreationTime);
 
     prefProxy.value = p.googlePhotosProxy || "";
     prefGpQuality.value = p.googlePhotosQuality || "unlimited";
@@ -268,6 +317,9 @@ export function initSettingsView() {
     prefGpThreads.value = String(p.googlePhotosThreads ?? 3);
     prefGpTimeout.value = String(p.googlePhotosTimeoutSeconds ?? 60);
     prefGpRetry.value = String(p.googlePhotosAutoRetryAttempts ?? 3);
+    if (prefReadTimeout) prefReadTimeout.value = String(p.readTimeoutSeconds ?? 30);
+    if (prefReadTimeoutVal) prefReadTimeoutVal.textContent = `${p.readTimeoutSeconds ?? 30}s`;
+    if (prefPreventSleep) prefPreventSleep.checked = p.preventSleepDuringTransfer !== false;
     renderRangeReadouts();
 
     prefFtpHost.value = p.androidFtpHost || "";
@@ -596,13 +648,9 @@ export function initSettingsView() {
         toolLibraryCheckBtn,
         async () => {
           setInlineStatus(toolMaintStatus, "", "");
-          const res = await toolsApi.maintenanceCheck(store.primaryRootId);
-          setInlineStatus(
-            toolMaintStatus,
-            t("LibraryCheckDoneFormat", res.checkedCount ?? 0, res.recycledCount ?? 0, res.purgedCount ?? 0),
-            res.errors?.length ? "err" : "ok"
-          );
-          renderRecycledItems(res.recycledItems || []);
+          const task = await taskApi.startLibraryCheck(store.primaryRootId);
+          taskRegistry.upsertTask(task, true);
+          showToast(t("TaskStartedToast"), "info");
         },
         (err) => setInlineStatus(toolMaintStatus, err.message || tError(err.code), "err")
       );
@@ -649,9 +697,9 @@ export function initSettingsView() {
         toolDbRepairBtn,
         async () => {
           setInlineStatus(toolDbStatus, "", "");
-          const res = await toolsApi.dbRepair(store.primaryRootId);
-          setInlineStatus(toolDbStatus, t("DbRepairDoneFormat", res.scannedCount ?? 0, res.removedGhostCount ?? 0), "ok");
-          await refreshDbMetrics();
+          const task = await taskApi.startDbRepair(store.primaryRootId);
+          taskRegistry.upsertTask(task, true);
+          showToast(t("TaskStartedToast"), "info");
         },
         (err) => setInlineStatus(toolDbStatus, err.message || tError(err.code), "err")
       );
@@ -678,14 +726,239 @@ export function initSettingsView() {
         toolExifSyncBtn,
         async () => {
           setInlineStatus(toolExifSyncStatus, "", "");
-          const res = await toolsApi.exifSync(
-            store.primaryRootId,
-            Boolean(toolExifSyncMtime?.checked),
-            Boolean(toolExifSyncCtime?.checked)
-          );
-          setInlineStatus(toolExifSyncStatus, t("ExifSyncDoneFormat", res.scannedCount ?? 0, res.updatedCount ?? 0), "ok");
+          const syncM = Boolean(toolExifSyncMtime?.checked);
+          const syncC = Boolean(toolExifSyncCtime?.checked);
+          await store.updatePreferences({ syncExifToLastWriteTime: syncM, syncExifToCreationTime: syncC }).catch(() => {});
+          const task = await taskApi.startExifSync(store.primaryRootId, syncM, syncC);
+          taskRegistry.upsertTask(task, true);
+          showToast(t("TaskStartedToast"), "info");
         },
         (err) => setInlineStatus(toolExifSyncStatus, err.message || tError(err.code), "err")
+      );
+    });
+  }
+
+  // New Settings Controls Wiring
+  if (prefWirelessReceive) {
+    prefWirelessReceive.addEventListener("change", async () => {
+      const enabled = prefWirelessReceive.checked;
+      await savePref({ wirelessReceiveEnabled: enabled }, settingsWirelessStatus);
+      try {
+        if (enabled) await wirelessApi.start();
+        else await wirelessApi.stop();
+      } catch (_) {}
+    });
+  }
+
+  if (settingsWriteIphoneIdentityBtn) {
+    settingsWriteIphoneIdentityBtn.addEventListener("click", () => {
+      runCommand(
+        settingsWriteIphoneIdentityBtn,
+        async () => {
+          const res = await wirelessApi.writeIphoneIdentity();
+          setInlineStatus(settingsWirelessStatus, t("WriteIphoneIdentityDone", res.deviceName || res.udid), "ok");
+        },
+        (err) => setInlineStatus(settingsWirelessStatus, err.message || tError(err.code), "err")
+      );
+    });
+  }
+
+  if (settingsOpenPrimaryRootBtn) {
+    settingsOpenPrimaryRootBtn.addEventListener("click", () => {
+      const root = store.getPrimaryRoot();
+      if (!root?.rootPath) return;
+      fsApi.reveal(root.rootPath).catch((err) => showToast(err.message || tError(err.code), "err"));
+    });
+  }
+
+  if (settingsIncludeLibraryBrowseBtn) {
+    settingsIncludeLibraryBrowseBtn.addEventListener("click", () => {
+      openFolderBrowserModal({
+        initialPath: settingsIncludeLibraryPath?.value?.trim() || "",
+        title: t("BtnIncludeLibrary"),
+        onSelect: (chosen) => {
+          if (settingsIncludeLibraryPath) settingsIncludeLibraryPath.value = chosen;
+        }
+      });
+    });
+  }
+
+  if (settingsIncludeLibraryBtn) {
+    settingsIncludeLibraryBtn.addEventListener("click", () => {
+      const target = settingsIncludeLibraryPath?.value?.trim() || "";
+      if (!target) return;
+      runCommand(
+        settingsIncludeLibraryBtn,
+        async () => {
+          setInlineStatus(settingsIncludeLibraryStatus, "", "");
+          await toolsApi.includeLibrary(store.primaryRootId, target);
+          if (settingsIncludeLibraryPath) settingsIncludeLibraryPath.value = "";
+          await store.loadSettings();
+          setInlineStatus(settingsIncludeLibraryStatus, t("IncludeLibraryDone"), "ok");
+        },
+        (err) => setInlineStatus(settingsIncludeLibraryStatus, err.message || tError(err.code), "err")
+      );
+    });
+  }
+
+  function renderCodecStatus() {
+    const caps = store.settings?.capabilities;
+    if (settingsCodecHeifStatus) {
+      settingsCodecHeifStatus.textContent = caps?.libheif ? t("CodecAvailable") : t("DecoderMissingLibHeif");
+    }
+    if (settingsCodecFfmpegStatus) {
+      settingsCodecFfmpegStatus.textContent = caps?.ffmpeg ? t("CodecAvailable") : t("DecoderMissingFfmpeg");
+    }
+  }
+
+  if (settingsCodecRecheckBtn) {
+    settingsCodecRecheckBtn.addEventListener("click", () => {
+      runCommand(settingsCodecRecheckBtn, async () => {
+        await store.loadSettings();
+        renderCodecStatus();
+      });
+    });
+  }
+
+  if (prefSyncExifMtime) {
+    prefSyncExifMtime.addEventListener("change", () =>
+      savePref({ syncExifToLastWriteTime: prefSyncExifMtime.checked }, galleryPrefStatus)
+    );
+  }
+  if (prefSyncExifCtime) {
+    prefSyncExifCtime.addEventListener("change", () =>
+      savePref({ syncExifToCreationTime: prefSyncExifCtime.checked }, galleryPrefStatus)
+    );
+  }
+  if (toolExifSyncMtime) {
+    toolExifSyncMtime.addEventListener("change", () =>
+      savePref({ syncExifToLastWriteTime: toolExifSyncMtime.checked }, toolExifSyncStatus)
+    );
+  }
+  if (toolExifSyncCtime) {
+    toolExifSyncCtime.addEventListener("change", () =>
+      savePref({ syncExifToCreationTime: toolExifSyncCtime.checked }, toolExifSyncStatus)
+    );
+  }
+
+  if (prefReadTimeout) {
+    prefReadTimeout.addEventListener("input", () => {
+      if (prefReadTimeoutVal) prefReadTimeoutVal.textContent = `${prefReadTimeout.value}s`;
+    });
+    prefReadTimeout.addEventListener("change", () =>
+      savePref({ readTimeoutSeconds: Number(prefReadTimeout.value) || 30 }, gpPrefStatus)
+    );
+  }
+  if (prefPreventSleep) {
+    prefPreventSleep.addEventListener("change", () =>
+      savePref({ preventSleepDuringTransfer: prefPreventSleep.checked }, gpPrefStatus)
+    );
+  }
+
+  async function refreshOrganizeScheme() {
+    if (!toolReorgCurrentScheme || !store.primaryRootId) return;
+    try {
+      const res = await toolsApi.organizeScheme(store.primaryRootId);
+      toolReorgCurrentScheme.textContent = res?.currentScheme || "month";
+    } catch (_) {
+      toolReorgCurrentScheme.textContent = "—";
+    }
+  }
+
+  function renderSyncFolderItems(items) {
+    if (!toolSyncFoldersList) return;
+    toolSyncFoldersList.innerHTML = "";
+    if (!Array.isArray(items) || items.length === 0) {
+      toolSyncFoldersList.innerHTML = `<div class="muted">${t("SyncFoldersEmpty")}</div>`;
+      return;
+    }
+    const primaryFolder = items.find((i) => i.isCurrent)?.folderPath || items[0]?.folderPath || "";
+    for (const item of items) {
+      const row = document.createElement("div");
+      row.className = "wireless-offer-row";
+      const title = document.createElement("div");
+      title.className = "mono";
+      title.textContent = `${item.folderPath} (${item.fileCount ?? 0})`;
+      const btns = document.createElement("div");
+      btns.className = "action-row";
+
+      if (!item.isCurrent && primaryFolder && primaryFolder !== item.folderPath) {
+        const mergeBtn = document.createElement("button");
+        mergeBtn.type = "button";
+        mergeBtn.className = "tool-btn primary";
+        mergeBtn.textContent = t("BtnMerge");
+        mergeBtn.addEventListener("click", () => {
+          runCommand(mergeBtn, async () => {
+            await toolsApi.mergeSyncFolder(item.folderPath, primaryFolder);
+            setInlineStatus(toolSyncFoldersStatus, t("SyncFolderMergedDone"), "ok");
+            toolSyncFoldersScanBtn?.click();
+          }, (err) => setInlineStatus(toolSyncFoldersStatus, err.message || tError(err.code), "err"));
+        });
+        btns.appendChild(mergeBtn);
+      }
+
+      const cleanBtn = document.createElement("button");
+      cleanBtn.type = "button";
+      cleanBtn.className = "tool-btn danger";
+      cleanBtn.textContent = t("BtnCleanup");
+      cleanBtn.addEventListener("click", () => {
+        runCommand(cleanBtn, async () => {
+          await toolsApi.cleanupSyncFolder(item.folderPath);
+          setInlineStatus(toolSyncFoldersStatus, t("SyncFolderCleanedDone"), "ok");
+          toolSyncFoldersScanBtn?.click();
+        }, (err) => setInlineStatus(toolSyncFoldersStatus, err.message || tError(err.code), "err"));
+      });
+
+      const ignoreBtn = document.createElement("button");
+      ignoreBtn.type = "button";
+      ignoreBtn.className = "tool-btn";
+      ignoreBtn.textContent = t("BtnIgnore");
+      ignoreBtn.addEventListener("click", () => {
+        runCommand(ignoreBtn, async () => {
+          await toolsApi.ignoreSyncFolder(store.primaryRootId, item.folderPath);
+          setInlineStatus(toolSyncFoldersStatus, t("SyncFolderIgnoredDone"), "ok");
+          toolSyncFoldersScanBtn?.click();
+        }, (err) => setInlineStatus(toolSyncFoldersStatus, err.message || tError(err.code), "err"));
+      });
+
+      btns.append(cleanBtn, ignoreBtn);
+      row.append(title, btns);
+      toolSyncFoldersList.appendChild(row);
+    }
+  }
+
+  if (toolSyncFoldersScanBtn) {
+    toolSyncFoldersScanBtn.addEventListener("click", () => {
+      runCommand(
+        toolSyncFoldersScanBtn,
+        async () => {
+          setInlineStatus(toolSyncFoldersStatus, "", "");
+          const res = await toolsApi.scanSyncFolders(store.primaryRootId);
+          renderSyncFolderItems(res?.items || []);
+        },
+        (err) => setInlineStatus(toolSyncFoldersStatus, err.message || tError(err.code), "err")
+      );
+    });
+  }
+
+  if (aboutCheckLatestBtn) {
+    aboutCheckLatestBtn.addEventListener("click", () => {
+      runCommand(
+        aboutCheckLatestBtn,
+        async () => {
+          if (aboutLatestStatus) aboutLatestStatus.textContent = t("Loading");
+          const res = await settingsApi.latestVersion();
+          if (aboutLatestStatus) {
+            aboutLatestStatus.textContent = res?.error
+              ? `${t("LatestCheckFailed")}: ${res.error}`
+              : res?.hasUpdate
+                ? t("LatestVersionUpdateAvailable", res.latestVersion)
+                : t("LatestVersionUpToDate", res?.latestVersion || res?.currentVersion || "—");
+          }
+        },
+        (err) => {
+          if (aboutLatestStatus) aboutLatestStatus.textContent = err.message || tError(err.code);
+        }
       );
     });
   }
@@ -739,24 +1012,64 @@ export function initSettingsView() {
       const opts = [
         [0, t("VaultIdleOff")],
         [5, t("VaultIdleMinutes", 5)],
+        [10, t("VaultIdleMinutes", 10)],
         [15, t("VaultIdleMinutes", 15)],
         [30, t("VaultIdleMinutes", 30)],
         [60, t("VaultIdleMinutes", 60)]
       ];
+      const curIdle = Number(vs.idleTimeoutMinutes || 0);
+      const isPreset = opts.some(([v]) => v === curIdle);
       for (const [val, label] of opts) {
         const o = document.createElement("option");
         o.value = String(val);
         o.textContent = label;
-        o.selected = Number(vs.idleTimeoutMinutes || 0) === val;
+        o.selected = curIdle === val;
         idleSel.appendChild(o);
       }
+      const customOpt = document.createElement("option");
+      customOpt.value = "custom";
+      customOpt.textContent = t("VaultIdleCustom");
+      customOpt.selected = !isPreset;
+      idleSel.appendChild(customOpt);
+
+      const customInput = document.createElement("input");
+      customInput.type = "number";
+      customInput.min = "1";
+      customInput.max = "1440";
+      customInput.className = "field-input mono";
+      customInput.style.maxWidth = "100px";
+      customInput.value = String(isPreset ? 10 : curIdle);
+      customInput.classList.toggle("hidden", isPreset);
+
+      const customSaveBtn = document.createElement("button");
+      customSaveBtn.type = "button";
+      customSaveBtn.className = "tool-btn";
+      customSaveBtn.textContent = t("BtnSave");
+      customSaveBtn.classList.toggle("hidden", isPreset);
+
       idleSel.addEventListener("change", () => {
+        if (idleSel.value === "custom") {
+          customInput.classList.remove("hidden");
+          customSaveBtn.classList.remove("hidden");
+          customInput.focus();
+          return;
+        }
+        customInput.classList.add("hidden");
+        customSaveBtn.classList.add("hidden");
         runCommand(idleSel, async () => {
           await vaultApi.setIdleTimeout(Number(idleSel.value) || 0);
           await refreshVaultStatus({ promptIfLocked: false });
         });
       });
-      idleRow.append(idleLbl, idleSel);
+      customSaveBtn.addEventListener("click", () => {
+        const mins = Math.max(1, Math.min(1440, Number(customInput.value) || 10));
+        runCommand(customSaveBtn, async () => {
+          await vaultApi.setIdleTimeout(mins);
+          await refreshVaultStatus({ promptIfLocked: false });
+          showToast(t("ToastSaved"), "ok");
+        });
+      });
+      idleRow.append(idleLbl, idleSel, customInput, customSaveBtn);
       vaultSecurityBody.appendChild(idleRow);
 
       const actionRow = document.createElement("div");
@@ -785,9 +1098,13 @@ export function initSettingsView() {
     if (store.authenticated && store.tab === "settings" && store.settingsSubTab === "tools") {
       loadRecycledCopies();
       refreshDbMetrics();
+      refreshOrganizeScheme();
     }
     if (store.authenticated && store.tab === "settings" && store.settingsSubTab === "security") {
       refreshVaultStatus({ promptIfLocked: false }).catch(() => {});
+    }
+    if (store.authenticated && store.tab === "settings" && store.settingsSubTab === "more") {
+      moreController.ensureLoaded();
     }
   });
   onVaultStatusChange(renderVaultSecurityCard);
@@ -795,12 +1112,23 @@ export function initSettingsView() {
     if (store.authenticated && store.tab === "settings" && store.settingsSubTab === "tools") {
       loadRecycledCopies();
       refreshDbMetrics();
+      refreshOrganizeScheme();
     }
   });
   store.on("settings", () => {
     renderRoots();
-    if (addRootBrowseBtn) {
-      addRootBrowseBtn.classList.toggle("hidden", !store.settings?.localFsAvailable);
+    renderCodecStatus();
+    const localFs = Boolean(store.settings?.localFsAvailable);
+    if (addRootBrowseBtn) addRootBrowseBtn.classList.toggle("hidden", !localFs);
+    if (settingsOpenPrimaryRootBtn) settingsOpenPrimaryRootBtn.classList.toggle("hidden", !localFs || !store.primaryRootId);
+    if (settingsIncludeLibraryBrowseBtn) settingsIncludeLibraryBrowseBtn.classList.toggle("hidden", !localFs);
+    if (settingsCrossDriveSummary) {
+      const archiveCount = (store.roots || []).filter((r) => r.hasArchive).length;
+      if (archiveCount > 1) {
+        setInlineStatus(settingsCrossDriveSummary, t("CrossDriveSummaryFormat", archiveCount), "ok");
+      } else {
+        setInlineStatus(settingsCrossDriveSummary, "", "");
+      }
     }
   });
   store.on("preferences", renderPreferences);
