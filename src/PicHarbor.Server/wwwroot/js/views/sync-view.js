@@ -1,6 +1,9 @@
-import { deviceApi, googleApi, runCommand, taskApi } from "../api.js";
+import { deviceApi, fsApi, googleApi, runCommand, taskApi } from "../api.js";
+import { openFolderBrowserModal } from "../components/folder-browser-modal.js";
 import { openManualModal } from "../components/manual-modal.js";
+import { showToast } from "../components/modal-stack.js";
 import { renderScopeTree } from "../components/scope-tree.js";
+import { openIPhoneFolderSwitchModal, runSyncPreflightGate } from "../components/sync-preflight-modal.js";
 import { openTaskDetailModal, setDrawerOpen } from "../components/task-dock.js";
 import { t, tError } from "../i18n.js";
 import { store } from "../shell-store.js";
@@ -498,8 +501,11 @@ function renderGoogleTab(canvas) {
     details.append(summary, buildManualFallbackBlock());
     accBody.appendChild(details);
   } else {
-    // Non-Windows / Headless / NAS / Docker / remote: show paste fallback directly
-    accBody.appendChild(buildManualFallbackBlock());
+    // Non-Windows / Headless / NAS / Docker / remote: show login helper guide + paste fallback directly
+    const helperHint = document.createElement("div");
+    helperHint.className = "inline-status";
+    helperHint.textContent = t("GoogleHeadlessHelperHint");
+    accBody.append(helperHint, buildManualFallbackBlock());
   }
 
   if (gpState.authError) {
@@ -802,6 +808,8 @@ function renderIPhoneSyncTab(canvas) {
   folderGroup.className = "field-group";
   const folderLabel = document.createElement("label");
   folderLabel.textContent = t("FieldCustomSyncFolder");
+  const folderRow = document.createElement("div");
+  folderRow.className = "folder-browser-bar";
   const folderInput = document.createElement("input");
   folderInput.type = "text";
   folderInput.className = "field-input mono";
@@ -809,7 +817,37 @@ function renderIPhoneSyncTab(canvas) {
   folderInput.addEventListener("input", () => {
     iphoneState.customSyncFolder = folderInput.value;
   });
-  folderGroup.append(folderLabel, folderInput);
+  folderRow.appendChild(folderInput);
+  if (store.settings?.localFsAvailable) {
+    const browseBtn = document.createElement("button");
+    browseBtn.type = "button";
+    browseBtn.className = "tool-btn";
+    browseBtn.textContent = t("BtnBrowse");
+    browseBtn.addEventListener("click", () => {
+      openFolderBrowserModal({
+        initialPath: iphoneState.customSyncFolder || "",
+        title: t("FieldCustomSyncFolder"),
+        onSelect: (chosen) => {
+          const prev = iphoneState.customSyncFolder.trim();
+          if (prev && prev.toLowerCase() !== chosen.toLowerCase()) {
+            openIPhoneFolderSwitchModal({
+              oldFolder: prev,
+              newFolder: chosen,
+              onConfirmed: (finalPath) => {
+                iphoneState.customSyncFolder = finalPath;
+                render();
+              }
+            });
+          } else {
+            iphoneState.customSyncFolder = chosen;
+            render();
+          }
+        }
+      });
+    });
+    folderRow.appendChild(browseBtn);
+  }
+  folderGroup.append(folderLabel, folderRow);
   body.appendChild(folderGroup);
 
   const scopeStack = document.createElement("div");
@@ -876,6 +914,13 @@ function renderIPhoneSyncTab(canvas) {
       runCommand(
         startBtn,
         async () => {
+          const preflight = await runSyncPreflightGate({
+            libraryId: store.primaryRootId,
+            target: "iphone",
+            scopeMode: iphoneState.scopeMode,
+            targetRelativePaths: iphoneState.scopeMode === "manual" ? pendingRelativePaths() : null
+          });
+          if (!preflight.proceed) return;
           const task = await taskApi.startIPhoneSync({
             libraryId: store.primaryRootId,
             deviceModel: iphoneState.deviceModel.trim() || "iPhone",
@@ -883,7 +928,7 @@ function renderIPhoneSyncTab(canvas) {
             customSyncFolder: iphoneState.customSyncFolder.trim() || null,
             albumMode: iphoneState.albumMode,
             scopeMode: iphoneState.scopeMode,
-            targetRelativePaths: iphoneState.scopeMode === "manual" ? pendingRelativePaths() : null,
+            targetRelativePaths: iphoneState.scopeMode === "manual" ? preflight.paths : null,
             selectedSubfolders: iphoneState.selectedSubfolders.size > 0
               ? Array.from(iphoneState.selectedSubfolders)
               : null,
@@ -917,6 +962,27 @@ function renderIPhoneSyncTab(canvas) {
     errEl.className = "inline-status err";
     errEl.textContent = iphoneState.actionError;
     body.appendChild(errEl);
+  }
+
+  if (latestTask && latestTask.state === "Completed") {
+    const step2 = document.createElement("div");
+    step2.className = "inline-status ok";
+    const step2Text = document.createElement("span");
+    step2Text.textContent = t("IPhoneSyncStep2Guide");
+    step2.appendChild(step2Text);
+    const folderToOpen = iphoneState.customSyncFolder.trim();
+    if (folderToOpen && store.settings?.localFsAvailable) {
+      const openBtn = document.createElement("button");
+      openBtn.type = "button";
+      openBtn.className = "tool-btn";
+      openBtn.style.marginLeft = "10px";
+      openBtn.textContent = t("BtnRevealInExplorer");
+      openBtn.addEventListener("click", () => {
+        fsApi.reveal(folderToOpen).catch((err) => showToast(tError(err.code) || err.message, "err"));
+      });
+      step2.appendChild(openBtn);
+    }
+    body.appendChild(step2);
   }
 
   card.append(head, body);
@@ -1107,6 +1173,13 @@ function renderAndroidSyncTab(canvas) {
       runCommand(
         startBtn,
         async () => {
+          const preflight = await runSyncPreflightGate({
+            libraryId: store.primaryRootId,
+            target: "android",
+            scopeMode: androidState.scopeMode,
+            targetRelativePaths: androidState.scopeMode === "manual" ? pendingRelativePaths() : null
+          });
+          if (!preflight.proceed) return;
           const task = await taskApi.startAndroidSync({
             libraryId: store.primaryRootId,
             host: androidState.host.trim(),
@@ -1117,7 +1190,7 @@ function renderAndroidSyncTab(canvas) {
             restoreMode: androidState.restoreMode,
             confirmIdentityMismatch: androidState.confirmIdentityMismatch,
             scopeMode: androidState.scopeMode,
-            targetRelativePaths: androidState.scopeMode === "manual" ? pendingRelativePaths() : null,
+            targetRelativePaths: androidState.scopeMode === "manual" ? preflight.paths : null,
             selectedSubfolders: androidState.selectedSubfolders.size > 0
               ? Array.from(androidState.selectedSubfolders)
               : null,

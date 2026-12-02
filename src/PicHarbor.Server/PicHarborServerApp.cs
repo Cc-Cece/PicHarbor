@@ -117,6 +117,7 @@ public static class PicHarborServerApp
         app.MapDeviceEndpoints();
         app.MapDeviceIdentityEndpoints();
         app.MapGooglePhotosEndpoints();
+        app.MapSyncPreflightEndpoints();
         app.MapLibraryEndpoints();
         app.MapMediaEndpoints();
         app.MapTaskEndpoints();

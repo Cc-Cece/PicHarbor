@@ -194,6 +194,12 @@ export const toolsApi = {
     apiFetch("/api/tools/maintenance/restore", { method: "POST", body: { libraryId, operationId } })
 };
 
+export const syncApi = {
+  preflight: (payload) => apiFetch("/api/sync/preflight", { method: "POST", body: payload }),
+  mergeIPhoneFolder: (oldFolder, newFolder) =>
+    apiFetch("/api/sync/iphone/merge", { method: "POST", body: { oldFolder, newFolder } })
+};
+
 export const fsApi = {
   browse: (path = "") => {
     const qs = path ? `?path=${encodeURIComponent(path)}` : "";
