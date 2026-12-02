@@ -7,8 +7,31 @@ using PicHarbor.AppServices.GooglePhotos;
 using PicHarbor.Core.GooglePhotos;
 using PicHarbor.Server.Auth;
 using PicHarbor.Server.Configuration;
+using PicHarbor.Server.Storage;
 
 namespace PicHarbor.Server.GooglePhotos;
+
+public static class GoogleLoginMethods
+{
+    public const string Browser = "browser";
+    public const string WebView2 = "webview2";
+
+    public static string Normalize(string? raw) =>
+        string.Equals(raw?.Trim(), WebView2, StringComparison.OrdinalIgnoreCase)
+            ? WebView2
+            : Browser;
+}
+
+public sealed class GoogleBrowserLoginException : Exception
+{
+    public string ErrorCode { get; }
+
+    public GoogleBrowserLoginException(string errorCode, string message)
+        : base(message)
+    {
+        ErrorCode = errorCode;
+    }
+}
 
 public sealed record GoogleBrowserLoginStatus(
     string State,
@@ -16,7 +39,8 @@ public sealed record GoogleBrowserLoginStatus(
     string? ErrorCode = null,
     string? ErrorMessage = null,
     DateTimeOffset? StartedAt = null,
-    DateTimeOffset? FinishedAt = null);
+    DateTimeOffset? FinishedAt = null,
+    string? Method = null);
 
 public interface IGoogleBrowserEnvironment
 {
@@ -278,27 +302,56 @@ public sealed class CdpChromiumBrowserTokenCapturer : IGoogleBrowserTokenCapture
             throw new InvalidOperationException("Failed to launch Chromium browser process.");
         }
 
-        ClientWebSocket? ws = null;
+        using var httpHandler = new HttpClientHandler { UseProxy = false };
+        using var http = new HttpClient(httpHandler) { Timeout = TimeSpan.FromSeconds(3) };
+
         try
         {
-            Uri wsUri = await WaitForDevToolsWebSocketUriAsync(process, tempProfileDir, ct).ConfigureAwait(false);
-            ws = new ClientWebSocket();
-            await ws.ConnectAsync(wsUri, ct).ConfigureAwait(false);
+            (int port, Uri browserWsUri) = await WaitForDevToolsEndpointAsync(process, tempProfileDir, ct).ConfigureAwait(false);
+            var listUri = new Uri($"http://127.0.0.1:{port}/json/list");
             onWindowReady();
 
             using var sessionCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             sessionCts.CancelAfter(LoginSessionTimeout);
 
-            int commandId = 1;
+            bool hasSeenSignInFlow = false;
+            var lastCookieCheck = DateTimeOffset.MinValue;
+
             while (!sessionCts.Token.IsCancellationRequested && !process.HasExited)
             {
-                string? token = await PollOAuthTokenViaCdpAsync(ws, commandId, sessionCts.Token).ConfigureAwait(false);
-                commandId += 3;
+                List<string> urls = await FetchTargetUrlsAsync(http, listUri, sessionCts.Token).ConfigureAwait(false);
 
-                if (!string.IsNullOrWhiteSpace(token))
+                foreach (string url in urls)
                 {
-                    await TryCloseBrowserViaCdpAsync(ws, commandId).ConfigureAwait(false);
-                    return token;
+                    if (IsGoogleBlockedUrl(url))
+                    {
+                        throw new GoogleBrowserLoginException(
+                            "BROWSER_LOGIN_BLOCKED_BY_GOOGLE",
+                            "Google rejected sign-in in this browser window.");
+                    }
+
+                    Match match = OAuthTokenUrlRegex.Match(url);
+                    if (match.Success && !string.IsNullOrWhiteSpace(match.Groups[1].Value))
+                    {
+                        await TryCloseBrowserOneShotAsync(browserWsUri).ConfigureAwait(false);
+                        return Uri.UnescapeDataString(match.Groups[1].Value);
+                    }
+
+                    if (IsSignInFlowUrl(url))
+                    {
+                        hasSeenSignInFlow = true;
+                    }
+                }
+
+                bool reachedCompletion = urls.Any(url => IsCompletionUrl(url, hasSeenSignInFlow));
+                if (reachedCompletion && (DateTimeOffset.UtcNow - lastCookieCheck) >= TimeSpan.FromSeconds(2))
+                {
+                    lastCookieCheck = DateTimeOffset.UtcNow;
+                    string? token = await ReadOAuthTokenOneShotViaCdpAsync(browserWsUri, closeBrowserOnSuccess: true, sessionCts.Token).ConfigureAwait(false);
+                    if (!string.IsNullOrWhiteSpace(token))
+                    {
+                        return token;
+                    }
                 }
 
                 await Task.Delay(TimeSpan.FromSeconds(1), sessionCts.Token).ConfigureAwait(false);
@@ -313,29 +366,11 @@ public sealed class CdpChromiumBrowserTokenCapturer : IGoogleBrowserTokenCapture
         }
         finally
         {
-            if (ws is not null)
-            {
-                try
-                {
-                    if (ws.State == WebSocketState.Open)
-                    {
-                        using var closeCts = new CancellationTokenSource(TimeSpan.FromSeconds(1));
-                        await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "done", closeCts.Token).ConfigureAwait(false);
-                    }
-                }
-                catch
-                {
-                    // Best-effort close.
-                }
-
-                ws.Dispose();
-            }
-
             TerminateProcessGracefully(process);
         }
     }
 
-    private static async Task<Uri> WaitForDevToolsWebSocketUriAsync(
+    private static async Task<(int Port, Uri BrowserWsUri)> WaitForDevToolsEndpointAsync(
         Process process,
         string tempProfileDir,
         CancellationToken ct)
@@ -367,7 +402,7 @@ public sealed class CdpChromiumBrowserTokenCapturer : IGoogleBrowserTokenCapture
                             wsPath = "/" + wsPath;
                         }
 
-                        return new Uri($"ws://127.0.0.1:{port}{wsPath}");
+                        return (port, new Uri($"ws://127.0.0.1:{port}{wsPath}"));
                     }
                 }
                 catch (IOException)
@@ -382,12 +417,164 @@ public sealed class CdpChromiumBrowserTokenCapturer : IGoogleBrowserTokenCapture
         throw new TimeoutException("Timed out waiting for Chromium DevToolsActivePort.");
     }
 
-    private static async Task<string?> PollOAuthTokenViaCdpAsync(
+    private static async Task<List<string>> FetchTargetUrlsAsync(
+        HttpClient http,
+        Uri listUri,
+        CancellationToken ct)
+    {
+        var urls = new List<string>();
+        try
+        {
+            using HttpResponseMessage resp = await http.GetAsync(listUri, ct).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode)
+            {
+                return urls;
+            }
+
+            await using Stream stream = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+            using JsonDocument doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
+            if (doc.RootElement.ValueKind != JsonValueKind.Array)
+            {
+                return urls;
+            }
+
+            foreach (JsonElement target in doc.RootElement.EnumerateArray())
+            {
+                if (target.TryGetProperty("url", out JsonElement urlEl) && urlEl.ValueKind == JsonValueKind.String)
+                {
+                    string? url = urlEl.GetString();
+                    if (!string.IsNullOrWhiteSpace(url))
+                    {
+                        urls.Add(url);
+                    }
+                }
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            // Browser may be closing or transiently busy; next poll will observe process exit.
+        }
+
+        return urls;
+    }
+
+    internal static bool IsGoogleBlockedUrl(string url) =>
+        url.Contains("deniedsigninrejected", StringComparison.OrdinalIgnoreCase)
+        || url.Contains("/signin/rejected", StringComparison.OrdinalIgnoreCase);
+
+    internal static bool IsSignInFlowUrl(string url) =>
+        url.Contains("/v3/signin", StringComparison.OrdinalIgnoreCase)
+        || url.Contains("/signin/", StringComparison.OrdinalIgnoreCase)
+        || url.Contains("/ServiceLogin", StringComparison.OrdinalIgnoreCase)
+        || url.Contains("/InteractiveLogin", StringComparison.OrdinalIgnoreCase)
+        || url.Contains("/AccountChooser", StringComparison.OrdinalIgnoreCase)
+        || url.Contains("/challenge/", StringComparison.OrdinalIgnoreCase);
+
+    internal static bool IsCompletionUrl(string url, bool hasSeenSignInFlow)
+    {
+        if (url.Contains("/o/oauth2/programmatic_auth", StringComparison.OrdinalIgnoreCase)
+            || url.Contains("/EmbeddedSetup#close", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (!hasSeenSignInFlow)
+        {
+            return false;
+        }
+
+        if (Uri.TryCreate(url, UriKind.Absolute, out Uri? parsed))
+        {
+            string host = parsed.Host;
+            string path = parsed.AbsolutePath;
+
+            if (host.Equals("accounts.google.com", StringComparison.OrdinalIgnoreCase)
+                && (path.Equals("/EmbeddedSetup", StringComparison.OrdinalIgnoreCase)
+                    || path.Equals("/EmbeddedSetup/", StringComparison.OrdinalIgnoreCase)
+                    || path.Equals("/CheckCookie", StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+
+            if (host.Equals("myaccount.google.com", StringComparison.OrdinalIgnoreCase)
+                || host.Equals("photos.google.com", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static async Task<string?> ReadOAuthTokenOneShotViaCdpAsync(
+        Uri browserWsUri,
+        bool closeBrowserOnSuccess,
+        CancellationToken ct)
+    {
+        using var ws = new ClientWebSocket();
+        try
+        {
+            using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            connectCts.CancelAfter(TimeSpan.FromSeconds(5));
+            await ws.ConnectAsync(browserWsUri, connectCts.Token).ConfigureAwait(false);
+
+            string? token = await ReadOAuthTokenFromCookiesViaCdpAsync(ws, 1, connectCts.Token).ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(token) && closeBrowserOnSuccess)
+            {
+                await TryCloseBrowserViaCdpAsync(ws, 10).ConfigureAwait(false);
+            }
+
+            return token;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            return null;
+        }
+        finally
+        {
+            if (ws.State == WebSocketState.Open)
+            {
+                try
+                {
+                    using var closeCts = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+                    await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "done", closeCts.Token).ConfigureAwait(false);
+                }
+                catch
+                {
+                    // Best-effort close.
+                }
+            }
+        }
+    }
+
+    private static async Task TryCloseBrowserOneShotAsync(Uri browserWsUri)
+    {
+        using var ws = new ClientWebSocket();
+        try
+        {
+            using var closeCts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            await ws.ConnectAsync(browserWsUri, closeCts.Token).ConfigureAwait(false);
+            await TryCloseBrowserViaCdpAsync(ws, 1).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Best-effort close.
+        }
+    }
+
+    private static async Task<string?> ReadOAuthTokenFromCookiesViaCdpAsync(
         ClientWebSocket ws,
         int baseId,
         CancellationToken ct)
     {
-        // Primary: Storage.getCookies (browser-level)
         using (JsonDocument? doc = await SendCdpCommandAsync(ws, baseId, "Storage.getCookies", ct).ConfigureAwait(false))
         {
             string? token = ExtractOAuthTokenFromCookiesResponse(doc);
@@ -397,39 +584,12 @@ public sealed class CdpChromiumBrowserTokenCapturer : IGoogleBrowserTokenCapture
             }
         }
 
-        // Fallback: Network.getAllCookies
         using (JsonDocument? doc = await SendCdpCommandAsync(ws, baseId + 1, "Network.getAllCookies", ct).ConfigureAwait(false))
         {
             string? token = ExtractOAuthTokenFromCookiesResponse(doc);
             if (!string.IsNullOrWhiteSpace(token))
             {
                 return token;
-            }
-        }
-
-        // Secondary: inspect target URLs for oauth_token= parameter
-        using (JsonDocument? doc = await SendCdpCommandAsync(ws, baseId + 2, "Target.getTargets", ct).ConfigureAwait(false))
-        {
-            if (doc is not null
-                && doc.RootElement.TryGetProperty("result", out JsonElement result)
-                && result.TryGetProperty("targetInfos", out JsonElement targets)
-                && targets.ValueKind == JsonValueKind.Array)
-            {
-                foreach (JsonElement target in targets.EnumerateArray())
-                {
-                    if (target.TryGetProperty("url", out JsonElement urlEl) && urlEl.ValueKind == JsonValueKind.String)
-                    {
-                        string? url = urlEl.GetString();
-                        if (!string.IsNullOrEmpty(url))
-                        {
-                            Match match = OAuthTokenUrlRegex.Match(url);
-                            if (match.Success && !string.IsNullOrWhiteSpace(match.Groups[1].Value))
-                            {
-                                return Uri.UnescapeDataString(match.Groups[1].Value);
-                            }
-                        }
-                    }
-                }
             }
         }
 
@@ -569,6 +729,8 @@ public sealed class GoogleBrowserLoginService : IDisposable
     private readonly IGoogleBrowserTokenCapturer tokenCapturer;
     private readonly IGooglePhotosEngine engine;
     private readonly GooglePhotosCredentialStore credentialStore;
+    private readonly IWindowsWebView2TokenCapturer? webView2Capturer;
+    private readonly ServerSettingsStore? settingsStore;
     private readonly TimeProvider timeProvider;
 
     private readonly object sync = new();
@@ -582,7 +744,9 @@ public sealed class GoogleBrowserLoginService : IDisposable
         IGoogleBrowserTokenCapturer tokenCapturer,
         IGooglePhotosEngine engine,
         GooglePhotosCredentialStore credentialStore,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        IWindowsWebView2TokenCapturer? webView2Capturer = null,
+        ServerSettingsStore? settingsStore = null)
     {
         this.options = options;
         this.originChecker = originChecker;
@@ -590,15 +754,52 @@ public sealed class GoogleBrowserLoginService : IDisposable
         this.tokenCapturer = tokenCapturer;
         this.engine = engine;
         this.credentialStore = credentialStore;
+        this.webView2Capturer = webView2Capturer;
+        this.settingsStore = settingsStore;
         this.timeProvider = timeProvider ?? TimeProvider.System;
     }
 
-    public bool IsAvailable(HttpContext context) =>
+    private bool HasDesktopLoopbackContext(HttpContext context) =>
         !options.IsWideBind
         && originChecker.IsLoopback(context)
         && !environment.IsNoBrowserEnvSet()
-        && environment.HasDesktopDisplay()
-        && !string.IsNullOrWhiteSpace(environment.FindChromiumExecutable());
+        && environment.HasDesktopDisplay();
+
+    public IReadOnlyList<string> GetAvailableMethods(HttpContext context)
+    {
+        if (!HasDesktopLoopbackContext(context))
+        {
+            return [];
+        }
+
+        var methods = new List<string>(2);
+        if (!string.IsNullOrWhiteSpace(environment.FindChromiumExecutable()))
+        {
+            methods.Add(GoogleLoginMethods.Browser);
+        }
+
+        if (OperatingSystem.IsWindows() && webView2Capturer is { IsAvailable: true })
+        {
+            methods.Add(GoogleLoginMethods.WebView2);
+        }
+
+        return methods;
+    }
+
+    public string GetPreferredMethod(HttpContext context)
+    {
+        IReadOnlyList<string> available = GetAvailableMethods(context);
+        string persisted = GoogleLoginMethods.Normalize(settingsStore?.Snapshot().Preferences?.GooglePhotosLoginMethod);
+        if (available.Contains(persisted, StringComparer.OrdinalIgnoreCase))
+        {
+            return persisted;
+        }
+
+        return available.Count > 0 ? available[0] : GoogleLoginMethods.Browser;
+    }
+
+    public bool IsAvailable(HttpContext context) =>
+        GetAvailableMethods(context).Count > 0;
 
     public GoogleBrowserLoginStatus GetStatus()
     {
@@ -610,19 +811,45 @@ public sealed class GoogleBrowserLoginService : IDisposable
 
     public (bool Started, int StatusCode, string? ErrorCode, string? ErrorMessage, GoogleBrowserLoginStatus Status) TryStart(
         HttpContext context,
-        string? proxyOverride = null)
+        string? proxyOverride = null,
+        string? methodOverride = null)
     {
-        if (!IsAvailable(context))
+        IReadOnlyList<string> available = GetAvailableMethods(context);
+        if (available.Count == 0)
         {
             return (
                 false,
                 StatusCodes.Status403Forbidden,
                 "BROWSER_LOGIN_DISABLED",
-                "Host browser login is only available in local desktop mode from localhost with a Chromium browser installed.",
+                "Host browser login is only available in local desktop mode from localhost.",
                 GetStatus());
         }
 
-        string browserPath = environment.FindChromiumExecutable()!;
+        string method = !string.IsNullOrWhiteSpace(methodOverride)
+            ? GoogleLoginMethods.Normalize(methodOverride)
+            : GetPreferredMethod(context);
+
+        if (!available.Contains(method, StringComparer.OrdinalIgnoreCase))
+        {
+            string code = method == GoogleLoginMethods.WebView2 ? "WEBVIEW2_UNAVAILABLE" : "BROWSER_LOGIN_DISABLED";
+            return (
+                false,
+                StatusCodes.Status403Forbidden,
+                code,
+                $"Requested login method '{method}' is not available on this host.",
+                GetStatus());
+        }
+
+        if (!string.IsNullOrWhiteSpace(methodOverride) && settingsStore is not null)
+        {
+            settingsStore.Update(s =>
+            {
+                ServerPreferences prev = s.Preferences ?? new ServerPreferences();
+                return s with { Preferences = prev with { GooglePhotosLoginMethod = method } };
+            });
+        }
+
+        string? browserPath = method == GoogleLoginMethods.Browser ? environment.FindChromiumExecutable() : null;
         CancellationTokenSource cts;
         GoogleBrowserLoginStatus snapshot;
 
@@ -643,7 +870,8 @@ public sealed class GoogleBrowserLoginService : IDisposable
             activeCts = cts;
             current = new GoogleBrowserLoginStatus(
                 State: "launching",
-                StartedAt: timeProvider.GetUtcNow());
+                StartedAt: timeProvider.GetUtcNow(),
+                Method: method);
             snapshot = current;
         }
 
@@ -654,7 +882,7 @@ public sealed class GoogleBrowserLoginService : IDisposable
             environment.ResolveTempProfileParentDir(),
             "google-login-" + Guid.NewGuid().ToString("N"));
 
-        _ = Task.Run(() => RunLoginAsync(browserPath, effectiveProxy, tempProfileDir, cts));
+        _ = Task.Run(() => RunLoginAsync(method, browserPath, effectiveProxy, tempProfileDir, cts));
         return (true, StatusCodes.Status202Accepted, null, null, snapshot);
     }
 
@@ -687,19 +915,26 @@ public sealed class GoogleBrowserLoginService : IDisposable
     }
 
     private async Task RunLoginAsync(
-        string browserPath,
+        string method,
+        string? browserPath,
         string effectiveProxy,
         string tempProfileDir,
         CancellationTokenSource cts)
     {
         try
         {
-            string? oauthToken = await tokenCapturer.CaptureOAuthTokenAsync(
-                browserPath,
-                effectiveProxy,
-                tempProfileDir,
-                onWindowReady: () => UpdateState(cts, s => s with { State = "waiting" }),
-                cts.Token).ConfigureAwait(false);
+            string? oauthToken = method == GoogleLoginMethods.WebView2
+                ? await webView2Capturer!.CaptureOAuthTokenAsync(
+                    effectiveProxy,
+                    tempProfileDir,
+                    onWindowReady: () => UpdateState(cts, s => s with { State = "waiting" }),
+                    cts.Token).ConfigureAwait(false)
+                : await tokenCapturer.CaptureOAuthTokenAsync(
+                    browserPath!,
+                    effectiveProxy,
+                    tempProfileDir,
+                    onWindowReady: () => UpdateState(cts, s => s with { State = "waiting" }),
+                    cts.Token).ConfigureAwait(false);
 
             if (string.IsNullOrWhiteSpace(oauthToken))
             {
@@ -752,6 +987,16 @@ public sealed class GoogleBrowserLoginService : IDisposable
             UpdateState(cts, s => s with
             {
                 State = "cancelled",
+                FinishedAt = timeProvider.GetUtcNow()
+            });
+        }
+        catch (GoogleBrowserLoginException ex)
+        {
+            UpdateState(cts, s => s with
+            {
+                State = "failed",
+                ErrorCode = ex.ErrorCode,
+                ErrorMessage = ex.Message,
                 FinishedAt = timeProvider.GetUtcNow()
             });
         }
