@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.Net.Http.Headers;
 using PicHarbor.AppServices.Search;
 using PicHarbor.Core.Device;
@@ -40,6 +42,68 @@ public static class LibraryEndpoints
             });
 
             return Results.Ok(new { primaryRootId = registry.PrimaryRootId, libraries = items });
+        });
+
+        endpoints.MapGet("/api/libraries/{libraryId}/version", (
+            string libraryId,
+            LibraryRootRegistry registry,
+            ISearchCatalogReader catalogReader) =>
+        {
+            if (!registry.TryGet(libraryId, out LibraryRoot? root))
+            {
+                return ApiError.Result(StatusCodes.Status404NotFound, "LIBRARY_NOT_FOUND", $"Library '{libraryId}' not found.");
+            }
+
+            if (root!.IsInaccessible && !LibraryCatalog.HasCachedCatalog(root.RootPath))
+            {
+                return ApiError.Result(
+                    StatusCodes.Status403Forbidden,
+                    "ARCHIVE_INACCESSIBLE",
+                    "Archive directory is inaccessible (it may be locked by PicHarbor Vault).");
+            }
+
+            if (!catalogReader.HasArchiveOrCatalog(root.RootPath))
+            {
+                return ApiError.Result(StatusCodes.Status404NotFound, "LIBRARY_UNAVAILABLE", "Library root directory is unavailable.");
+            }
+
+            IReadOnlyList<ManifestSearchRow> rows;
+            try
+            {
+                rows = catalogReader.ReadLibrarySearchRows(root.RootPath);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return ApiError.Result(
+                    StatusCodes.Status403Forbidden,
+                    "ARCHIVE_INACCESSIBLE",
+                    "Archive directory is inaccessible (it may be locked by PicHarbor Vault).");
+            }
+            catch (FileNotFoundException)
+            {
+                return ApiError.Result(StatusCodes.Status404NotFound, "DATABASE_NOT_FOUND", "Library catalog database not found.");
+            }
+
+            string[] offlineRoots = rows
+                .Where(r => r.Availability != ReplicaState.Available && !string.IsNullOrWhiteSpace(r.ArchiveRoot))
+                .Select(r => r.ArchiveRoot!)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+
+            string catalogVersion = ComputeCatalogVersion(root, rows);
+            bool fromCachedCatalog = root.IsInaccessible && LibraryCatalog.HasCachedCatalog(root.RootPath);
+
+            return Results.Ok(new
+            {
+                libraryId = root.Id,
+                libraryGroupId = ResolveLibraryGroupId(root.RootPath, root.Id),
+                totalCount = rows.Count,
+                catalogVersion,
+                archiveInaccessible = root.IsInaccessible,
+                fromCachedCatalog,
+                offlineRoots
+            });
         });
 
         endpoints.MapGet("/api/libraries/{libraryId}/gallery", (
@@ -629,6 +693,7 @@ public static class LibraryEndpoints
         }
 
         bool fromCachedCatalog = root.IsInaccessible && LibraryCatalog.HasCachedCatalog(root.RootPath);
+        string catalogVersion = ComputeCatalogVersion(root, rows);
 
         return Results.Ok(new
         {
@@ -638,6 +703,7 @@ public static class LibraryEndpoints
             pageSize,
             totalCount = total,
             hasMore = offset + take < total,
+            catalogVersion,
             archiveInaccessible = root.IsInaccessible,
             fromCachedCatalog,
             offlineRoots,
@@ -645,6 +711,20 @@ public static class LibraryEndpoints
             cameraModels = snapshot.CameraModels,
             items = pageHits
         });
+    }
+
+    private static string ComputeCatalogVersion(LibraryRoot root, IReadOnlyList<ManifestSearchRow> rows)
+    {
+        using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        string header = $"{rows.Count}|{(root.IsInaccessible ? 1 : 0)}\n";
+        hasher.AppendData(Encoding.UTF8.GetBytes(header));
+        for (int i = 0; i < rows.Count; i++)
+        {
+            ManifestSearchRow r = rows[i];
+            string line = $"{r.RelativePath}|{r.MediaId ?? ""}|{r.SizeBytes}|{(int)r.Availability}|{r.CapturedAt?.UtcTicks ?? 0}\n";
+            hasher.AppendData(Encoding.UTF8.GetBytes(line));
+        }
+        return Convert.ToHexString(hasher.GetHashAndReset())[..16].ToLowerInvariant();
     }
 
     private static SearchViewCategory ParseCategory(string? value) =>

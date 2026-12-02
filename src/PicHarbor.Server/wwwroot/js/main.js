@@ -4,6 +4,7 @@ import { store } from "./shell-store.js";
 import { taskRegistry } from "./task-registry.js";
 import { initTaskDock } from "./components/task-dock.js";
 import { createLoadingOverlay } from "./components/loading-indicator.js";
+import { clearAllGalleryCache } from "./components/gallery-cache.js";
 import { initPwaInstallGuide } from "./components/pwa-install.js";
 import { hideVaultUnlockOverlay, initVaultController, refreshVaultStatus } from "./components/vault-overlay.js";
 import { initBackupView } from "./views/backup-view.js";
@@ -209,6 +210,7 @@ function initTopBar() {
       await authApi.logout();
       taskRegistry.disconnect();
       hideVaultUnlockOverlay();
+      clearAllGalleryCache();
       store.setAuthState({ authenticated: false, setupRequired: false });
     });
   });
@@ -258,6 +260,7 @@ async function boot() {
 
   setUnauthorizedHandler(() => {
     taskRegistry.disconnect();
+    clearAllGalleryCache();
     store.setAuthState({ authenticated: false, setupRequired: false });
   });
 

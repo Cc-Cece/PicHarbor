@@ -2,6 +2,7 @@ import { runCommand, vaultApi } from "../api.js";
 import { onLocaleChange, t, tError } from "../i18n.js";
 import { store } from "../shell-store.js";
 import { showToast } from "./modal-stack.js";
+import { clearAllGalleryCache } from "./gallery-cache.js";
 import { createLoadingOverlay } from "./loading-indicator.js";
 
 let vaultStatus = {
@@ -418,6 +419,7 @@ export function hideVaultUnlockOverlay() {
 export async function lockVaultNow() {
   const updated = await vaultApi.lock();
   vaultStatus = { ...vaultStatus, ...updated };
+  clearAllGalleryCache();
   closeOpenLightboxIfAny();
   updateTopbarLockButton();
   configureIdleMonitor();
@@ -440,7 +442,11 @@ export async function refreshVaultStatus({ promptIfLocked = true } = {}) {
   configureIdleMonitor();
   notifyListeners();
 
-  if (!wasUnlocked && vaultStatus.isUnlocked && store.authenticated) {
+  if (wasUnlocked && !vaultStatus.isUnlocked) {
+    clearAllGalleryCache();
+  }
+
+  if (vaultStatus.supported && vaultStatus.hasPassword && !wasUnlocked && vaultStatus.isUnlocked && store.authenticated) {
     // Unlocked outside this page (e.g. in WPF) or via the overlay: refresh
     // library state and force views to reload instead of showing stale banners.
     await store.loadSettings().catch(() => {});
@@ -497,6 +503,7 @@ export function initVaultController() {
     const msg = e.detail;
     if (!msg) return;
     if (msg.type === "vault.locked") {
+      clearAllGalleryCache();
       closeOpenLightboxIfAny();
       await refreshVaultStatus({ promptIfLocked: true });
       await store.loadSettings();
