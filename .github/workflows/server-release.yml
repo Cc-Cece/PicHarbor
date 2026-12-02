@@ -123,15 +123,20 @@ jobs:
           $hash = (Get-FileHash $dst -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  PicHarbor.Server-${{ matrix.rid }}${{ matrix.ext }}" | Set-Content "$dst.sha256" -Encoding ascii
 
-      - name: Smoke test single-file binary (--status & extraction)
+      - name: Smoke test single-file binary (--status, Web UI & API)
         if: matrix.can_smoke
         shell: pwsh
         run: |
-          $bin = Resolve-Path "artifacts/release/PicHarbor.Server-${{ matrix.rid }}${{ matrix.ext }}"
-          $tmpData = Join-Path ([System.IO.Path]::GetTempPath()) ("ph-smoke-" + [guid]::NewGuid().ToString("N"))
-          New-Item -ItemType Directory -Force -Path $tmpData | Out-Null
+          $srcBin = (Resolve-Path "artifacts/release/PicHarbor.Server-${{ matrix.rid }}${{ matrix.ext }}").Path
+          $tmpRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("ph-smoke-" + [guid]::NewGuid().ToString("N"))
+          $tmpRunDir = Join-Path $tmpRoot "run"
+          $tmpData = Join-Path $tmpRoot "data"
+          New-Item -ItemType Directory -Force -Path $tmpRunDir, $tmpData | Out-Null
+          $bin = Join-Path $tmpRunDir ("PicHarbor.Server${{ matrix.ext }}")
+          Copy-Item -Path $srcBin -Destination $bin -Force
           if (-not $IsWindows) { chmod +x $bin }
-          # --status exits 1 when not running (proves single-file self-extract & CLI runtime work)
+
+          # 1. --status exits 1 when not running (proves single-file self-extract & CLI runtime work)
           $prevEap = $ErrorActionPreference
           $ErrorActionPreference = "Continue"
           $PSNativeCommandUseErrorActionPreference = $false
@@ -140,6 +145,79 @@ jobs:
           $ErrorActionPreference = $prevEap
           Write-Host "Smoke test --status exited with code: $exitCode"
           if ($exitCode -notin @(0, 1)) { throw "Unexpected --status exit code: $exitCode" }
+
+          # 2. Allocate a free loopback port and launch single-file instance in a clean dir (no sidecar wwwroot)
+          $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+          $listener.Start()
+          $port = ([System.Net.IPEndPoint]$listener.LocalEndpoint).Port
+          $listener.Stop()
+
+          $baseUrl = "http://127.0.0.1:$port"
+          $proc = $null
+          $http = [System.Net.Http.HttpClient]::new()
+          $http.Timeout = [TimeSpan]::FromSeconds(5)
+          try {
+            $proc = Start-Process -FilePath $bin `
+              -ArgumentList @("--daemon-child", "--portable", "--port", "$port", "--data-dir", $tmpData, "--silent", "--no-browser") `
+              -WorkingDirectory $tmpRunDir `
+              -PassThru
+
+            # Wait up to 30s for first-run bundle extraction & HTTP readiness
+            $ready = $false
+            $deadline = (Get-Date).AddSeconds(30)
+            while ((Get-Date) -lt $deadline) {
+              if ($proc.HasExited) {
+                throw "Server exited prematurely during smoke test with exit code $($proc.ExitCode)."
+              }
+              try {
+                $statusResp = $http.GetAsync("$baseUrl/api/auth/status").GetAwaiter().GetResult()
+                if ([int]$statusResp.StatusCode -eq 200) {
+                  $ready = $true
+                  $statusResp.Dispose()
+                  break
+                }
+                $statusResp.Dispose()
+              } catch {
+                Start-Sleep -Milliseconds 250
+              }
+            }
+            if (-not $ready) {
+              throw "Timed out waiting for $baseUrl/api/auth/status to return 200."
+            }
+
+            # 3. Verify GET / returns 200 with PicHarbor Web UI shell markers
+            $rootResp = $http.GetAsync("$baseUrl/").GetAwaiter().GetResult()
+            $rootCode = [int]$rootResp.StatusCode
+            $rootBody = $rootResp.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+            $rootResp.Dispose()
+            if ($rootCode -ne 200) {
+              throw "GET / returned HTTP $rootCode (expected 200)."
+            }
+            if ($rootBody -notmatch "<title>PicHarbor</title>" -or $rootBody -notmatch 'id="loginOverlay"') {
+              throw "GET / body missing expected PicHarbor Web UI markers."
+            }
+
+            # 4. Verify GET /api/auth/status returns 200
+            $authResp = $http.GetAsync("$baseUrl/api/auth/status").GetAwaiter().GetResult()
+            $authCode = [int]$authResp.StatusCode
+            $authResp.Dispose()
+            if ($authCode -ne 200) {
+              throw "GET /api/auth/status returned HTTP $authCode (expected 200)."
+            }
+
+            Write-Host "Smoke test PASSED: GET / (200, UI shell verified) & GET /api/auth/status (200) on $baseUrl"
+          } finally {
+            $http.Dispose()
+            try {
+              $ErrorActionPreference = "Continue"
+              $PSNativeCommandUseErrorActionPreference = $false
+              & $bin --stop --data-dir $tmpData | Out-Null
+            } catch {}
+            if ($null -ne $proc -and -not $proc.HasExited) {
+              try { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue } catch {}
+            }
+            Remove-Item -Recurse -Force -Path $tmpRoot -ErrorAction SilentlyContinue
+          }
           exit 0
 
       - uses: actions/upload-artifact@v4

@@ -103,7 +103,12 @@ public static class PicHarborServerApp
         app.UseWebSockets();
         app.UseMiddleware<AuthMiddleware>();
 
-        string wwwrootDir = Path.Combine(AppContext.BaseDirectory, "wwwroot");
+        string? wwwrootDir = EmbeddedBundleExtractor.WwwRootDir;
+        if (string.IsNullOrWhiteSpace(wwwrootDir) || !Directory.Exists(wwwrootDir))
+        {
+            wwwrootDir = Path.Combine(AppContext.BaseDirectory, "wwwroot");
+        }
+
         if (Directory.Exists(wwwrootDir))
         {
             var wwwrootProvider = new PhysicalFileProvider(wwwrootDir);
@@ -117,7 +122,12 @@ public static class PicHarborServerApp
             });
         }
 
-        string galleryAssetsDir = Path.Combine(AppContext.BaseDirectory, "WebAssets", "gallery");
+        string? galleryAssetsDir = EmbeddedBundleExtractor.GalleryAssetsDir;
+        if (string.IsNullOrWhiteSpace(galleryAssetsDir) || !Directory.Exists(galleryAssetsDir))
+        {
+            galleryAssetsDir = Path.Combine(AppContext.BaseDirectory, "WebAssets", "gallery");
+        }
+
         if (Directory.Exists(galleryAssetsDir))
         {
             app.UseStaticFiles(new StaticFileOptions
@@ -143,6 +153,23 @@ public static class PicHarborServerApp
         app.MapServerFeaturesEndpoints();
         app.MapRemoteMoreEndpoints();
         app.MapWebSocketEndpoints();
+
+        string indexHtmlPath = Path.Combine(wwwrootDir, "index.html");
+        if (File.Exists(indexHtmlPath))
+        {
+            app.MapFallback(async context =>
+            {
+                if (context.Request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase)
+                    || context.Request.Path.StartsWithSegments("/gallery-assets", StringComparison.OrdinalIgnoreCase))
+                {
+                    context.Response.StatusCode = StatusCodes.Status404NotFound;
+                    return;
+                }
+
+                context.Response.ContentType = "text/html; charset=utf-8";
+                await context.Response.SendFileAsync(indexHtmlPath);
+            });
+        }
 
         app.Lifetime.ApplicationStarted.Register(() =>
         {

@@ -371,4 +371,27 @@ public sealed class WebFrontendTests
         dockJs.ShouldContain("AndroidSync");
         dockJs.ShouldContain("BtnRetryFailed");
     }
+
+    [Fact]
+    public async Task SpaFallback_ReturnsIndexHtmlForUnmatchedUiRoutesWithoutShadowingApi404()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        await using ServerTestHost host = await ServerTestHost.StartAsync(ct);
+        using HttpClient client = host.CreateClient(out _);
+
+        HttpResponseMessage spaResp = await client.GetAsync("/gallery/albums", ct);
+        spaResp.StatusCode.ShouldBe(HttpStatusCode.OK);
+        spaResp.Content.Headers.ContentType!.MediaType.ShouldBe("text/html");
+        string html = await spaResp.Content.ReadAsStringAsync(ct);
+        html.ShouldContain("<title>PicHarbor</title>");
+        html.ShouldContain("id=\"loginOverlay\"");
+
+        // Unknown /api/* routes remain auth-gated when unauthenticated and 404 when authenticated
+        HttpResponseMessage unauthApi = await client.GetAsync("/api/does-not-exist", ct);
+        unauthApi.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+
+        (await host.LoginAsync(client, ServerTestHost.TestPassword, ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        HttpResponseMessage missingApi = await client.GetAsync("/api/does-not-exist", ct);
+        missingApi.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
 }

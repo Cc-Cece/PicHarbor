@@ -70,5 +70,8 @@ public sealed class AuthMiddleware(RequestDelegate next, SessionStore sessions, 
         || path.Equals("/sw.js", StringComparison.OrdinalIgnoreCase)
         || path.StartsWithSegments("/js", StringComparison.OrdinalIgnoreCase)
         || path.StartsWithSegments("/icons", StringComparison.OrdinalIgnoreCase)
-        || path.StartsWithSegments("/locales", StringComparison.OrdinalIgnoreCase);
+        || path.StartsWithSegments("/locales", StringComparison.OrdinalIgnoreCase)
+        || (!path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase)
+            && !path.StartsWithSegments("/gallery-assets", StringComparison.OrdinalIgnoreCase)
+            && !Path.HasExtension(path.Value));
 }

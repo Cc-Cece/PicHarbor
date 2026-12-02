@@ -21,6 +21,7 @@ public static class EmbeddedBundleExtractor
     public const string VaultResourceName = ResourcePrefix + "bundle-vault.zip";
     public const string PythonResourceName = ResourcePrefix + "bundle-python.zip";
     public const string LoginHelperResourceName = ResourcePrefix + "bundle-login-helper.zip";
+    public const string WwwRootResourceName = ResourcePrefix + "bundle-wwwroot.zip";
 
     private const string ShaMarkerFileName = ".bundle.sha256";
     private static readonly object Sync = new();
@@ -30,6 +31,8 @@ public static class EmbeddedBundleExtractor
     public static string? VaultServiceDir { get; private set; }
     public static string? PythonRuntimeRootDir { get; private set; }
     public static string? LoginHelperDir { get; private set; }
+    public static string? WwwRootDir { get; private set; }
+    public static string? GalleryAssetsDir { get; private set; }
 
     public static void EnsureExtracted(string dataDir)
     {
@@ -95,7 +98,73 @@ public static class EmbeddedBundleExtractor
             {
                 LoginHelperDir = ExtractIfEmbedded(asm, LoginHelperResourceName, Path.Combine(cacheRoot, "login-helper"), makeExecutables: !OperatingSystem.IsWindows());
             }
+
+            // 5. Web UI static assets (wwwroot + Gui WebAssets/gallery)
+            string? exeDir = ResolveExecutableDirectory();
+            string? sideBySideWwwRoot = ResolveSideBySideDirectory(
+                exeDir,
+                Path.Combine("wwwroot", "index.html"),
+                "wwwroot");
+            if (sideBySideWwwRoot is not null)
+            {
+                WwwRootDir = sideBySideWwwRoot;
+            }
+            else
+            {
+                WwwRootDir = ExtractIfEmbedded(asm, WwwRootResourceName, Path.Combine(cacheRoot, "wwwroot"), makeExecutables: false);
+            }
+
+            string? sideBySideGallery = ResolveSideBySideDirectory(
+                exeDir,
+                Path.Combine("WebAssets", "gallery", "sweet-album.js"),
+                Path.Combine("WebAssets", "gallery"));
+            if (sideBySideGallery is not null)
+            {
+                GalleryAssetsDir = sideBySideGallery;
+            }
+            else if (!string.IsNullOrWhiteSpace(WwwRootDir))
+            {
+                string extractedGallery = Path.Combine(WwwRootDir, "gallery-assets");
+                GalleryAssetsDir = Directory.Exists(extractedGallery) ? extractedGallery : null;
+            }
+            else
+            {
+                GalleryAssetsDir = null;
+            }
         }
+    }
+
+    private static string? ResolveExecutableDirectory()
+    {
+        string? processPath = Environment.ProcessPath;
+        if (string.IsNullOrWhiteSpace(processPath))
+        {
+            return null;
+        }
+
+        string fileName = Path.GetFileNameWithoutExtension(processPath);
+        if (fileName.Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        return Path.GetDirectoryName(processPath);
+    }
+
+    private static string? ResolveSideBySideDirectory(string? exeDir, string sentinelRelativePath, string dirRelativePath)
+    {
+        if (File.Exists(Path.Combine(AppContext.BaseDirectory, sentinelRelativePath)))
+        {
+            return Path.Combine(AppContext.BaseDirectory, dirRelativePath);
+        }
+
+        if (!string.IsNullOrWhiteSpace(exeDir)
+            && File.Exists(Path.Combine(exeDir, sentinelRelativePath)))
+        {
+            return Path.Combine(exeDir, dirRelativePath);
+        }
+
+        return null;
     }
 
     /// <summary>

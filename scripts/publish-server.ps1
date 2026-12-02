@@ -135,7 +135,23 @@ foreach ($rid in $Rids) {
         New-ZipFromDirectory -SourceDir $helperStage -ZipPath (Join-Path $bundleDir "bundle-login-helper.zip")
     }
 
-    # 5. Publish true single-file PicHarbor.Server with all bundles embedded
+    # 5. Pack Web UI static assets (wwwroot + Gui WebAssets/gallery) into embedded bundle
+    $wwwrootSrc = Join-Path $repoRoot "src/PicHarbor.Server/wwwroot"
+    $galleryAssetsSrc = Join-Path $repoRoot "src/PicHarbor.Gui/WebAssets/gallery"
+    if (-not (Test-Path (Join-Path $wwwrootSrc "index.html"))) {
+        throw "Web UI wwwroot missing at $wwwrootSrc"
+    }
+    $wwwrootStage = Join-Path $stageRoot "wwwroot"
+    New-Item -ItemType Directory -Force -Path $wwwrootStage | Out-Null
+    Copy-Item -Path (Join-Path $wwwrootSrc "*") -Destination $wwwrootStage -Recurse -Force
+    if (Test-Path $galleryAssetsSrc) {
+        $galleryDst = Join-Path $wwwrootStage "gallery-assets"
+        New-Item -ItemType Directory -Force -Path $galleryDst | Out-Null
+        Copy-Item -Path (Join-Path $galleryAssetsSrc "*") -Destination $galleryDst -Recurse -Force
+    }
+    New-ZipFromDirectory -SourceDir $wwwrootStage -ZipPath (Join-Path $bundleDir "bundle-wwwroot.zip")
+
+    # 6. Publish true single-file PicHarbor.Server with all bundles embedded
     Write-Host "Publishing true single-file PicHarbor.Server for $rid -> $ridDir"
     $publishOutBase = Join-Path $stageRoot "bin\"
     dotnet publish $projectPath `

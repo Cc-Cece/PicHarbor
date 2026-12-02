@@ -102,4 +102,30 @@
                       LogicalName="PicHarbor.Server.Bundles.%(Filename)%(Extension)" />
   </ItemGroup>
 
+  <!-- When publishing single-file directly without scripts/publish-server.ps1, auto-pack wwwroot + gallery WebAssets into bundle-wwwroot.zip. -->
+  <Target Name="PackEmbeddedWwwRootBundle"
+          BeforeTargets="AssignTargetPaths"
+          Condition="'$(PublishSingleFile)' == 'true' and !Exists('$(BundleStageDir)\bundle-wwwroot.zip')">
+    <PropertyGroup>
+      <_WwwRootStageDir>$(IntermediateOutputPath)wwwroot-bundle-stage</_WwwRootStageDir>
+      <_WwwRootBundleZip>$(IntermediateOutputPath)bundle-wwwroot.zip</_WwwRootBundleZip>
+    </PropertyGroup>
+    <RemoveDir Directories="$(_WwwRootStageDir)" Condition="Exists('$(_WwwRootStageDir)')" />
+    <ItemGroup>
+      <_WwwRootBundleFiles Include="wwwroot\**\*" />
+      <_GalleryAssetBundleFiles Include="..\PicHarbor.Gui\WebAssets\gallery\**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_WwwRootBundleFiles)"
+          DestinationFiles="@(_WwwRootBundleFiles->'$(_WwwRootStageDir)\%(RecursiveDir)%(Filename)%(Extension)')" />
+    <Copy SourceFiles="@(_GalleryAssetBundleFiles)"
+          DestinationFiles="@(_GalleryAssetBundleFiles->'$(_WwwRootStageDir)\gallery-assets\%(RecursiveDir)%(Filename)%(Extension)')" />
+    <ZipDirectory SourceDirectory="$(_WwwRootStageDir)"
+                  DestinationFile="$(_WwwRootBundleZip)"
+                  Overwrite="true" />
+    <ItemGroup>
+      <EmbeddedResource Include="$(_WwwRootBundleZip)"
+                        LogicalName="PicHarbor.Server.Bundles.bundle-wwwroot.zip" />
+    </ItemGroup>
+  </Target>
+
 </Project>

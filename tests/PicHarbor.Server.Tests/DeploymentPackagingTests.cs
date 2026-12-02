@@ -43,6 +43,14 @@ public sealed class DeploymentPackagingTests
         string scriptText = File.ReadAllText(publishScript);
         scriptText.ShouldContain("manifest.json");
         scriptText.ShouldContain("SHA256");
+        scriptText.ShouldContain("bundle-wwwroot.zip");
+        scriptText.ShouldContain("gallery-assets");
+
+        string workflowPath = Path.Combine(repoRoot, ".github", "workflows", "server-release.yml");
+        File.Exists(workflowPath).ShouldBeTrue();
+        string workflowText = File.ReadAllText(workflowPath);
+        workflowText.ShouldContain("/api/auth/status");
+        workflowText.ShouldContain("<title>PicHarbor</title>");
 
         string dockerfilePath = Path.Combine(repoRoot, "Dockerfile");
         File.Exists(dockerfilePath).ShouldBeTrue();
