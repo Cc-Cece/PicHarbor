@@ -44,6 +44,17 @@ if (cli.StopRequested)
     return 0;
 }
 
+if (cli.RestartRequested)
+{
+    var (ok, _, msg) = ServerLaunchManager.RestartRunningInstance(
+        dataDir,
+        existing: null,
+        currentExePath: Environment.ProcessPath,
+        fallbackArgs: args);
+    Console.WriteLine(msg);
+    return ok ? 0 : 1;
+}
+
 // Entry-executable install-copy silent auto-update (skipped in --portable, headless, or Docker).
 if (!cli.Portable && !cli.IsDaemonChild && ServerLaunchManager.TrySilentUpdateInstalledCopyIfNewer(dataDir))
 {
@@ -56,24 +67,31 @@ if (!cli.IsDaemonChild)
     PidRecord? existing = ServerLaunchManager.ReadRunningInstance(dataDir);
     if (existing is not null)
     {
-        if (isHeaded && OperatingSystem.IsWindows())
+        // Autostart launch with an instance already running: exit silently with no menu or output.
+        if (cli.IsAutostartLaunch)
         {
-            int choice = WindowsTrayHost.ShowAlreadyRunningPrompt(existing.Url, existing.Pid);
-            if (choice == 6) // IDYES -> Open page
-            {
-                ServerLaunchManager.TryOpenBrowser(existing.Url);
-            }
-            else if (choice == 7) // IDNO -> Stop running instance
-            {
-                ServerLaunchManager.TryStopRunningInstance(dataDir);
-            }
-        }
-        else
-        {
-            Console.WriteLine($"PicHarbor.Server is already running (PID {existing.Pid}, URL {existing.Url}). Use --stop to stop it.");
+            return 0;
         }
 
-        return 0;
+        // Non-interactive terminal (redirected stdin, SSH without TTY, scripts): print one-line status and exit without blocking.
+        if (Console.IsInputRedirected)
+        {
+            Console.WriteLine($"PicHarbor.Server is already running (PID {existing.Pid}, URL {existing.Url}). Use --restart, --stop, or --status.");
+            return 0;
+        }
+
+        // Interactive launch across Windows/macOS/Linux: ensure console window (allocates on Windows if double-clicked) and show numeric menu.
+        if (!ServerInstanceMenu.EnsureConsoleAttached())
+        {
+            Console.WriteLine($"PicHarbor.Server is already running (PID {existing.Pid}, URL {existing.Url}). Use --restart, --stop, or --status.");
+            return 0;
+        }
+
+        return ServerInstanceMenu.RunInteractive(
+            existing,
+            dataDir,
+            currentExePath: Environment.ProcessPath,
+            fallbackArgs: args);
     }
 }
 
@@ -135,7 +153,14 @@ WindowsTrayHost? trayHost = null;
 
 app.Lifetime.ApplicationStarted.Register(() =>
 {
-    ServerLaunchManager.WritePidFile(options.ResolveDataDir(), listenUrl);
+    ServerLaunchManager.WritePidFile(
+        options.ResolveDataDir(),
+        listenUrl,
+        port: options.Port,
+        bindMode: options.BindMode,
+        silentMode: silentMode,
+        executablePath: Environment.ProcessPath,
+        launchArgs: args);
     Console.WriteLine($"[{DateTimeOffset.Now:O}] PicHarbor.Server ({options.BindMode}, {(silentMode ? "silent" : "console")}) listening on {listenUrl}");
     if (!string.IsNullOrWhiteSpace(cli.UpdatedFromVersion))
     {
@@ -144,7 +169,36 @@ app.Lifetime.ApplicationStarted.Register(() =>
 
     if (silentMode && isHeaded && OperatingSystem.IsWindows())
     {
-        trayHost = new WindowsTrayHost(browserUrl, () => app.Lifetime.StopApplication());
+        trayHost = new WindowsTrayHost(
+            browserUrl,
+            onStop: () => app.Lifetime.StopApplication(),
+            onRestart: () =>
+            {
+                string? exe = Environment.ProcessPath;
+                if (!string.IsNullOrWhiteSpace(exe) && File.Exists(exe))
+                {
+                    PidRecord? rec = ServerLaunchManager.ReadRunningInstance(options.ResolveDataDir());
+                    IReadOnlyList<string> restartArgs = ServerLaunchManager.BuildRestartLaunchArgs(rec, options.ResolveDataDir(), args);
+                    app.Lifetime.ApplicationStopped.Register(() =>
+                    {
+                        try
+                        {
+                            var psi = new ProcessStartInfo
+                            {
+                                FileName = exe,
+                                UseShellExecute = false,
+                                CreateNoWindow = true
+                            };
+                            foreach (string a in restartArgs) psi.ArgumentList.Add(a);
+                            Process.Start(psi);
+                        }
+                        catch
+                        {
+                        }
+                    });
+                }
+                app.Lifetime.StopApplication();
+            });
         trayHost.Start();
     }
 

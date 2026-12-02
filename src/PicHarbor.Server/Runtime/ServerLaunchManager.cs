@@ -14,6 +14,7 @@ public sealed record ServerCliOptions(
     string? BindOverride = null,
     string? DataDirOverride = null,
     bool StopRequested = false,
+    bool RestartRequested = false,
     bool StatusRequested = false,
     bool Portable = false,
     bool IsAutostartLaunch = false,
@@ -28,6 +29,7 @@ public sealed record ServerCliOptions(
         string? bind = null;
         string? dataDir = null;
         bool stop = false;
+        bool restart = false;
         bool status = false;
         bool portable = false;
         bool autostart = false;
@@ -56,6 +58,10 @@ public sealed record ServerCliOptions(
             else if (arg.Equals("--stop", StringComparison.OrdinalIgnoreCase))
             {
                 stop = true;
+            }
+            else if (arg.Equals("--restart", StringComparison.OrdinalIgnoreCase))
+            {
+                restart = true;
             }
             else if (arg.Equals("--status", StringComparison.OrdinalIgnoreCase))
             {
@@ -106,6 +112,7 @@ public sealed record ServerCliOptions(
             BindOverride: bind,
             DataDirOverride: dataDir,
             StopRequested: stop,
+            RestartRequested: restart,
             StatusRequested: status,
             Portable: portable,
             IsAutostartLaunch: autostart,
@@ -179,7 +186,17 @@ public sealed record ServerCliOptions(
     }
 }
 
-public sealed record PidRecord(int Pid, string Url, DateTimeOffset StartedAtUtc, string Version);
+public sealed record PidRecord(
+    int Pid,
+    string Url,
+    DateTimeOffset StartedAtUtc,
+    string Version,
+    int Port = 0,
+    string? BindMode = null,
+    string? DataDir = null,
+    bool SilentMode = true,
+    string? ExecutablePath = null,
+    string[]? LaunchArgs = null);
 
 public sealed record AutostartStatus(
     bool Supported,
@@ -285,10 +302,27 @@ public static class ServerLaunchManager
         }
     }
 
-    public static void WritePidFile(string dataDir, string url)
+    public static void WritePidFile(
+        string dataDir,
+        string url,
+        int port = 0,
+        string? bindMode = null,
+        bool silentMode = true,
+        string? executablePath = null,
+        string[]? launchArgs = null)
     {
         Directory.CreateDirectory(dataDir);
-        var rec = new PidRecord(Environment.ProcessId, url, DateTimeOffset.UtcNow, GetCurrentVersionString());
+        var rec = new PidRecord(
+            Pid: Environment.ProcessId,
+            Url: url,
+            StartedAtUtc: DateTimeOffset.UtcNow,
+            Version: GetCurrentVersionString(),
+            Port: port,
+            BindMode: bindMode,
+            DataDir: dataDir,
+            SilentMode: silentMode,
+            ExecutablePath: executablePath ?? Environment.ProcessPath,
+            LaunchArgs: launchArgs);
         File.WriteAllText(ResolvePidFilePath(dataDir), JsonSerializer.Serialize(rec));
     }
 
@@ -330,6 +364,186 @@ public static class ServerLaunchManager
 
         RemovePidFile(dataDir);
         return true;
+    }
+
+    public static string ResolveBrowserUrl(PidRecord record)
+    {
+        if (record.Port > 0 && (record.Url.Contains("0.0.0.0", StringComparison.Ordinal) || record.Url.Contains("[::]", StringComparison.Ordinal)))
+        {
+            return $"http://127.0.0.1:{record.Port}";
+        }
+        return record.Url.Replace("://0.0.0.0:", "://127.0.0.1:", StringComparison.Ordinal);
+    }
+
+    public static IReadOnlyList<string> BuildRestartLaunchArgs(PidRecord? existing, string dataDir, string[]? fallbackArgs = null)
+    {
+        var result = new List<string>();
+        string[] source = existing?.LaunchArgs is { Length: > 0 }
+            ? existing.LaunchArgs
+            : (fallbackArgs ?? []);
+
+        bool hasPort = false;
+        bool hasBind = false;
+        bool hasDataDir = false;
+        bool hasMode = false;
+        bool hasBrowser = false;
+
+        for (int i = 0; i < source.Length; i++)
+        {
+            string a = source[i];
+            if (a.Equals("--restart", StringComparison.OrdinalIgnoreCase)
+                || a.Equals("--stop", StringComparison.OrdinalIgnoreCase)
+                || a.Equals("--status", StringComparison.OrdinalIgnoreCase)
+                || a.Equals("--autostart", StringComparison.OrdinalIgnoreCase)
+                || a.Equals("--daemon-child", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (a.Equals("--port", StringComparison.OrdinalIgnoreCase) || a.StartsWith("--port=", StringComparison.OrdinalIgnoreCase))
+                hasPort = true;
+            else if (a.Equals("--bind", StringComparison.OrdinalIgnoreCase) || a.StartsWith("--bind=", StringComparison.OrdinalIgnoreCase))
+                hasBind = true;
+            else if (a.Equals("--data-dir", StringComparison.OrdinalIgnoreCase) || a.StartsWith("--data-dir=", StringComparison.OrdinalIgnoreCase))
+                hasDataDir = true;
+            else if (a.Equals("--silent", StringComparison.OrdinalIgnoreCase) || a.Equals("--console", StringComparison.OrdinalIgnoreCase))
+                hasMode = true;
+            else if (a.Equals("--browser", StringComparison.OrdinalIgnoreCase) || a.Equals("--no-browser", StringComparison.OrdinalIgnoreCase))
+                hasBrowser = true;
+
+            result.Add(a);
+        }
+
+        if (!hasPort && existing is { Port: > 0 })
+        {
+            result.Add("--port");
+            result.Add(existing.Port.ToString());
+        }
+
+        if (!hasBind && !string.IsNullOrWhiteSpace(existing?.BindMode))
+        {
+            result.Add("--bind");
+            result.Add(existing.BindMode);
+        }
+
+        string effectiveDataDir = !string.IsNullOrWhiteSpace(existing?.DataDir) ? existing.DataDir : dataDir;
+        if (!hasDataDir && !string.IsNullOrWhiteSpace(effectiveDataDir))
+        {
+            result.Add("--data-dir");
+            result.Add(effectiveDataDir);
+        }
+
+        if (!hasMode)
+        {
+            result.Add(existing is { SilentMode: false } ? "--console" : "--silent");
+        }
+
+        if (!hasBrowser)
+        {
+            result.Add("--no-browser");
+        }
+
+        result.Add("--daemon-child");
+        return result;
+    }
+
+    public static (bool Ok, PidRecord? NewInstance, string Message) RestartRunningInstance(
+        string dataDir,
+        PidRecord? existing = null,
+        string? currentExePath = null,
+        string[]? fallbackArgs = null,
+        int readyTimeoutMs = 12000)
+    {
+        existing ??= ReadRunningInstance(dataDir);
+        int oldPid = existing?.Pid ?? 0;
+
+        string? exeToLaunch = currentExePath;
+        if (string.IsNullOrWhiteSpace(exeToLaunch) || !File.Exists(exeToLaunch))
+        {
+            exeToLaunch = existing?.ExecutablePath;
+        }
+        if (string.IsNullOrWhiteSpace(exeToLaunch) || !File.Exists(exeToLaunch))
+        {
+            return (false, null, "Unable to locate PicHarbor.Server executable to restart.");
+        }
+
+        IReadOnlyList<string> launchArgs = BuildRestartLaunchArgs(existing, dataDir, fallbackArgs);
+
+        if (existing is not null)
+        {
+            TryStopRunningInstance(dataDir);
+            Thread.Sleep(250);
+        }
+
+        try
+        {
+            bool isDotnetHost = Path.GetFileNameWithoutExtension(exeToLaunch).Equals("dotnet", StringComparison.OrdinalIgnoreCase);
+            var fullArgs = new List<string>();
+            if (isDotnetHost)
+            {
+                string? entryDll = Assembly.GetEntryAssembly()?.Location;
+                if (!string.IsNullOrWhiteSpace(entryDll) && File.Exists(entryDll))
+                {
+                    fullArgs.Add(entryDll);
+                }
+            }
+            fullArgs.AddRange(launchArgs);
+
+            if (OperatingSystem.IsWindows())
+            {
+                // UseShellExecute = true + Hidden detaches cleanly from parent stdout/stderr pipes so
+                // scripts capturing `--restart` output never hang waiting on the background daemon.
+                var psi = new ProcessStartInfo
+                {
+                    FileName = exeToLaunch,
+                    Arguments = string.Join(" ", fullArgs.Select(QuoteWinArg)),
+                    UseShellExecute = true,
+                    WindowStyle = ProcessWindowStyle.Hidden
+                };
+                Process.Start(psi);
+            }
+            else
+            {
+                var psi = new ProcessStartInfo
+                {
+                    FileName = exeToLaunch,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardInput = false,
+                    RedirectStandardOutput = false,
+                    RedirectStandardError = false
+                };
+                foreach (string arg in fullArgs)
+                {
+                    psi.ArgumentList.Add(arg);
+                }
+                Process.Start(psi);
+            }
+        }
+        catch (Exception ex)
+        {
+            return (false, null, $"Failed to start new PicHarbor.Server instance: {ex.Message}");
+        }
+
+        var sw = Stopwatch.StartNew();
+        while (sw.ElapsedMilliseconds < readyTimeoutMs)
+        {
+            PidRecord? current = ReadRunningInstance(dataDir);
+            if (current is not null && current.Pid != oldPid)
+            {
+                return (true, current, $"PicHarbor.Server restarted (PID {current.Pid}, URL {current.Url}).");
+            }
+            Thread.Sleep(200);
+        }
+
+        return (false, null, "Timed out waiting for restarted PicHarbor.Server instance to become ready.");
+    }
+
+    private static string QuoteWinArg(string arg)
+    {
+        if (string.IsNullOrEmpty(arg)) return "\"\"";
+        if (!arg.Any(c => char.IsWhiteSpace(c) || c == '"')) return arg;
+        return "\"" + arg.Replace("\"", "\\\"") + "\"";
     }
 
     public static AutostartStatus GetAutostartStatus(bool enabledInSettings)

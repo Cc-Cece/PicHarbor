@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 namespace PicHarbor.Server.Runtime;
 
 /// <summary>
-/// Minimal Windows system tray icon (Open PicHarbor / Exit) and already-running dialog using pure Win32 P/Invoke
+/// Minimal Windows system tray icon (Open Management Page / Restart Service / Stop Service) using pure Win32 P/Invoke
 /// so PicHarbor.Server remains cross-platform net10.0 without WinForms/WPF dependencies.
 /// </summary>
 public sealed class WindowsTrayHost : IDisposable
@@ -23,18 +23,23 @@ public sealed class WindowsTrayHost : IDisposable
     private const uint TPM_BOTTOMALIGN = 0x0020;
     private const uint TPM_LEFTALIGN = 0x0000;
     private const uint ID_OPEN = 1001;
-    private const uint ID_EXIT = 1002;
+    private const uint ID_RESTART = 1002;
+    private const uint ID_STOP = 1003;
 
     private readonly string url;
-    private readonly Action onExit;
+    private readonly Action onStop;
+    private readonly Action? onRestart;
     private Thread? uiThread;
     private nint hwnd;
+    private nint trayIconHandle;
+    private bool ownsTrayIcon;
     private WndProcDelegate? wndProc;
 
-    public WindowsTrayHost(string url, Action onExit)
+    public WindowsTrayHost(string url, Action onStop, Action? onRestart = null)
     {
         this.url = url;
-        this.onExit = onExit;
+        this.onStop = onStop;
+        this.onRestart = onRestart;
     }
 
     public void Start()
@@ -72,6 +77,7 @@ public sealed class WindowsTrayHost : IDisposable
                 return;
             }
 
+            trayIconHandle = ResolveAppIcon(out ownsTrayIcon);
             var nid = new NOTIFYICONDATA
             {
                 cbSize = (uint)Marshal.SizeOf<NOTIFYICONDATA>(),
@@ -79,7 +85,7 @@ public sealed class WindowsTrayHost : IDisposable
                 uID = 1,
                 uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP,
                 uCallbackMessage = WM_TRAY,
-                hIcon = LoadIcon(nint.Zero, (nint)32512), // IDI_APPLICATION
+                hIcon = trayIconHandle,
                 szTip = "PicHarbor Server"
             };
             Shell_NotifyIcon(NIM_ADD, ref nid);
@@ -91,6 +97,11 @@ public sealed class WindowsTrayHost : IDisposable
             }
 
             Shell_NotifyIcon(NIM_DELETE, ref nid);
+            if (ownsTrayIcon && trayIconHandle != nint.Zero)
+            {
+                DestroyIcon(trayIconHandle);
+                trayIconHandle = nint.Zero;
+            }
         }
         catch
         {
@@ -122,9 +133,21 @@ public sealed class WindowsTrayHost : IDisposable
             {
                 ServerLaunchManager.TryOpenBrowser(url);
             }
-            else if (cmd == ID_EXIT)
+            else if (cmd == ID_RESTART)
             {
-                onExit();
+                if (onRestart is not null)
+                {
+                    onRestart();
+                }
+                else
+                {
+                    onStop();
+                }
+                PostQuitMessage(0);
+            }
+            else if (cmd == ID_STOP)
+            {
+                onStop();
                 PostQuitMessage(0);
             }
 
@@ -146,8 +169,9 @@ public sealed class WindowsTrayHost : IDisposable
         if (menu == nint.Zero) return;
         try
         {
-            AppendMenu(menu, MF_STRING, ID_OPEN, "打开 PicHarbor");
-            AppendMenu(menu, MF_STRING, ID_EXIT, "退出");
+            AppendMenu(menu, MF_STRING, ID_OPEN, "打开管理页面");
+            AppendMenu(menu, MF_STRING, ID_RESTART, "重启服务");
+            AppendMenu(menu, MF_STRING, ID_STOP, "停止服务");
             GetCursorPos(out POINT pt);
             SetForegroundWindow(hWnd);
             TrackPopupMenu(menu, TPM_LEFTALIGN | TPM_BOTTOMALIGN, pt.X, pt.Y, 0, hWnd, nint.Zero);
@@ -167,21 +191,27 @@ public sealed class WindowsTrayHost : IDisposable
         }
     }
 
-    /// <summary>
-    /// Shows a native Windows dialog when PicHarbor.Server is already running:
-    /// Yes = Open Page, No = Stop Running Instance, Cancel = Do Nothing.
-    /// </summary>
-    public static int ShowAlreadyRunningPrompt(string url, int pid)
+    private static nint ResolveAppIcon(out bool ownsIcon)
     {
-        if (!OperatingSystem.IsWindows())
+        ownsIcon = false;
+        try
         {
-            return 2; // Cancel
+            string? exe = Environment.ProcessPath;
+            if (!string.IsNullOrWhiteSpace(exe) && File.Exists(exe))
+            {
+                nint[] small = new nint[1];
+                if (ExtractIconEx(exe, 0, null, small, 1) > 0 && small[0] != nint.Zero)
+                {
+                    ownsIcon = true;
+                    return small[0];
+                }
+            }
+        }
+        catch
+        {
         }
 
-        const uint MB_YESNOCANCEL = 0x00000003;
-        const uint MB_ICONINFORMATION = 0x00000040;
-        string body = $"PicHarbor Server 已在运行中 (PID {pid})\n地址：{url}\n\n[是] 打开管理页面\n[否] 停止当前实例\n[取消] 无操作";
-        return MessageBox(nint.Zero, body, "PicHarbor Server", MB_YESNOCANCEL | MB_ICONINFORMATION);
+        return LoadIcon(nint.Zero, (nint)32512); // IDI_APPLICATION fallback
     }
 
     private delegate nint WndProcDelegate(nint hWnd, uint msg, nuint wParam, nint lParam);
@@ -244,6 +274,7 @@ public sealed class WindowsTrayHost : IDisposable
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out POINT lpPoint);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint hWnd);
     [DllImport("user32.dll")] private static extern bool TrackPopupMenu(nint hMenu, uint uFlags, int x, int y, int reserved, nint hWnd, nint prcRect);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int MessageBox(nint hWnd, string text, string caption, uint type);
+    [DllImport("user32.dll")] private static extern bool DestroyIcon(nint hIcon);
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern uint ExtractIconEx(string lpszFile, int nIconIndex, nint[]? phiconLarge, nint[]? phiconSmall, uint nIcons);
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern bool Shell_NotifyIcon(uint dwMessage, ref NOTIFYICONDATA lpData);
 }
