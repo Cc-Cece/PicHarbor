@@ -160,4 +160,38 @@ WPF 应用锁（Vault）通过 `AclEngine` 收回用户 ACE 后，.NET 的 `File
 - 原因：`StbThumbnailEncoder` 未包含 `.webp`，请求 `.WEBP` 缩略图时直接返回 `415 Unsupported Media Type`。
 - 改法：`StbThumbnailEncoder` 与 `FfmpegVideoMediaProcessor` 增加 `.webp` 支持（通过随包 `ffmpeg` 0 秒抽帧缩放为 JPEG 缩略图）；若宿主机缺少 `ffmpeg`，`MediaEndpoints` 自动兜底直出原 `image/webp`（浏览器原生支持），不再返回 415。
 
+---
+
+## 八、无头登录小工具 Windows 原生原型（`tools/login-helper/windows/`）
+
+用于无头/远端服务器部署场景：用户将独立的轻量 `.exe` 下载到本机 Windows 桌面运行，通过内置 WebView2 完成 Google 登录并获取一次性 `oauth_token`，再粘贴回 PicHarbor 服务器的 Google 同步设置页。
+
+### 1. 代码位置与产物
+- 源码与脚本：`tools/login-helper/windows/`（未加入 `PicHarbor.sln`，不影响主解决方案构建）：
+  - `tools/login-helper/windows/main.cpp`：单文件 Win32/C++20 + WebView2 COM 实现。
+  - `tools/login-helper/windows/build.ps1`：一键构建脚本（自动定位本机 VS/MSVC，优先复用本地 NuGet 缓存的 `Microsoft.Web.WebView2 1.0.4258.31`，缺失时通过代理 `http://127.0.0.1:7890` 拉取）。
+  - `tools/login-helper/windows/.gitignore`：忽略本地编译产物（`dist/`、`build/`、`.cache/` 等）。
+- 构建产物：`tools/login-helper/windows/dist/picharbor-login-helper.exe`
+  - **单文件体积**：**217,088 字节（212.0 KB）**（静态链接 CRT `/MT` + `WebView2LoaderStatic.lib`，`dumpbin /dependents` 仅依赖 `USER32/GDI32/ole32/SHELL32/ADVAPI32/KERNEL32` 6 个系统 DLL，无需 .NET 或 VC++ 运行库）。
+
+### 2. 构建方式
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\login-helper\windows\build.ps1
+```
+可选参数：`-Arch x64|arm64`、`-WebView2Version 1.0.4258.31`、`-Proxy http://127.0.0.1:7890`、`-OutDir <path>`。
+
+### 3. 使用流程与行为
+- 双击运行（GUI 子系统 `/SUBSYSTEM:WINDOWS`，无控制台黑窗），或命令行传入代理：`picharbor-login-helper.exe --proxy http://127.0.0.1:7890`。
+- 窗口按当前鼠标所在屏幕工作区 **48% × 84%** 比例居中打开（支持 `PerMonitorV2` 高 DPI 钳制），加载 `https://accounts.google.com/EmbeddedSetup`，自动移除 UA 中的 `WebView2/...` 标记，并通过事件监听 + 1 秒轮询捕获 `oauth_token`。
+- **登录成功后**：
+  - 窗口内切换为结果页，在只读文本框中展示 `oauth_token`，并提示令牌为一次性且有时效限制；
+  - **默认不写盘**、不写日志；
+  - 提供「复制令牌」按钮（带重试复制与成功/失败反馈）与「保存到文件」按钮（用户主动点击后才覆盖保存至 exe 同目录的 `picharbor-token.txt`，并在页面展示完整保存路径与成功/失败状态）；
+  - **窗口仅由用户点击右上角关闭按钮退出**：复制与保存按钮均不关闭窗口；退出时自动清理 `%TEMP%\PicHarbor-LoginHelper-*` 临时用户数据目录。
+
+### 4. 已知限制
+- 仅支持 Windows（依赖系统级 Microsoft Edge WebView2 Evergreen 运行时；缺失时弹窗提示安装）。
+- 目前仅作为独立原型位于 `tools/login-helper/windows/`，尚未接入打包脚本自动随 Server 发行包分发；macOS / Linux 独立桌面小工具留待后续阶段。
+
+
 
