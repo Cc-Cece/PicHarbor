@@ -392,6 +392,10 @@ class LightboxController {
     this.#applyTransform();
   }
 
+  #zoomBy(factor) {
+    this.#setScale(this.scale * factor);
+  }
+
   #zoomActualPixels() {
     const img = this.els.img;
     if (!img || !img.naturalWidth || !img.clientWidth) {
@@ -723,10 +727,10 @@ class LightboxController {
       this.#zoomBy(0.8);
     } else if (this.mode !== "video" && e.key === "0") {
       e.preventDefault();
-      this.#fitToStage();
+      this.#setScale(1);
     } else if (this.mode !== "video" && e.key === "1") {
       e.preventDefault();
-      this.#zoomToActualPixels();
+      this.#zoomActualPixels();
     }
   }
 }
