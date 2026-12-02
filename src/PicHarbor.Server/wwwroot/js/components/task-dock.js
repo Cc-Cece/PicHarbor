@@ -98,6 +98,7 @@ function renderCard(task) {
     pauseBtn.type = "button";
     pauseBtn.className = "task-link-btn";
     pauseBtn.textContent = t("TaskPause");
+    pauseBtn.title = t("TaskPauseHint");
     pauseBtn.addEventListener("click", () => {
       runCommand(pauseBtn, async () => {
         const updated = await taskApi.pause(task.taskId);

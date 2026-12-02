@@ -249,11 +249,12 @@ public static class DeviceIdentityEndpoints
             return Results.Ok(new { udid, name = trimmed });
         });
 
-        app.MapGet("/api/libraries/{libraryId}/devices/{udid}/sessions/{sessionId}/files", (
+        app.MapGet("/api/libraries/{libraryId}/devices/{udid}/sessions/{sessionId}/files", async (
             string libraryId,
             string udid,
             string sessionId,
             string? q,
+            string? storageId,
             LibraryRootRegistry registry) =>
         {
             if (!registry.TryGet(libraryId, out LibraryRoot? root))
@@ -265,53 +266,45 @@ public static class DeviceIdentityEndpoints
                 return ApiError.Result(StatusCodes.Status403Forbidden, "ARCHIVE_INACCESSIBLE", "Archive is inaccessible.");
             }
 
-            string dbPath = TransferJournal.ResolveDatabasePath(root.RootPath);
-            if (!File.Exists(dbPath))
+            if (!long.TryParse(sessionId, out long parsedSessionId))
             {
                 return Results.Ok(new { sessionId, udid, items = Array.Empty<object>() });
             }
 
             var items = new List<object>();
-            var csb = new SqliteConnectionStringBuilder { DataSource = dbPath, Mode = SqliteOpenMode.ReadOnly };
-            using var conn = new SqliteConnection(csb.ToString());
-            conn.Open();
-
-            using SqliteCommand cmd = conn.CreateCommand();
-            cmd.CommandText = """
-                SELECT relative_path, COALESCE(size_bytes, 0), COALESCE(status, 'copied'), COALESCE(recorded_at, '')
-                FROM transfer_history
-                WHERE session_id = $sid
-                ORDER BY id DESC
-                LIMIT 500;
-                """;
-            cmd.Parameters.AddWithValue("$sid", sessionId);
-
             try
             {
-                using SqliteDataReader reader = cmd.ExecuteReader();
+                IReadOnlyList<BackupHistoryItemRecord> records = await ArchiveRepository
+                    .GetBackupHistoryItemsAsync(root.RootPath, parsedSessionId, string.IsNullOrWhiteSpace(storageId) ? null : storageId.Trim())
+                    .ConfigureAwait(false);
                 string filter = q?.Trim() ?? "";
-                while (reader.Read())
+                foreach (BackupHistoryItemRecord r in records)
                 {
-                    string rel = reader.GetString(0);
-                    if (!string.IsNullOrEmpty(filter) && !rel.Contains(filter, StringComparison.OrdinalIgnoreCase))
+                    string fileName = Path.GetFileName(r.DestPath);
+                    if (!string.IsNullOrEmpty(filter)
+                        && !fileName.Contains(filter, StringComparison.OrdinalIgnoreCase)
+                        && !r.DestPath.Contains(filter, StringComparison.OrdinalIgnoreCase)
+                        && !r.DeviceSourcePath.Contains(filter, StringComparison.OrdinalIgnoreCase))
                     {
                         continue;
                     }
-                    long sizeBytes = reader.GetInt64(1);
+
                     items.Add(new
                     {
-                        relativePath = rel,
-                        fileName = Path.GetFileName(rel),
-                        sizeBytes,
-                        sizeText = ByteSize.Humanize(sizeBytes),
-                        status = reader.GetString(2),
-                        recordedAt = reader.GetString(3)
+                        fileName,
+                        deviceSourcePath = r.DeviceSourcePath,
+                        destPath = r.DestPath,
+                        relativePath = r.DestPath,
+                        sizeBytes = r.FileSize,
+                        sizeText = ByteSize.Humanize(r.FileSize),
+                        transferredAt = r.TransferredAt,
+                        mediaType = r.MediaType
                     });
                 }
             }
             catch
             {
-                // Older DB schemas without transfer_history return empty list gracefully.
+                // Older DB schemas without backup_history return empty list gracefully.
             }
 
             return Results.Ok(new { sessionId, udid, items });

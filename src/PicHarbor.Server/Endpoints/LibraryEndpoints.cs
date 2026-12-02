@@ -316,6 +316,7 @@ public static class LibraryEndpoints
                 long devBytes = 0;
                 var recentSessions = new List<object>();
 
+                DateTimeOffset? firstSeen = dev.LastSeen;
                 try
                 {
                     (devSessions, devFiles, devBytes) = await ArchiveRepository
@@ -324,11 +325,17 @@ public static class LibraryEndpoints
                     IReadOnlyList<BackupSessionRecord> sessions = await ArchiveRepository
                         .GetBackupSessionsAsync(root.RootPath, dev.Udid)
                         .ConfigureAwait(false);
-                    foreach (BackupSessionRecord s in sessions.Take(5))
+                    if (sessions.Count > 0)
+                    {
+                        firstSeen = sessions.Min(x => x.StartedAt);
+                    }
+                    foreach (BackupSessionRecord s in sessions)
                     {
                         recentSessions.Add(new
                         {
                             sessionId = s.Id,
+                            storageId = s.StorageId,
+                            archiveRoot = s.ArchiveRoot,
                             startedAt = s.StartedAt,
                             finishedAt = s.FinishedAt,
                             filesCount = s.FilesCount,
@@ -348,6 +355,7 @@ public static class LibraryEndpoints
                     udid = dev.Udid,
                     name = dev.Name ?? dev.Model ?? dev.Udid,
                     model = dev.Model ?? "",
+                    firstSeen,
                     lastSeen = dev.LastSeen,
                     hardwareSerial = dev.HardwareSerial,
                     deviceType = dev.DeviceType ?? (dev.Udid.StartsWith("android:", StringComparison.OrdinalIgnoreCase) ? "Android" : "iPhone"),

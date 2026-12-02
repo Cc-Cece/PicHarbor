@@ -1008,6 +1008,11 @@ export function initSettingsView() {
       tr.append(th, td);
       kv.appendChild(tr);
     }
+    const summaryHint = document.createElement("div");
+    summaryHint.className = "muted-text";
+    summaryHint.style.fontSize = "12.5px";
+    summaryHint.textContent = vs.hasPassword ? t("AppLockSummaryEnabled") : t("AppLockSummaryDisabled");
+    vaultSecurityBody.appendChild(summaryHint);
     vaultSecurityBody.appendChild(kv);
 
     if (vs.serviceAvailable && vs.hasPassword) {
@@ -1081,6 +1086,11 @@ export function initSettingsView() {
       });
       idleRow.append(idleLbl, idleSel, customInput, customSaveBtn);
       vaultSecurityBody.appendChild(idleRow);
+      const idleHint = document.createElement("div");
+      idleHint.className = "muted-text";
+      idleHint.style.fontSize = "12px";
+      idleHint.textContent = t("AppWizardIdleLockHint");
+      vaultSecurityBody.appendChild(idleHint);
 
       const actionRow = document.createElement("div");
       actionRow.className = "action-row";

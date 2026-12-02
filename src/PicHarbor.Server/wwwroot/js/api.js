@@ -301,8 +301,11 @@ export const deviceIdentityApi = {
       method: "PUT",
       body: { name }
     }),
-  sessionFiles: (libraryId, udid, sessionId, q = "") => {
-    const qs = q ? `?q=${encodeURIComponent(q)}` : "";
+  sessionFiles: (libraryId, udid, sessionId, q = "", storageId = "") => {
+    const params = new URLSearchParams();
+    if (q) params.set("q", q);
+    if (storageId) params.set("storageId", storageId);
+    const qs = params.toString() ? `?${params.toString()}` : "";
     return apiFetch(
       `/api/libraries/${encodeURIComponent(libraryId)}/devices/${encodeURIComponent(udid)}/sessions/${encodeURIComponent(sessionId)}/files${qs}`
     );

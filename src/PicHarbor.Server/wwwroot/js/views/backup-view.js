@@ -1,4 +1,4 @@
-import { deviceApi, deviceIdentityApi, libraryApi, runCommand, taskApi, wirelessApi } from "../api.js";
+import { deviceApi, deviceIdentityApi, fsApi, libraryApi, runCommand, taskApi, wirelessApi } from "../api.js";
 import { t, tError } from "../i18n.js";
 import { store } from "../shell-store.js";
 import { icon } from "../components/icons.js";
@@ -1088,7 +1088,16 @@ function renderCanvas() {
       </div>
     `;
 
-    body.append(pathLine, kpis);
+    const crossHint = document.createElement("div");
+    crossHint.className = "inline-status ok";
+    crossHint.textContent = t("CrossDriveReadyHint");
+
+    const plugSub = document.createElement("div");
+    plugSub.className = "muted-text";
+    plugSub.style.fontSize = "12px";
+    plugSub.textContent = t("StoragePlugAndPlay");
+
+    body.append(plugSub, pathLine, kpis, crossHint);
     card.append(head, body);
     canvas.appendChild(card);
 
@@ -1172,13 +1181,19 @@ function renderCanvas() {
   devHead.className = "card-head";
   devHead.textContent = t("CardConnectedDevices");
   const devBody = document.createElement("div");
-  devBody.className = "card-body";
+  devBody.className = "card-body stack";
+
+  const hintEl = document.createElement("div");
+  hintEl.className = "muted-text";
+  hintEl.style.fontSize = "12.5px";
+  hintEl.textContent = t("HintDeviceHistoryDoubleClick");
+  devBody.appendChild(hintEl);
 
   const devices = Array.isArray(s?.devices) ? s.devices : [];
   if (devices.length === 0) {
     const empty = document.createElement("div");
     empty.className = "empty-state";
-    empty.textContent = "—";
+    empty.textContent = t("HistEmptySessions");
     devBody.appendChild(empty);
   } else {
     const wrap = document.createElement("div");
@@ -1191,8 +1206,6 @@ function renderCanvas() {
           <th>${escapeHtml(t("ColDeviceName"))}</th>
           <th>${escapeHtml(t("ColDeviceModel"))}</th>
           <th>${escapeHtml(t("ColDeviceUdid"))}</th>
-          <th class="num">${escapeHtml(t("StatTotalFiles"))}</th>
-          <th class="num">${escapeHtml(t("ColDetailSize"))}</th>
           <th>${escapeHtml(t("ColLastSeen"))}</th>
         </tr>
       </thead>
@@ -1202,15 +1215,14 @@ function renderCanvas() {
     for (const dev of devices) {
       const tr = document.createElement("tr");
       tr.className = "clickable-row";
+      tr.title = t("DeviceHistoryMenuItem");
       tr.innerHTML = `
         <td>${escapeHtml(dev.name || "—")}</td>
         <td>${escapeHtml(dev.model || dev.deviceType || "—")}</td>
         <td class="mono">${escapeHtml(dev.udid || "—")}</td>
-        <td class="num mono">${formatNumber(dev.totalFiles)}</td>
-        <td class="num mono">${escapeHtml(dev.totalSizeText || "0 B")}</td>
         <td class="mono">${escapeHtml(formatDateTime(dev.lastSeen))}</td>
       `;
-      tr.addEventListener("click", () => openDeviceSessionsModal(dev));
+      tr.addEventListener("dblclick", () => openDeviceSessionsModal(dev));
       tbody.appendChild(tr);
     }
     wrap.appendChild(table);
@@ -1269,6 +1281,12 @@ function openAndroidFtpModal() {
 
     const body = document.createElement("div");
     body.className = "modal-body stack";
+
+    const ftpHint = document.createElement("div");
+    ftpHint.className = "muted-text";
+    ftpHint.style.fontSize = "12.5px";
+    ftpHint.textContent = t("FtpModalHint");
+    body.appendChild(ftpHint);
 
     const form = document.createElement("form");
     form.className = "stack";
@@ -2127,6 +2145,11 @@ function openWirelessScopeModal() {
 function openRenameDeviceModal(udid, currentName) {
   const wrap = document.createElement("div");
   wrap.className = "stack";
+  const hint = document.createElement("div");
+  hint.className = "muted-text";
+  hint.style.fontSize = "12.5px";
+  hint.textContent = t("RenameModalHint");
+  wrap.appendChild(hint);
   const fg = document.createElement("div");
   fg.className = "field-group";
   const lbl = document.createElement("label");
@@ -2183,25 +2206,39 @@ function openDeviceSessionsModal(dev) {
   const wrap = document.createElement("div");
   wrap.className = "stack";
 
-  const topActions = document.createElement("div");
-  topActions.className = "action-row";
-  if (isTemp) {
-    const badge = document.createElement("span");
-    badge.className = "hero-status-pill warn";
-    badge.textContent = t("DeviceIdentityTempBadge");
-    topActions.appendChild(badge);
-  }
+  // WPF Device Meta Summary Card (DeviceBackupHistoryDialog.xaml Row 1)
+  const metaBar = document.createElement("div");
+  metaBar.style.display = "flex";
+  metaBar.style.justifyContent = "space-between";
+  metaBar.style.alignItems = "flex-start";
+  metaBar.style.gap = "14px";
+  metaBar.style.flexWrap = "wrap";
+  metaBar.style.paddingBottom = "10px";
+  metaBar.style.borderBottom = "1px solid var(--border-soft)";
 
-  const renameBtn = document.createElement("button");
-  renameBtn.type = "button";
-  renameBtn.className = "tool-btn";
-  renameBtn.textContent = t("BtnRenameDevice");
-  renameBtn.addEventListener("click", () => openRenameDeviceModal(dev.udid, dev.name || dev.udid));
+  const metaLeft = document.createElement("div");
+  metaLeft.className = "stack";
+  metaLeft.style.gap = "4px";
+
+  const nameRow = document.createElement("div");
+  nameRow.className = "action-row";
+  nameRow.innerHTML = `
+    <strong style="font-size:15px">${escapeHtml(dev.name || dev.udid || "—")}</strong>
+    <span class="pill">${escapeHtml(dev.model || dev.deviceType || "—")}</span>
+    ${isTemp ? `<span class="hero-status-pill warn">${escapeHtml(t("DeviceIdentityTempBadge"))}</span>` : ""}
+  `;
+
+  const serialRow = document.createElement("div");
+  serialRow.className = "action-row";
+  serialRow.style.fontSize = "12px";
+  const serialText = document.createElement("span");
+  serialText.innerHTML = `<span class="muted-text">${escapeHtml(t("HistSerialLabel"))}</span> <span class="mono">${escapeHtml(dev.hardwareSerial || dev.udid || "N/A")}</span>`;
 
   const bindBtn = document.createElement("button");
   bindBtn.type = "button";
   bindBtn.className = isTemp ? "tool-btn primary" : "tool-btn";
-  bindBtn.textContent = t("BtnBindDeviceIdentity");
+  bindBtn.textContent = isTemp ? t("BtnFixIdentity") : t("BtnRebindPhone");
+  bindBtn.title = t("BtnRebindPhoneTip");
   bindBtn.addEventListener("click", async () => {
     const res = await verifyOrBindDeviceIdentity({
       libraryId: store.primaryRootId,
@@ -2218,112 +2255,221 @@ function openDeviceSessionsModal(dev) {
     }
   });
 
-  topActions.append(renameBtn, bindBtn);
-  wrap.appendChild(topActions);
+  const renameBtn = document.createElement("button");
+  renameBtn.type = "button";
+  renameBtn.className = "tool-btn";
+  renameBtn.textContent = t("BtnRenameDevice");
+  renameBtn.addEventListener("click", () => openRenameDeviceModal(dev.udid, dev.name || dev.udid));
 
+  const firstSeenSpan = document.createElement("span");
+  firstSeenSpan.className = "muted-text";
+  firstSeenSpan.innerHTML = `${escapeHtml(t("HistFirstSeenLabel"))} ${escapeHtml(formatDateTime(dev.firstSeen || dev.lastSeen))}`;
+
+  serialRow.append(serialText, bindBtn, renameBtn, firstSeenSpan);
+  metaLeft.append(nameRow, serialRow);
+
+  const metaRight = document.createElement("div");
+  metaRight.className = "action-row";
+  metaRight.innerHTML = `
+    <div class="kpi-tile" style="padding:6px 12px;min-width:96px">
+      <div class="kpi-label">${escapeHtml(t("HistSessionCountLabel"))}</div>
+      <div class="kpi-val" style="font-size:15px">${formatNumber(dev.totalSessions)} ${escapeHtml(t("UnitTimes"))}</div>
+    </div>
+    <div class="kpi-tile" style="padding:6px 12px;min-width:130px">
+      <div class="kpi-label">${escapeHtml(t("HistFileVolumeLabel"))}</div>
+      <div class="kpi-val accent-ok" style="font-size:15px">${formatNumber(dev.totalFiles)} ${escapeHtml(t("UnitSheet"))} (${escapeHtml(dev.totalSizeText || "0 B")})</div>
+    </div>
+  `;
+
+  metaBar.append(metaLeft, metaRight);
+  wrap.appendChild(metaBar);
+
+  // WPF Split View: Left Sessions List (260px), Right Files Detail
   const sessions = Array.isArray(dev.recentSessions) ? dev.recentSessions : [];
-  if (sessions.length === 0) {
-    const empty = document.createElement("div");
-    empty.className = "empty-state";
-    empty.textContent = "—";
-    wrap.appendChild(empty);
-  } else {
-    const split = document.createElement("div");
-    split.className = "grid-2";
+  const split = document.createElement("div");
+  split.style.display = "grid";
+  split.style.gridTemplateColumns = "260px 1fr";
+  split.style.gap = "12px";
+  split.style.minHeight = "320px";
 
-    const leftPane = document.createElement("div");
-    leftPane.className = "table-wrap";
-    const table = document.createElement("table");
-    table.className = "data-table";
-    table.innerHTML = `
-      <thead>
-        <tr>
-          <th>${escapeHtml(t("TaskColStarted"))}</th>
-          <th class="num">${escapeHtml(t("StatTotalFiles"))}</th>
-          <th class="num">${escapeHtml(t("ColDetailSize"))}</th>
-        </tr>
-      </thead>
-      <tbody></tbody>
-    `;
-    const tbody = table.querySelector("tbody");
+  const leftCol = document.createElement("div");
+  leftCol.className = "stack";
+  const leftHead = document.createElement("div");
+  leftHead.style.fontWeight = "600";
+  leftHead.style.fontSize = "12.5px";
+  leftHead.textContent = t("HistSessionsHeader");
+  const leftList = document.createElement("div");
+  leftList.className = "recycled-scroll-box stack";
+  leftList.style.maxHeight = "360px";
 
-    const rightPane = document.createElement("div");
-    rightPane.className = "stack";
-    const searchInput = document.createElement("input");
-    searchInput.type = "search";
-    searchInput.className = "field-input";
-    searchInput.placeholder = t("HistSearchPlaceholder");
-    const filesHost = document.createElement("div");
-    filesHost.className = "table-wrap";
-    filesHost.style.maxHeight = "300px";
-    rightPane.append(searchInput, filesHost);
+  const rightCol = document.createElement("div");
+  rightCol.className = "stack";
+  const rightBar = document.createElement("div");
+  rightBar.className = "action-row";
+  rightBar.style.justifyContent = "space-between";
+  const sessionTitle = document.createElement("span");
+  sessionTitle.style.fontWeight = "600";
+  sessionTitle.style.fontSize = "12.5px";
+  sessionTitle.textContent = t("HistSelectSession");
+  const searchInput = document.createElement("input");
+  searchInput.type = "search";
+  searchInput.className = "field-input";
+  searchInput.style.width = "190px";
+  searchInput.placeholder = t("HistSearchPlaceholder");
+  rightBar.append(sessionTitle, searchInput);
 
-    let selectedSessionId = sessions[0]?.sessionId || sessions[0]?.id || "";
+  const filesHost = document.createElement("div");
+  filesHost.className = "table-wrap";
+  filesHost.style.maxHeight = "330px";
+  filesHost.style.overflowY = "auto";
+  rightCol.append(rightBar, filesHost);
 
-    async function loadSessionFiles() {
-      if (!selectedSessionId) {
-        filesHost.innerHTML = `<div class="muted">—</div>`;
+  let selectedSession = sessions[0] || null;
+  const sessionCards = [];
+
+  async function loadSessionFiles() {
+    if (!selectedSession) {
+      filesHost.innerHTML = `<div class="empty-state">${escapeHtml(t("HistEmptyFiles"))}</div>`;
+      return;
+    }
+    const sid = selectedSession.sessionId || selectedSession.id || "";
+    sessionTitle.textContent = `${formatDateTime(selectedSession.startedAt)} · ${t("HistFilesLead")}${formatNumber(selectedSession.filesCount)}${t("HistFilesTail")}`;
+    filesHost.innerHTML = `<div class="muted">${escapeHtml(t("Loading"))}</div>`;
+    try {
+      const res = await deviceIdentityApi.sessionFiles(
+        store.primaryRootId,
+        dev.udid,
+        sid,
+        searchInput.value.trim(),
+        selectedSession.storageId || ""
+      );
+      const items = Array.isArray(res?.items) ? res.items : [];
+      if (items.length === 0) {
+        filesHost.innerHTML = `<div class="empty-state">${escapeHtml(t("HistEmptyFiles"))}</div>`;
         return;
       }
-      filesHost.innerHTML = `<div class="muted">${escapeHtml(t("Loading"))}</div>`;
-      try {
-        const res = await deviceIdentityApi.sessionFiles(store.primaryRootId, dev.udid, selectedSessionId, searchInput.value.trim());
-        const items = Array.isArray(res?.items) ? res.items : [];
-        if (items.length === 0) {
-          filesHost.innerHTML = `<div class="muted">—</div>`;
-          return;
-        }
-        const ft = document.createElement("table");
-        ft.className = "data-table";
-        ft.innerHTML = `<thead><tr><th>${escapeHtml(t("ColDetailFileName"))}</th><th class="num">${escapeHtml(t("ColDetailSize"))}</th></tr></thead><tbody></tbody>`;
-        const ftb = ft.querySelector("tbody");
-        for (const it of items) {
-          const r = document.createElement("tr");
-          r.innerHTML = `<td class="mono" title="${escapeAttr(it.relativePath)}">${escapeHtml(it.fileName)}</td><td class="num mono">${escapeHtml(it.sizeText || "—")}</td>`;
-          r.addEventListener("click", () => {
-            navigator.clipboard?.writeText(it.relativePath).catch(() => {});
-            showToast(t("CopiedToast"), "ok", 1800);
-          });
-          ftb.appendChild(r);
-        }
-        filesHost.innerHTML = "";
-        filesHost.appendChild(ft);
-      } catch (err) {
-        filesHost.innerHTML = `<div class="inline-status err">${escapeHtml(err.message || tError(err.code))}</div>`;
-      }
-    }
-
-    searchInput.addEventListener("input", () => loadSessionFiles());
-
-    for (const s of sessions) {
-      const sid = s.sessionId || s.id || "";
-      const tr = document.createElement("tr");
-      tr.style.cursor = "pointer";
-      tr.innerHTML = `
-        <td class="mono">${escapeHtml(formatDateTime(s.startedAt))}</td>
-        <td class="num mono">${formatNumber(s.filesCount)}</td>
-        <td class="num mono">${escapeHtml(s.totalSizeText || "0 B")}</td>
+      const ft = document.createElement("table");
+      ft.className = "data-table";
+      ft.innerHTML = `
+        <thead>
+          <tr>
+            <th>${escapeHtml(t("ColDetailFileName"))}</th>
+            <th>${escapeHtml(t("HistColDevicePath"))}</th>
+            <th>${escapeHtml(t("HistColDestPath"))}</th>
+            <th class="num">${escapeHtml(t("HistColFileSize"))}</th>
+            <th>${escapeHtml(t("HistColTransferredAt"))}</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody></tbody>
       `;
-      tr.addEventListener("click", () => {
-        selectedSessionId = sid;
+      const ftb = ft.querySelector("tbody");
+      for (const it of items) {
+        const dest = it.destPath || it.relativePath || "";
+        const r = document.createElement("tr");
+        r.className = "clickable-row";
+        r.innerHTML = `
+          <td class="mono">${escapeHtml(it.fileName)}</td>
+          <td class="mono" style="font-size:11.5px">${escapeHtml(it.deviceSourcePath || "—")}</td>
+          <td class="mono" style="font-size:11.5px">${escapeHtml(dest || "—")}</td>
+          <td class="num mono">${escapeHtml(it.sizeText || "—")}</td>
+          <td class="mono" style="font-size:11.5px">${escapeHtml(formatDateTime(it.transferredAt))}</td>
+          <td></td>
+        `;
+        const actCell = r.lastElementChild;
+        const copyBtn = document.createElement("button");
+        copyBtn.type = "button";
+        copyBtn.className = "tool-btn";
+        copyBtn.textContent = t("HistCopyDestPath");
+        copyBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          navigator.clipboard?.writeText(dest).catch(() => {});
+          showToast(t("CopiedToast"), "ok", 1800);
+        });
+        actCell.appendChild(copyBtn);
+
+        const revealFile = () => {
+          const baseRoot = selectedSession.archiveRoot || store.primaryRoot?.rootPath;
+          if (baseRoot && dest && store.settings?.localFsAvailable) {
+            const sep = baseRoot.includes("\\") ? "\\" : "/";
+            const full = `${baseRoot.replace(/[\\/]+$/, "")}${sep}${dest.replace(/[\\/]/g, sep)}`;
+            fsApi.reveal(full).catch((err) => showToast(tError(err.code) || err.message, "err"));
+          } else if (dest) {
+            navigator.clipboard?.writeText(dest).catch(() => {});
+            showToast(t("CopiedToast"), "ok", 1800);
+          }
+        };
+        r.addEventListener("dblclick", revealFile);
+        if (store.settings?.localFsAvailable) {
+          const locBtn = document.createElement("button");
+          locBtn.type = "button";
+          locBtn.className = "tool-btn";
+          locBtn.style.marginLeft = "4px";
+          locBtn.textContent = t("HistLocateFile");
+          locBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            revealFile();
+          });
+          actCell.appendChild(locBtn);
+        }
+        ftb.appendChild(r);
+      }
+      filesHost.innerHTML = "";
+      filesHost.appendChild(ft);
+    } catch (err) {
+      filesHost.innerHTML = `<div class="inline-status err">${escapeHtml(err.message || tError(err.code))}</div>`;
+    }
+  }
+
+  searchInput.addEventListener("input", () => loadSessionFiles());
+
+  if (sessions.length === 0) {
+    leftList.innerHTML = `<div class="empty-state">${escapeHtml(t("HistEmptySessions"))}</div>`;
+    filesHost.innerHTML = `<div class="empty-state">${escapeHtml(t("HistEmptyFiles"))}</div>`;
+  } else {
+    for (const s of sessions) {
+      const card = document.createElement("div");
+      card.className = "wireless-offer-row";
+      card.style.cursor = "pointer";
+      if (s === selectedSession) card.style.borderColor = "var(--blue)";
+      card.innerHTML = `
+        <div style="font-weight:600;font-size:12.5px">🕒 ${escapeHtml(formatDateTime(s.startedAt))}</div>
+        <div class="muted-text" style="font-size:11.5px;margin-top:3px">
+          <strong style="color:var(--blue)">${escapeHtml(t("HistFilesLead"))}${formatNumber(s.filesCount)}${escapeHtml(t("HistFilesTail"))}</strong>
+          · ${escapeHtml(s.totalSizeText || "0 B")}
+          ${s.status ? `· <span style="color:var(--ok)">${escapeHtml(s.status)}</span>` : ""}
+        </div>
+      `;
+      card.addEventListener("click", () => {
+        selectedSession = s;
+        sessionCards.forEach((c) => { c.style.borderColor = ""; });
+        card.style.borderColor = "var(--blue)";
         loadSessionFiles();
       });
-      tbody.appendChild(tr);
+      sessionCards.push(card);
+      leftList.appendChild(card);
     }
-    leftPane.appendChild(table);
-    split.append(leftPane, rightPane);
-    wrap.appendChild(split);
     loadSessionFiles();
   }
 
+  leftCol.append(leftHead, leftList);
+  split.append(leftCol, rightCol);
+  wrap.appendChild(split);
+
+  const footHint = document.createElement("div");
+  footHint.className = "muted-text";
+  footHint.style.fontSize = "12px";
+  footHint.textContent = t("HistDoubleClickHint");
+  wrap.appendChild(footHint);
+
   const closeBtn = document.createElement("button");
   closeBtn.type = "button";
-  closeBtn.className = "tool-btn";
+  closeBtn.className = "tool-btn primary";
   closeBtn.textContent = t("CloseBtn");
 
   const modal = pushModal({
     id: "device-sessions",
-    title: `${dev.name || dev.udid}`,
+    title: `${t("HistSubtitle")} · ${dev.name || dev.udid}`,
     body: wrap,
     footer: [closeBtn],
     wide: true

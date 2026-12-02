@@ -1060,10 +1060,16 @@ function renderIPhoneSyncTab(canvas) {
 
   if (latestTask && latestTask.state === "Completed") {
     const step2 = document.createElement("div");
-    step2.className = "inline-status ok";
-    const step2Text = document.createElement("span");
+    step2.className = "inline-status ok stack";
+    const step2Title = document.createElement("strong");
+    step2Title.textContent = t("IPhoneStep2CardTitle");
+    const step2Text = document.createElement("div");
     step2Text.textContent = t("IPhoneStep2ReadyBanner");
-    step2.appendChild(step2Text);
+    const h1 = document.createElement("div");
+    h1.textContent = t("IPhoneStep2HintSelectPhotos");
+    const h2 = document.createElement("div");
+    h2.textContent = t("IPhoneStep2HintClickSync");
+    step2.append(step2Title, step2Text, h1, h2);
     const folderToOpen = iphoneState.customSyncFolder.trim();
     if (folderToOpen && store.settings?.localFsAvailable) {
       const openBtn = document.createElement("button");
@@ -1167,6 +1173,7 @@ function renderAndroidSyncTab(canvas) {
   dirInput.className = "field-input mono grow";
   dirInput.value = androidState.remoteTargetDir || "/DCIM/PicHarbor/";
   dirInput.readOnly = true;
+  dirInput.title = t("AndroidTargetDirFixedHint");
   const testConnBtn = document.createElement("button");
   testConnBtn.type = "button";
   testConnBtn.className = "tool-btn";
