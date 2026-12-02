@@ -33,6 +33,9 @@
           AfterTargets="Build"
           Condition="'$(SkipWebView2LoginHost)' != 'true' and (('$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Windows'))) or $(RuntimeIdentifier.StartsWith('win-')))">
     <MSBuild Projects="..\PicHarbor.WebView2LoginHost\PicHarbor.WebView2LoginHost.csproj"
+             Targets="Restore"
+             Condition="!Exists('..\PicHarbor.WebView2LoginHost\obj\project.assets.json')" />
+    <MSBuild Projects="..\PicHarbor.WebView2LoginHost\PicHarbor.WebView2LoginHost.csproj"
              Targets="Build"
              Properties="Configuration=$(Configuration);Platform=AnyCPU" />
     <ItemGroup>
