@@ -374,6 +374,7 @@ export async function lockVaultNow() {
 }
 
 export async function refreshVaultStatus({ promptIfLocked = true } = {}) {
+  const wasUnlocked = vaultStatus.isUnlocked;
   try {
     const res = await vaultApi.status();
     vaultStatus = { ...vaultStatus, ...res };
@@ -383,6 +384,14 @@ export async function refreshVaultStatus({ promptIfLocked = true } = {}) {
   updateTopbarLockButton();
   configureIdleMonitor();
   notifyListeners();
+
+  if (!wasUnlocked && vaultStatus.isUnlocked && store.authenticated) {
+    // Unlocked outside this page (e.g. in WPF) or via the overlay: refresh
+    // library state and force views to reload instead of showing stale banners.
+    await store.loadSettings().catch(() => {});
+    store.emit("root", store.primaryRoot);
+    await store.loadPending().catch(() => {});
+  }
 
   if (promptIfLocked
     && store.authenticated
@@ -414,6 +423,19 @@ export function initVaultController() {
 
   ["pointerdown", "keydown", "wheel"].forEach((ev) => {
     window.addEventListener(ev, resetIdleTimer, { passive: true });
+  });
+
+  // The archive can be unlocked outside this page (WPF): poll while locked
+  // and re-check when the tab becomes visible again.
+  setInterval(() => {
+    if (store.authenticated && vaultStatus.supported && vaultStatus.hasPassword && !vaultStatus.isUnlocked) {
+      refreshVaultStatus({ promptIfLocked: false }).catch(() => {});
+    }
+  }, 5000);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && store.authenticated) {
+      refreshVaultStatus({ promptIfLocked: false }).catch(() => {});
+    }
   });
 
   window.addEventListener("picharbor:vault-event", async (e) => {
