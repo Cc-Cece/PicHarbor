@@ -1,11 +1,20 @@
 param(
     [string]$WebView2Version = "1.0.4258.31",
     [string]$Arch = "x64",
-    [string]$Proxy = "http://127.0.0.1:7890",
+    [string]$Proxy = "",
     [string]$OutDir = ""
 )
 
 $ErrorActionPreference = "Stop"
+
+# Default proxy to HTTPS_PROXY / https_proxy when -Proxy is not explicitly supplied.
+if (-not $PSBoundParameters.ContainsKey("Proxy")) {
+    if (-not [string]::IsNullOrWhiteSpace($env:HTTPS_PROXY)) {
+        $Proxy = $env:HTTPS_PROXY
+    } elseif (-not [string]::IsNullOrWhiteSpace($env:https_proxy)) {
+        $Proxy = $env:https_proxy
+    }
+}
 
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 if ([string]::IsNullOrWhiteSpace($OutDir)) {
@@ -33,7 +42,20 @@ if (Test-Path (Join-Path $NuGetCached "build\native\include\WebView2.h")) {
     if (-not [string]::IsNullOrWhiteSpace($Proxy)) {
         $invokeParams["Proxy"] = $Proxy
     }
-    Invoke-WebRequest @invokeParams
+    $maxAttempts = 3
+    for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
+        try {
+            Invoke-WebRequest @invokeParams
+            break
+        } catch {
+            if ($attempt -ge $maxAttempts) {
+                throw
+            }
+            $delaySec = $attempt * 3
+            Write-Warning "WebView2 NuGet download attempt $attempt/$maxAttempts failed: $($_.Exception.Message). Retrying in ${delaySec}s..."
+            Start-Sleep -Seconds $delaySec
+        }
+    }
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [System.IO.Compression.ZipFile]::ExtractToDirectory($nupkgPath, $CacheDir, $true)
     Remove-Item -Force $nupkgPath

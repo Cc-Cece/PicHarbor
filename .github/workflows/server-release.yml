@@ -23,7 +23,7 @@ jobs:
         shell: pwsh
         run: |
           if (Test-Path tools/login-helper/windows/build.ps1) {
-            pwsh -File tools/login-helper/windows/build.ps1
+            pwsh -File tools/login-helper/windows/build.ps1 -Proxy ""
           }
       - uses: actions/upload-artifact@v4
         if: always()
