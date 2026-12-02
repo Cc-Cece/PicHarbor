@@ -21,7 +21,6 @@ public sealed record ServerPreferences(
     string GooglePhotosQuality = "unlimited",
     bool GooglePhotosSkipExistingFilenames = false,
     string GooglePhotosLiveStrategy = "applePair",
-    string GooglePhotosLoginMethod = "browser",
     string AndroidFtpHost = "",
     int AndroidFtpPort = 2121,
     string AndroidFtpUser = "anonymous",

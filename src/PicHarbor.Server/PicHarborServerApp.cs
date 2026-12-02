@@ -68,17 +68,8 @@ public static class PicHarborServerApp
         builder.Services.AddSingleton<GooglePhotosScopeService>();
         builder.Services.AddSingleton<GooglePhotosCredentialStore>();
         builder.Services.AddSingleton<IGoogleBrowserEnvironment, DefaultGoogleBrowserEnvironment>();
-        builder.Services.AddSingleton<IGoogleBrowserTokenCapturer, CdpChromiumBrowserTokenCapturer>();
-        builder.Services.AddSingleton<IWindowsWebView2TokenCapturer, WindowsWebView2TokenCapturer>();
-        builder.Services.AddSingleton(sp => new GoogleBrowserLoginService(
-            sp.GetRequiredService<ServerOptions>(),
-            sp.GetRequiredService<ISetupOriginChecker>(),
-            sp.GetRequiredService<IGoogleBrowserEnvironment>(),
-            sp.GetRequiredService<IGoogleBrowserTokenCapturer>(),
-            sp.GetRequiredService<IGooglePhotosEngine>(),
-            sp.GetRequiredService<GooglePhotosCredentialStore>(),
-            webView2Capturer: sp.GetRequiredService<IWindowsWebView2TokenCapturer>(),
-            settingsStore: sp.GetRequiredService<ServerSettingsStore>()));
+        builder.Services.AddSingleton<IGoogleBrowserTokenCapturer, WindowsWebView2TokenCapturer>();
+        builder.Services.AddSingleton<GoogleBrowserLoginService>();
         builder.Services.AddSingleton<IIPhoneDeviceProber, CoreIPhoneDeviceProber>();
         builder.Services.AddSingleton<IAndroidLanDiscoverer, LanAndroidFtpDiscoverer>();
         builder.Services.AddSingleton<IIPhoneBackupRunner, CoreIPhoneBackupRunner>();

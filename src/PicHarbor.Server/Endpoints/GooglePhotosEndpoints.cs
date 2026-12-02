@@ -15,7 +15,7 @@ public sealed record GooglePhotosLoginRequest(
     string? AuthData = null,
     string? Proxy = null);
 
-public sealed record GooglePhotosBrowserLoginRequest(string? Proxy = null, string? Method = null);
+public sealed record GooglePhotosBrowserLoginRequest(string? Proxy = null);
 
 public sealed record GooglePhotosProxyRequest(string? Proxy);
 
@@ -38,16 +38,13 @@ public static class GooglePhotosEndpoints
             HttpContext context) =>
         {
             GooglePhotosCredentialSnapshot snap = store.GetSnapshot();
-            IReadOnlyList<string> methods = browserLogin.GetAvailableMethods(context);
             return Results.Ok(new
             {
                 connected = snap.Connected,
                 email = snap.Email,
                 proxy = snap.Proxy,
                 authUrl = GooglePhotosCredentialStore.EmbeddedSetupUrl,
-                browserLoginAvailable = methods.Count > 0,
-                availableLoginMethods = methods,
-                preferredLoginMethod = browserLogin.GetPreferredMethod(context)
+                browserLoginAvailable = browserLogin.IsAvailable(context)
             });
         });
 
@@ -56,7 +53,7 @@ public static class GooglePhotosEndpoints
             GoogleBrowserLoginService browserLogin,
             HttpContext context) =>
         {
-            var result = browserLogin.TryStart(context, body?.Proxy, body?.Method);
+            var result = browserLogin.TryStart(context, body?.Proxy);
             if (!result.Started)
             {
                 return ApiError.Result(
@@ -65,19 +62,15 @@ public static class GooglePhotosEndpoints
                     result.ErrorMessage ?? "Browser login is unavailable.");
             }
 
-            IReadOnlyList<string> methods = browserLogin.GetAvailableMethods(context);
             return Results.Json(new
             {
                 state = result.Status.State,
-                method = result.Status.Method,
                 email = result.Status.Email,
                 errorCode = result.Status.ErrorCode,
                 errorMessage = result.Status.ErrorMessage,
                 startedAt = result.Status.StartedAt,
                 finishedAt = result.Status.FinishedAt,
-                browserLoginAvailable = methods.Count > 0,
-                availableLoginMethods = methods,
-                preferredLoginMethod = browserLogin.GetPreferredMethod(context)
+                browserLoginAvailable = true
             }, statusCode: result.StatusCode);
         });
 
@@ -86,19 +79,15 @@ public static class GooglePhotosEndpoints
             HttpContext context) =>
         {
             GoogleBrowserLoginStatus status = browserLogin.GetStatus();
-            IReadOnlyList<string> methods = browserLogin.GetAvailableMethods(context);
             return Results.Ok(new
             {
                 state = status.State,
-                method = status.Method,
                 email = status.Email,
                 errorCode = status.ErrorCode,
                 errorMessage = status.ErrorMessage,
                 startedAt = status.StartedAt,
                 finishedAt = status.FinishedAt,
-                browserLoginAvailable = methods.Count > 0,
-                availableLoginMethods = methods,
-                preferredLoginMethod = browserLogin.GetPreferredMethod(context)
+                browserLoginAvailable = browserLogin.IsAvailable(context)
             });
         });
 
@@ -107,19 +96,15 @@ public static class GooglePhotosEndpoints
             HttpContext context) =>
         {
             GoogleBrowserLoginStatus status = browserLogin.Cancel();
-            IReadOnlyList<string> methods = browserLogin.GetAvailableMethods(context);
             return Results.Ok(new
             {
                 state = status.State,
-                method = status.Method,
                 email = status.Email,
                 errorCode = status.ErrorCode,
                 errorMessage = status.ErrorMessage,
                 startedAt = status.StartedAt,
                 finishedAt = status.FinishedAt,
-                browserLoginAvailable = methods.Count > 0,
-                availableLoginMethods = methods,
-                preferredLoginMethod = browserLogin.GetPreferredMethod(context)
+                browserLoginAvailable = browserLogin.IsAvailable(context)
             });
         });
 

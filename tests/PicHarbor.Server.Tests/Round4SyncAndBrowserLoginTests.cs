@@ -315,15 +315,16 @@ public sealed class Round4SyncAndBrowserLoginTests
     {
         public bool IsNoBrowserEnvSet() => !available;
         public bool HasDesktopDisplay() => available;
-        public string? FindChromiumExecutable() => available ? "/usr/bin/fake-chromium" : null;
         public string ResolveTempProfileParentDir() => Path.Combine(Path.GetTempPath(), "picharbor-test-browser-profiles");
     }
 
     private sealed class FakeBrowserTokenCapturer(
-        Func<string, Action, CancellationToken, Task<string?>> handler) : IGoogleBrowserTokenCapturer
+        Func<string, Action, CancellationToken, Task<string?>> handler,
+        bool available = true) : IGoogleBrowserTokenCapturer
     {
+        public bool IsAvailable => available;
+
         public Task<string?> CaptureOAuthTokenAsync(
-            string browserExecutablePath,
             string? proxy,
             string tempProfileDir,
             Action onWindowReady,

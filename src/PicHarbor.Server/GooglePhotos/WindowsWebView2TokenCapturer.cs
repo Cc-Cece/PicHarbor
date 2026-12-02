@@ -4,23 +4,12 @@ using PicHarbor.Core.GooglePhotos;
 
 namespace PicHarbor.Server.GooglePhotos;
 
-public interface IWindowsWebView2TokenCapturer
-{
-    bool IsAvailable { get; }
-
-    Task<string?> CaptureOAuthTokenAsync(
-        string? proxy,
-        string tempProfileDir,
-        Action onWindowReady,
-        CancellationToken ct);
-}
-
 /// <summary>
-/// Route B (Windows only): launches the standalone <c>PicHarbor.WebView2LoginHost.exe</c>
-/// window which embeds WebView2 with the cleaned User-Agent and captures <c>oauth_token</c>
+/// Launches the standalone <c>PicHarbor.WebView2LoginHost.exe</c> window on Windows,
+/// which embeds WebView2 with the cleaned User-Agent and captures <c>oauth_token</c>
 /// via CookieManager / navigation events (matching WPF <c>GoogleLoginWindow</c>).
 /// </summary>
-public sealed class WindowsWebView2TokenCapturer : IWindowsWebView2TokenCapturer
+public sealed class WindowsWebView2TokenCapturer : IGoogleBrowserTokenCapturer
 {
     private const string HostExecutableName = "PicHarbor.WebView2LoginHost.exe";
     private static readonly TimeSpan LoginSessionTimeout = TimeSpan.FromMinutes(5);

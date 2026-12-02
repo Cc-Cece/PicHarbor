@@ -15,14 +15,11 @@ let authStatus = {
   email: null,
   proxy: "",
   authUrl: "https://accounts.google.com/EmbeddedSetup",
-  browserLoginAvailable: false,
-  availableLoginMethods: [],
-  preferredLoginMethod: "browser"
+  browserLoginAvailable: false
 };
 
 let browserLogin = {
   state: "idle",
-  method: null,
   email: null,
   errorCode: null,
   errorMessage: null
@@ -140,7 +137,6 @@ function startBrowserLoginPolling() {
       const snap = await googleApi.browserLoginStatus();
       browserLogin = {
         state: snap?.state || "idle",
-        method: snap?.method || null,
         email: snap?.email || null,
         errorCode: snap?.errorCode || null,
         errorMessage: snap?.errorMessage || null
@@ -165,16 +161,13 @@ async function loadAuthStatus() {
   if (!store.authenticated) return;
   try {
     const res = await googleApi.authStatus();
-    const methods = Array.isArray(res?.availableLoginMethods) ? res.availableLoginMethods : [];
     authStatus = {
       loaded: true,
       connected: Boolean(res?.connected),
       email: res?.email || null,
       proxy: res?.proxy || "",
       authUrl: res?.authUrl || "https://accounts.google.com/EmbeddedSetup",
-      browserLoginAvailable: Boolean(res?.browserLoginAvailable),
-      availableLoginMethods: methods,
-      preferredLoginMethod: res?.preferredLoginMethod || store.preferences.googlePhotosLoginMethod || "browser"
+      browserLoginAvailable: Boolean(res?.browserLoginAvailable)
     };
     if (authStatus.proxy && !store.preferences.googlePhotosProxy) {
       store.setProxyValue(authStatus.proxy);
@@ -435,41 +428,8 @@ function renderGoogleTab(canvas) {
   }
   accBody.appendChild(statusRow);
 
-  // Desktop local mode: one-click login (with Route A / Route B selector on Windows) + manual fallback
+  // Windows desktop local mode: one-click embedded WebView2 login + collapsible manual fallback
   if (authStatus.browserLoginAvailable) {
-    const availMethods = authStatus.availableLoginMethods?.length
-      ? authStatus.availableLoginMethods
-      : ["browser"];
-    const selectedMethod = availMethods.includes(store.preferences.googlePhotosLoginMethod)
-      ? store.preferences.googlePhotosLoginMethod
-      : (authStatus.preferredLoginMethod || availMethods[0]);
-
-    if (availMethods.length > 1) {
-      const methodRow = document.createElement("div");
-      methodRow.className = "form-row";
-      const methodLabel = document.createElement("label");
-      methodLabel.textContent = t("GoogleLoginMethodLabel");
-      const methodSelect = document.createElement("select");
-      methodSelect.className = "field-select";
-      methodSelect.id = "gpLoginMethodSelect";
-      methodSelect.disabled = isBrowserLoginActive();
-      for (const m of availMethods) {
-        const opt = document.createElement("option");
-        opt.value = m;
-        opt.textContent = m === "webview2"
-          ? t("GoogleLoginMethodWebView2")
-          : t("GoogleLoginMethodBrowser");
-        opt.selected = selectedMethod === m;
-        methodSelect.appendChild(opt);
-      }
-      methodSelect.addEventListener("change", () => {
-        authStatus.preferredLoginMethod = methodSelect.value;
-        store.updatePreferences({ googlePhotosLoginMethod: methodSelect.value }).catch(() => {});
-      });
-      methodRow.append(methodLabel, methodSelect);
-      accBody.appendChild(methodRow);
-    }
-
     const browserRow = document.createElement("div");
     browserRow.className = "action-row";
 
@@ -491,7 +451,7 @@ function renderGoogleTab(canvas) {
         runCommand(cancelBtn, async () => {
           stopBrowserLoginPolling();
           await googleApi.cancelBrowserLogin();
-          browserLogin = { state: "idle", method: null, email: null, errorCode: null, errorMessage: null };
+          browserLogin = { state: "idle", email: null, errorCode: null, errorMessage: null };
           render();
         });
       });
@@ -508,13 +468,9 @@ function renderGoogleTab(canvas) {
         runCommand(
           loginBtn,
           async () => {
-            const snap = await googleApi.startBrowserLogin(
-              store.preferences.googlePhotosProxy || undefined,
-              selectedMethod
-            );
+            const snap = await googleApi.startBrowserLogin(store.preferences.googlePhotosProxy || undefined);
             browserLogin = {
               state: snap?.state || "launching",
-              method: snap?.method || selectedMethod,
               email: snap?.email || null,
               errorCode: null,
               errorMessage: null
@@ -542,7 +498,7 @@ function renderGoogleTab(canvas) {
     details.append(summary, buildManualFallbackBlock());
     accBody.appendChild(details);
   } else {
-    // Headless / NAS / Docker / remote: show paste fallback directly
+    // Non-Windows / Headless / NAS / Docker / remote: show paste fallback directly
     accBody.appendChild(buildManualFallbackBlock());
   }
 

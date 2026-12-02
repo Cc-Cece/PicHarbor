@@ -23,7 +23,6 @@ const DEFAULT_PREFERENCES = Object.freeze({
   googlePhotosQuality: "unlimited",
   googlePhotosSkipExistingFilenames: false,
   googlePhotosLiveStrategy: "applePair",
-  googlePhotosLoginMethod: "browser",
   androidFtpHost: "",
   androidFtpPort: 2121,
   androidFtpUser: "anonymous",

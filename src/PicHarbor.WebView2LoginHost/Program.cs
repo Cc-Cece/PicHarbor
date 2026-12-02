@@ -106,8 +106,10 @@ internal static class Program
             this.readyFile = readyFile;
 
             Text = "PicHarbor - Google Sign-in";
-            Width = 480;
-            Height = 720;
+            Rectangle workArea = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1280, 900);
+            Width = Math.Min(680, Math.Max(540, workArea.Width - 40));
+            Height = Math.Min(800, Math.Max(640, workArea.Height - 40));
+            MinimumSize = new Size(Math.Min(540, Width), Math.Min(640, Height));
             StartPosition = FormStartPosition.CenterScreen;
             MinimizeBox = true;
             MaximizeBox = true;

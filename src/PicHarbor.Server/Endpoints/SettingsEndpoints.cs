@@ -24,7 +24,6 @@ public sealed record UpdatePreferencesRequest(
     string? GooglePhotosQuality = null,
     bool? GooglePhotosSkipExistingFilenames = null,
     string? GooglePhotosLiveStrategy = null,
-    string? GooglePhotosLoginMethod = null,
     string? AndroidFtpHost = null,
     int? AndroidFtpPort = null,
     string? AndroidFtpUser = null,
@@ -43,9 +42,6 @@ public static class SettingsEndpoints
 
     private static readonly HashSet<string> ValidLiveStrategies = new(StringComparer.OrdinalIgnoreCase)
         { "motion", "applePair", "appleReconcile" };
-
-    private static readonly HashSet<string> ValidLoginMethods = new(StringComparer.OrdinalIgnoreCase)
-        { "browser", "webview2" };
 
     public static IEndpointRouteBuilder MapSettingsEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -93,11 +89,6 @@ public static class SettingsEndpoints
                 return ApiError.Result(StatusCodes.Status400BadRequest, "INVALID_REQUEST", "Invalid googlePhotosLiveStrategy.");
             }
 
-            if (body.GooglePhotosLoginMethod is not null && !ValidLoginMethods.Contains(body.GooglePhotosLoginMethod.Trim()))
-            {
-                return ApiError.Result(StatusCodes.Status400BadRequest, "INVALID_REQUEST", "Invalid googlePhotosLoginMethod.");
-            }
-
             PersistedServerSettings updated = store.Update(s =>
             {
                 ServerPreferences prev = s.Preferences ?? new ServerPreferences();
@@ -126,9 +117,6 @@ public static class SettingsEndpoints
                     GooglePhotosLiveStrategy = body.GooglePhotosLiveStrategy is not null
                         ? NormalizeLiveStrategy(body.GooglePhotosLiveStrategy)
                         : prev.GooglePhotosLiveStrategy,
-                    GooglePhotosLoginMethod = body.GooglePhotosLoginMethod is not null
-                        ? body.GooglePhotosLoginMethod.Trim().ToLowerInvariant()
-                        : prev.GooglePhotosLoginMethod,
                     AndroidFtpHost = body.AndroidFtpHost is not null ? body.AndroidFtpHost.Trim() : prev.AndroidFtpHost,
                     AndroidFtpPort = body.AndroidFtpPort.HasValue
                         ? Math.Clamp(body.AndroidFtpPort.Value, 1, 65535)
@@ -242,7 +230,6 @@ public static class SettingsEndpoints
             googlePhotosQuality = p.GooglePhotosQuality,
             googlePhotosSkipExistingFilenames = p.GooglePhotosSkipExistingFilenames,
             googlePhotosLiveStrategy = p.GooglePhotosLiveStrategy,
-            googlePhotosLoginMethod = p.GooglePhotosLoginMethod,
             androidFtpHost = p.AndroidFtpHost,
             androidFtpPort = p.AndroidFtpPort,
             androidFtpUser = p.AndroidFtpUser,
