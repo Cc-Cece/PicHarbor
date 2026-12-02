@@ -73,7 +73,8 @@ public static class SettingsEndpoints
 
         endpoints.MapPut("/api/settings/preferences", (
             UpdatePreferencesRequest? body,
-            ServerSettingsStore store) =>
+            ServerSettingsStore store,
+            ServerWirelessLinkService wireless) =>
         {
             if (body is null)
             {
@@ -152,6 +153,7 @@ public static class SettingsEndpoints
                 };
             });
 
+            wireless.SyncArchiveFromSettings();
             return Results.Ok(ToPreferencesDto(updated));
         });
 
@@ -159,7 +161,8 @@ public static class SettingsEndpoints
             SetPrimaryRootRequest? body,
             LibraryRootRegistry registry,
             ServerOptions options,
-            IVideoMediaProcessor videoProcessor) =>
+            IVideoMediaProcessor videoProcessor,
+            ServerWirelessLinkService wireless) =>
         {
             if (body is null || string.IsNullOrWhiteSpace(body.RootId))
             {
@@ -171,6 +174,7 @@ public static class SettingsEndpoints
                 return ApiError.Result(StatusCodes.Status404NotFound, "ROOT_NOT_FOUND", $"Storage root '{body.RootId}' not found.");
             }
 
+            wireless.SyncArchiveFromSettings();
             return Results.Ok(BuildSettingsPayload(registry, options, videoProcessor));
         });
 

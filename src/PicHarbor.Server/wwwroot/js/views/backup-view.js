@@ -1,6 +1,7 @@
 import { deviceApi, deviceIdentityApi, libraryApi, runCommand, taskApi, wirelessApi } from "../api.js";
 import { t, tError } from "../i18n.js";
 import { store } from "../shell-store.js";
+import { icon } from "../components/icons.js";
 import { openTaskDetailModal, setDrawerOpen } from "../components/task-dock.js";
 import { taskRegistry } from "../task-registry.js";
 import { getVaultStatus, openVaultUnlockOverlay } from "../components/vault-overlay.js";
@@ -23,8 +24,11 @@ let wirelessStatus = {
   fingerprint: null,
   statusText: null,
   peers: [],
-  offers: []
+  offers: [],
+  recentLogs: []
 };
+const promptedOfferIds = new Set();
+let lastWirelessStatusText = "";
 let iphoneProbe = {
   connected: false,
   deviceName: null,
@@ -122,11 +126,8 @@ function updateIPhonePolling() {
     pollTimer = null;
   }
 
-  const shouldPollWireless =
-    store.authenticated &&
-    store.tab === "backup" &&
-    store.deviceMode === "pairing" &&
-    !document.hidden;
+  // Q3: Poll wireless globally while authenticated so incoming phone offers surface on any tab.
+  const shouldPollWireless = store.authenticated && !document.hidden;
 
   if (shouldPollWireless && !wirelessPollTimer) {
     refreshWirelessStatus();
@@ -143,9 +144,130 @@ async function refreshWirelessStatus() {
     const res = await wirelessApi.status();
     if (res) {
       wirelessStatus = res;
-      if (store.deviceMode === "pairing") renderHero();
+      if (res.statusText && res.statusText !== lastWirelessStatusText) {
+        lastWirelessStatusText = res.statusText;
+        if (store.tab !== "backup" || store.deviceMode !== "pairing") {
+          showToast(res.statusText, "info");
+        }
+      }
+      if (res.running && Array.isArray(res.offers)) {
+        for (const offer of res.offers) {
+          if (!offer.accepted && !promptedOfferIds.has(offer.id)) {
+            promptedOfferIds.add(offer.id);
+            openIncomingOfferModal(offer);
+            break;
+          }
+        }
+      }
+      if (store.tab === "backup" && store.deviceMode === "pairing") renderHero();
     }
   } catch (_) {}
+}
+
+function openIncomingOfferModal(offer) {
+  const peer = (wirelessStatus.peers || []).find((p) => p.pairingId === offer.pairingId);
+  const peerLabel = peer?.name || offer.pairingId.slice(0, 8);
+  const body = document.createElement("div");
+  body.className = "stack";
+  body.innerHTML = `<p>${escapeHtml(t("WirelessOfferReceive", offer.count, peerLabel))}</p>`;
+
+  const acceptBtn = document.createElement("button");
+  acceptBtn.type = "button";
+  acceptBtn.className = "tool-btn primary";
+  acceptBtn.textContent = t("WirelessAccept");
+
+  const rejectBtn = document.createElement("button");
+  rejectBtn.type = "button";
+  rejectBtn.className = "tool-btn danger";
+  rejectBtn.textContent = t("WirelessReject");
+
+  const modal = pushModal({
+    title: t("OfferTitle") || t("WirelessCardTitle"),
+    body,
+    footer: [rejectBtn, acceptBtn]
+  });
+
+  acceptBtn.addEventListener("click", () => {
+    runCommand(acceptBtn, async () => {
+      wirelessStatus = await wirelessApi.acceptOffer(offer.id, offer.pairingId);
+      showToast(t("WirelessListening"), "ok");
+      modal.close();
+      if (store.tab === "backup" && store.deviceMode === "pairing") renderHero();
+    });
+  });
+  rejectBtn.addEventListener("click", () => {
+    runCommand(rejectBtn, async () => {
+      wirelessStatus = await wirelessApi.rejectOffer(offer.id, offer.pairingId);
+      modal.close();
+      if (store.tab === "backup" && store.deviceMode === "pairing") renderHero();
+    });
+  });
+}
+
+function openWirelessConnectionModal() {
+  const w = wirelessStatus;
+  const body = document.createElement("div");
+  body.className = "stack";
+  if (w.running && w.qrSvgDataUri) {
+    const qrWrap = document.createElement("div");
+    qrWrap.className = "wireless-qr";
+    qrWrap.innerHTML = `<img src="${w.qrSvgDataUri}" alt="QR" />`;
+    body.appendChild(qrWrap);
+  }
+  const meta = document.createElement("div");
+  meta.className = "stack";
+  meta.innerHTML = `
+    <div class="mono"><strong>${escapeHtml(t("WirelessCodeLabel"))}:</strong> ${escapeHtml(w.code || "—")}</div>
+    <div class="muted-text mono">${escapeHtml(w.addresses?.length ? `${w.addresses[0]}:${w.port}` : "—")}</div>
+    ${w.fingerprint ? `<div class="muted-text mono">${escapeHtml(w.fingerprint)}</div>` : ""}
+  `;
+  body.appendChild(meta);
+
+  const refreshCodeBtn = document.createElement("button");
+  refreshCodeBtn.type = "button";
+  refreshCodeBtn.className = "tool-btn";
+  refreshCodeBtn.textContent = t("PairNewCode") || t("BtnWirelessRefreshCode");
+  refreshCodeBtn.disabled = !w.running;
+
+  const closeBtn = document.createElement("button");
+  closeBtn.type = "button";
+  closeBtn.className = "tool-btn primary";
+  closeBtn.textContent = t("CloseBtn");
+
+  const modal = pushModal({
+    title: t("PairConnectionInfo"),
+    body,
+    footer: [refreshCodeBtn, closeBtn]
+  });
+  refreshCodeBtn.addEventListener("click", () => {
+    runCommand(refreshCodeBtn, async () => {
+      wirelessStatus = await wirelessApi.refreshCode();
+      modal.close();
+      openWirelessConnectionModal();
+      if (store.tab === "backup" && store.deviceMode === "pairing") renderHero();
+    });
+  });
+  closeBtn.addEventListener("click", () => modal.close());
+}
+
+function openWirelessLogModal() {
+  const logs = wirelessStatus.recentLogs || [];
+  const body = document.createElement("div");
+  body.className = "recycled-scroll-box mono";
+  body.style.fontSize = "12px";
+  body.textContent = logs.length > 0 ? logs.join("\n") : t("TaskManagerEmpty");
+
+  const closeBtn = document.createElement("button");
+  closeBtn.type = "button";
+  closeBtn.className = "tool-btn primary";
+  closeBtn.textContent = t("CloseBtn");
+
+  const modal = pushModal({
+    title: t("HeroTransferLog"),
+    body,
+    footer: [closeBtn]
+  });
+  closeBtn.addEventListener("click", () => modal.close());
 }
 
 async function loadStats() {
@@ -202,11 +324,7 @@ function renderHero() {
       <div class="hero-device-frame">
         <div class="hero-device-notch"></div>
         <div class="hero-device-screen">
-          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-            <rect x="3" y="5" width="18" height="14" rx="2.5" />
-            <circle cx="9" cy="10.5" r="1.5" />
-            <path d="M21 16l-5.2-5.2a1.5 1.5 0 0 0-2.1 0L6 19" />
-          </svg>
+          ${icon("gallery", "hero-art")}
         </div>
         <div class="hero-device-bar"></div>
       </div>
@@ -218,19 +336,19 @@ function renderHero() {
     `;
 
     const miniRow = document.createElement("div");
-    miniRow.className = "hero-mini-row";
+    miniRow.className = "hero-hover-menu";
     if (iphoneProbe.connected && iphoneProbe.udid) {
       const renameBtn = document.createElement("button");
       renameBtn.type = "button";
-      renameBtn.className = "tool-btn";
-      renameBtn.textContent = t("BtnRenameDevice");
+      renameBtn.className = "hero-mini-btn";
+      renameBtn.innerHTML = `${icon("edit", "sm")}<span>${escapeHtml(t("BtnRenameDevice"))}</span>`;
       renameBtn.addEventListener("click", () => openRenameDeviceModal(iphoneProbe.udid, iphoneProbe.deviceName || "iPhone"));
       miniRow.appendChild(renameBtn);
     }
     const refreshBtn = document.createElement("button");
     refreshBtn.type = "button";
-    refreshBtn.className = "tool-btn";
-    refreshBtn.textContent = t("BtnRefresh");
+    refreshBtn.className = "hero-mini-btn";
+    refreshBtn.innerHTML = `${icon("refresh", "sm")}<span>${escapeHtml(t("BtnRefresh"))}</span>`;
     refreshBtn.addEventListener("click", () => runCommand(refreshBtn, probeIPhone));
     miniRow.appendChild(refreshBtn);
     body.appendChild(miniRow);
@@ -321,10 +439,7 @@ function renderHero() {
       <div class="hero-device-frame">
         <div class="hero-device-dot"></div>
         <div class="hero-device-screen">
-          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-            <rect x="6" y="3" width="12" height="18" rx="2.5" />
-            <line x1="10" y1="18" x2="14" y2="18" />
-          </svg>
+          ${icon("android", "hero-art")}
         </div>
         <div class="hero-device-bar"></div>
       </div>
@@ -336,17 +451,17 @@ function renderHero() {
     `;
 
     const miniRow = document.createElement("div");
-    miniRow.className = "hero-mini-row";
+    miniRow.className = "hero-hover-menu";
     const paramsBtn = document.createElement("button");
     paramsBtn.type = "button";
-    paramsBtn.className = "tool-btn";
-    paramsBtn.textContent = t("HeroBtnFtpParams");
+    paramsBtn.className = "hero-mini-btn";
+    paramsBtn.innerHTML = `${icon("cloud", "sm")}<span>${escapeHtml(t("HeroBtnFtpParams"))}</span>`;
     paramsBtn.addEventListener("click", openAndroidFtpModal);
 
     const scanBtn = document.createElement("button");
     scanBtn.type = "button";
-    scanBtn.className = "tool-btn";
-    scanBtn.textContent = t("HeroBtnRescan");
+    scanBtn.className = "hero-mini-btn";
+    scanBtn.innerHTML = `${icon("refresh", "sm")}<span>${escapeHtml(t("HeroBtnRescan"))}</span>`;
     scanBtn.disabled = !hasEndpoint;
     scanBtn.addEventListener("click", () => {
       heroError = "";
@@ -364,8 +479,8 @@ function renderHero() {
 
     const bindBtn = document.createElement("button");
     bindBtn.type = "button";
-    bindBtn.className = "tool-btn";
-    bindBtn.textContent = t("BtnBindDeviceIdentity");
+    bindBtn.className = "hero-mini-btn";
+    bindBtn.innerHTML = `${icon("pairing", "sm")}<span>${escapeHtml(t("BtnBindDeviceIdentity"))}</span>`;
     bindBtn.addEventListener("click", async () => {
       await verifyOrBindDeviceIdentity({
         libraryId: store.primaryRootId,
@@ -486,44 +601,74 @@ function renderHero() {
     return;
   }
 
-  // Pairing mode (WirelessLink)
+  // Pairing mode (WirelessLink — aligned with WPF Pairing Hero + live status/peers + hover menu)
   const body = document.createElement("div");
   body.className = "hero-center";
   const w = wirelessStatus;
   const statusCls = w.running ? "ok" : "idle";
   const statusLabel = w.running ? t("WirelessListening") : t("WirelessStopped");
 
-  const headerHtml = `
-    <div class="hero-device-name">${escapeHtml(t("WirelessCardTitle"))}</div>
+  body.innerHTML = `
+    <div class="hero-device-name">${escapeHtml(t("PairDevices") || t("WirelessCardTitle"))}</div>
     <div class="hero-status-pill ${statusCls}">
       <span class="status-dot ${statusCls}"></span>
       <span>${escapeHtml(statusLabel)}</span>
     </div>
   `;
-  body.innerHTML = headerHtml;
 
-  if (w.running && w.qrSvgDataUri) {
-    const qrWrap = document.createElement("div");
-    qrWrap.className = "wireless-qr";
-    const img = document.createElement("img");
-    img.src = w.qrSvgDataUri;
-    img.alt = "QR";
-    qrWrap.appendChild(img);
-    body.appendChild(qrWrap);
+  if (w.statusText) {
+    const liveStatus = document.createElement("div");
+    liveStatus.className = "inline-status ok";
+    liveStatus.style.marginTop = "6px";
+    liveStatus.textContent = w.statusText;
+    body.appendChild(liveStatus);
+  }
 
-    if (w.code) {
-      const codeEl = document.createElement("div");
-      codeEl.className = "wireless-code mono";
-      codeEl.textContent = `${t("WirelessCodeLabel")}: ${w.code}`;
-      body.appendChild(codeEl);
+  const pairHoverMenu = document.createElement("div");
+  pairHoverMenu.className = "hero-hover-menu";
+  const connInfoBtn = document.createElement("button");
+  connInfoBtn.type = "button";
+  connInfoBtn.className = "hero-mini-btn";
+  connInfoBtn.innerHTML = `${icon("info", "sm")}<span>${escapeHtml(t("PairConnectionInfo"))}</span>`;
+  connInfoBtn.addEventListener("click", openWirelessConnectionModal);
+
+  const pairRefreshBtn = document.createElement("button");
+  pairRefreshBtn.type = "button";
+  pairRefreshBtn.className = "hero-mini-btn";
+  pairRefreshBtn.innerHTML = `${icon("refresh", "sm")}<span>${escapeHtml(t("PairRefresh") || t("BtnRefresh"))}</span>`;
+  pairRefreshBtn.addEventListener("click", () => runCommand(pairRefreshBtn, refreshWirelessStatus));
+  pairHoverMenu.append(connInfoBtn, pairRefreshBtn);
+  body.appendChild(pairHoverMenu);
+
+  if (w.running && w.peers?.length) {
+    const peerList = document.createElement("div");
+    peerList.className = "stack";
+    peerList.style.width = "100%";
+    peerList.style.marginTop = "8px";
+    for (const p of w.peers) {
+      const card = document.createElement("div");
+      card.className = "wireless-offer-row";
+      const statusDot = p.online ? "ok" : "idle";
+      const transferLine = p.transferStatus
+        ? `<div class="inline-status ok" style="margin-top:4px">${escapeHtml(p.transferStatus)}</div>`
+        : "";
+      card.innerHTML = `
+        <div style="display:flex;align-items:center;gap:6px;font-weight:600;font-size:12.5px">
+          <span class="status-dot ${statusDot}"></span>
+          <span>${escapeHtml(p.name || p.pairingId.slice(0, 8))}</span>
+        </div>
+        <div class="muted-text mono" style="font-size:11.5px">${escapeHtml(p.platform || "")}${p.archiveId ? ` · ${escapeHtml(p.archiveId)}` : ""}</div>
+        ${transferLine}
+      `;
+      peerList.appendChild(card);
     }
-
-    if (w.addresses?.length) {
-      const addrEl = document.createElement("div");
-      addrEl.className = "muted-text mono";
-      addrEl.textContent = `${w.addresses[0]}:${w.port}`;
-      body.appendChild(addrEl);
-    }
+    body.appendChild(peerList);
+  } else if (w.running) {
+    const emptyPeers = document.createElement("div");
+    emptyPeers.className = "muted-text";
+    emptyPeers.style.marginTop = "8px";
+    emptyPeers.textContent = t("PairNoDevices");
+    body.appendChild(emptyPeers);
   }
 
   if (w.running && w.offers?.length) {
@@ -566,29 +711,10 @@ function renderHero() {
     if (offersBox.childElementCount > 0) body.appendChild(offersBox);
   }
 
-  if (w.running && w.peers?.length) {
-    const peerEl = document.createElement("div");
-    peerEl.className = "muted-text";
-    const onlineCount = w.peers.filter((p) => p.online).length;
-    peerEl.textContent = `${t("WirelessOnlineTitle")}: ${onlineCount}/${w.peers.length}`;
-    body.appendChild(peerEl);
-  }
-
   const foot = document.createElement("div");
   foot.className = "hero-actions";
 
   if (w.running) {
-    const refreshCodeBtn = document.createElement("button");
-    refreshCodeBtn.type = "button";
-    refreshCodeBtn.className = "tool-btn full-width";
-    refreshCodeBtn.textContent = t("BtnWirelessRefreshCode");
-    refreshCodeBtn.addEventListener("click", () => {
-      runCommand(refreshCodeBtn, async () => {
-        wirelessStatus = await wirelessApi.refreshCode();
-        renderHero();
-      });
-    });
-
     const stopBtn = document.createElement("button");
     stopBtn.type = "button";
     stopBtn.className = "hero-main-btn danger";
@@ -599,7 +725,23 @@ function renderHero() {
         renderHero();
       });
     });
-    foot.append(refreshCodeBtn, stopBtn);
+
+    const secRow = document.createElement("div");
+    secRow.className = "hero-sec-row";
+    const qrBtn = document.createElement("button");
+    qrBtn.type = "button";
+    qrBtn.className = "tool-btn";
+    qrBtn.textContent = t("PairConnectionInfo");
+    qrBtn.addEventListener("click", openWirelessConnectionModal);
+
+    const logBtn = document.createElement("button");
+    logBtn.type = "button";
+    logBtn.className = "tool-btn";
+    logBtn.textContent = t("HeroTransferLog");
+    logBtn.addEventListener("click", openWirelessLogModal);
+    secRow.append(qrBtn, logBtn);
+
+    foot.append(stopBtn, secRow);
   } else {
     const startBtn = document.createElement("button");
     startBtn.type = "button";
@@ -669,14 +811,14 @@ function renderCanvas() {
   const seg = document.createElement("div");
   seg.className = "seg-group inline";
   for (const item of [
-    { key: "overview", label: t("SubTabBackupExec") },
-    { key: "status", label: t("SubTabBackupStatus") }
+    { key: "overview", label: t("SubTabBackupExec"), ico: "launch" },
+    { key: "status", label: t("SubTabBackupStatus"), ico: "list" }
   ]) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = `seg-btn${sub === item.key ? " active" : ""}`;
     btn.dataset.backupSub = item.key;
-    btn.textContent = item.label;
+    btn.innerHTML = `${icon(item.ico, "sm")}<span>${escapeHtml(item.label)}</span>`;
     btn.addEventListener("click", () => store.navigate("backup", item.key));
     seg.appendChild(btn);
   }

@@ -37,13 +37,15 @@ public sealed record WirelessStatusSnapshot(
     string? Fingerprint,
     string? StatusText,
     IReadOnlyList<WirelessPeerDto> Peers,
-    IReadOnlyList<WirelessOfferDto> Offers);
+    IReadOnlyList<WirelessOfferDto> Offers,
+    IReadOnlyList<string> RecentLogs);
 
 public sealed class ServerWirelessLinkService : IAsyncDisposable
 {
     private readonly LibraryRootRegistry libraryRegistry;
     private readonly ServerSettingsStore settingsStore;
     private readonly object sync = new();
+    private readonly Queue<string> recentLogs = new();
 
     private LinkHost? host;
     private string? lastStatus;
@@ -92,11 +94,41 @@ public sealed class ServerWirelessLinkService : IAsyncDisposable
                 lock (sync)
                 {
                     lastStatus = msg;
+                    AppendLogLocked(msg);
+                }
+            };
+            started.OfferArrived += offer =>
+            {
+                lock (sync)
+                {
+                    AppendLogLocked($"Incoming wireless offer ({offer.Count} files) from {offer.PairingId[..Math.Min(8, offer.PairingId.Length)]}");
                 }
             };
             host = started;
             lastStatus = null;
             return BuildSnapshotLocked();
+        }
+    }
+
+    public void SyncArchiveFromSettings()
+    {
+        libraryRegistry.Refresh();
+        LibraryRoot? primary = libraryRegistry.GetPrimaryRoot();
+        ServerPreferences prefs = settingsStore.Snapshot().Preferences ?? new ServerPreferences();
+        OrganizeScheme scheme = OrganizeSchemes.TryParse(prefs.OrganizeScheme) ?? OrganizeSchemes.Default;
+        lock (sync)
+        {
+            host?.UseArchive(primary?.RootPath ?? "", scheme, prefs.GroupMediaByDevice);
+        }
+    }
+
+    private void AppendLogLocked(string? msg)
+    {
+        if (string.IsNullOrWhiteSpace(msg)) return;
+        recentLogs.Enqueue($"[{DateTimeOffset.Now:HH:mm:ss}] {msg.Trim()}");
+        while (recentLogs.Count > 100)
+        {
+            recentLogs.Dequeue();
         }
     }
 
@@ -177,7 +209,8 @@ public sealed class ServerWirelessLinkService : IAsyncDisposable
                 Fingerprint: null,
                 StatusText: null,
                 Peers: [],
-                Offers: []);
+                Offers: [],
+                RecentLogs: recentLogs.ToList());
         }
 
         string qrText = host.QrText;
@@ -214,7 +247,8 @@ public sealed class ServerWirelessLinkService : IAsyncDisposable
             Fingerprint: host.Fingerprint,
             StatusText: lastStatus,
             Peers: peers,
-            Offers: offers);
+            Offers: offers,
+            RecentLogs: recentLogs.ToList());
     }
 
     internal static string? RenderQrSvgDataUri(string? text)

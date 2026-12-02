@@ -1,6 +1,7 @@
 import { runCommand, taskApi } from "../api.js";
 import { t, tError } from "../i18n.js";
 import { store } from "../shell-store.js";
+import { icon } from "./icons.js";
 import { formatSpeed, isActiveState, taskRegistry } from "../task-registry.js";
 
 let isDrawerOpen = false;
@@ -251,7 +252,7 @@ function renderDock() {
     closeBtn.type = "button";
     closeBtn.className = "task-drawer-close";
     closeBtn.title = t("TaskManagerCloseTooltip");
-    closeBtn.textContent = "×";
+    closeBtn.innerHTML = icon("close", "sm");
     closeBtn.addEventListener("click", () => setDrawerOpen(false));
     head.append(title, closeBtn);
 
@@ -295,16 +296,7 @@ function renderDock() {
   ball.className = `task-ball${summary.isAnyRunning ? " running" : ""}${isDrawerOpen ? " open" : ""}`;
   ball.title = t("TaskManagerTitle");
   ball.setAttribute("aria-label", t("TaskManagerTitle"));
-  ball.innerHTML = `
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
-      <line x1="8" y1="6" x2="21" y2="6" />
-      <line x1="8" y1="12" x2="21" y2="12" />
-      <line x1="8" y1="18" x2="21" y2="18" />
-      <circle cx="4" cy="6" r="1.2" fill="currentColor" />
-      <circle cx="4" cy="12" r="1.2" fill="currentColor" />
-      <circle cx="4" cy="18" r="1.2" fill="currentColor" />
-    </svg>
-  `;
+  ball.innerHTML = icon("list", "lg");
   if (activeCount > 0) {
     const badge = document.createElement("span");
     badge.className = "task-ball-badge";
