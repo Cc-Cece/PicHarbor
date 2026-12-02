@@ -1,5 +1,5 @@
 import { authApi, runCommand, setUnauthorizedHandler } from "./api.js";
-import { detectDefaultLocale, loadLocale, onLocaleChange, t, tError } from "./i18n.js";
+import { detectDefaultLocale, getLocale, loadLocale, onLocaleChange, t, tError } from "./i18n.js";
 import { store } from "./shell-store.js";
 import { taskRegistry } from "./task-registry.js";
 import { initTaskDock } from "./components/task-dock.js";
@@ -67,6 +67,44 @@ async function bootstrapAuthenticatedData() {
   await store.loadPending().catch(() => {});
 }
 
+const EYE_OPEN_SVG = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>`;
+const EYE_OFF_SVG = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-7 0-11-7-11-7a21.77 21.77 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 7 11 7a21.8 21.8 0 0 1-3.16 4.19M1 1l22 22"/></svg>`;
+
+function updatePasswordToggleButton(btn, input) {
+  const shown = input.type === "text";
+  btn.innerHTML = shown ? EYE_OFF_SVG : EYE_OPEN_SVG;
+  const label = shown ? t("HidePassword") : t("ShowPassword");
+  btn.title = label;
+  btn.setAttribute("aria-label", label);
+}
+
+function initPasswordToggles() {
+  document.querySelectorAll(".pwd-toggle[data-pwd-target]").forEach((btn) => {
+    const input = document.getElementById(btn.dataset.pwdTarget);
+    if (!input) return;
+    updatePasswordToggleButton(btn, input);
+    btn.addEventListener("click", () => {
+      input.type = input.type === "password" ? "text" : "password";
+      updatePasswordToggleButton(btn, input);
+      input.focus();
+    });
+  });
+}
+
+function refreshPasswordToggleLabels() {
+  document.querySelectorAll(".pwd-toggle[data-pwd-target]").forEach((btn) => {
+    const input = document.getElementById(btn.dataset.pwdTarget);
+    if (input) updatePasswordToggleButton(btn, input);
+  });
+}
+
+function renderLoginLangButtons() {
+  const cur = getLocale();
+  document.querySelectorAll("[data-login-lang]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.loginLang === cur);
+  });
+}
+
 function initAuthOverlay() {
   const loginForm = document.getElementById("loginForm");
   const loginPassword = document.getElementById("loginPassword");
@@ -79,9 +117,18 @@ function initAuthOverlay() {
   const setupError = document.getElementById("setupError");
   const setupSubmit = setupForm.querySelector('button[type="submit"]');
 
+  document.querySelectorAll("[data-login-lang]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      await loadLocale(btn.dataset.loginLang);
+      renderLoginLangButtons();
+    });
+  });
+  renderLoginLangButtons();
+
   loginForm.addEventListener("submit", (e) => {
     e.preventDefault();
     loginError.textContent = "";
+    delete loginError.dataset.errCode;
     runCommand(
       loginSubmit,
       async () => {
@@ -91,6 +138,7 @@ function initAuthOverlay() {
         await bootstrapAuthenticatedData();
       },
       (err) => {
+        loginError.dataset.errCode = err.code || "UNKNOWN";
         loginError.textContent = tError(err.code);
       }
     );
@@ -99,12 +147,15 @@ function initAuthOverlay() {
   setupForm.addEventListener("submit", (e) => {
     e.preventDefault();
     setupError.textContent = "";
+    delete setupError.dataset.errCode;
     const pwd = setupPassword.value;
     if (pwd.length < 8) {
+      setupError.dataset.errCode = "PASSWORD_TOO_SHORT";
       setupError.textContent = tError("PASSWORD_TOO_SHORT");
       return;
     }
     if (pwd !== setupConfirm.value) {
+      setupError.dataset.errCode = "PASSWORD_MISMATCH";
       setupError.textContent = tError("PASSWORD_MISMATCH");
       return;
     }
@@ -119,6 +170,7 @@ function initAuthOverlay() {
         await bootstrapAuthenticatedData();
       },
       (err) => {
+        setupError.dataset.errCode = err.code || "UNKNOWN";
         setupError.textContent = tError(err.code);
       }
     );
@@ -159,6 +211,7 @@ async function boot() {
   await loadLocale(detectDefaultLocale());
 
   initTopBar();
+  initPasswordToggles();
   initAuthOverlay();
   initBackupView();
   initGalleryView();
@@ -177,6 +230,12 @@ async function boot() {
   });
   onLocaleChange((lang) => {
     renderThemeButton();
+    renderLoginLangButtons();
+    refreshPasswordToggleLabels();
+    const loginErr = document.getElementById("loginError");
+    if (loginErr?.dataset.errCode) loginErr.textContent = tError(loginErr.dataset.errCode);
+    const setupErr = document.getElementById("setupError");
+    if (setupErr?.dataset.errCode) setupErr.textContent = tError(setupErr.dataset.errCode);
     store.emit("lang", lang);
   });
 

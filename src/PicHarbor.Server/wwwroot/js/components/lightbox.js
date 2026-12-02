@@ -261,6 +261,7 @@ class LightboxController {
       v.controls = true;
       v.loop = false;
       v.muted = false;
+      v.preload = "metadata";
       v.poster = libraryApi.thumbUrl(this.libraryId, item.relativePath, "lg");
       this.cleanupVideo = bindVideoCompatFallback(v, libraryApi.streamUrl(this.libraryId, item.relativePath));
     } else {
@@ -273,6 +274,10 @@ class LightboxController {
       img.onerror = () => {
         if (!isHeic && img.src !== libraryApi.thumbUrl(this.libraryId, item.relativePath, "xl")) {
           img.src = libraryApi.thumbUrl(this.libraryId, item.relativePath, "xl");
+          return;
+        }
+        if (isHeic && store.settings?.capabilities && store.settings.capabilities.libheif === false) {
+          img.alt = t("DecoderMissingLibHeif");
         }
       };
       img.src = primarySrc;
@@ -317,7 +322,8 @@ class LightboxController {
     const active = strip.querySelector(`.lb-strip-item[data-idx="${this.index}"]`);
     if (active) {
       active.classList.add("active");
-      active.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" });
+      const targetLeft = active.offsetLeft - (strip.clientWidth - active.offsetWidth) / 2;
+      strip.scrollTo({ left: Math.max(0, targetLeft), behavior: "smooth" });
     }
   }
 

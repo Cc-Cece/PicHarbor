@@ -120,12 +120,22 @@ export function initSettingsView() {
   }
 
   function renderRoots() {
-    const { roots, version, bindMode, port } = store.settings;
+    const { roots, version, bindMode, port, platform } = store.settings;
     aboutVersion.textContent = version || "—";
     aboutBindMode.textContent = bindMode || "—";
     aboutPort.textContent = port ? String(port) : "—";
 
+    const pathExample = platform === "macos"
+      ? "/Volumes/Photos"
+      : platform === "linux"
+        ? "/mnt/photos"
+        : platform === "windows"
+          ? "D:\\Photos"
+          : "";
+    addRootPath.placeholder = pathExample ? `${t("FieldRootPath")} (${pathExample})` : t("FieldRootPath");
+
     rootsBody.innerHTML = "";
+    let anyInaccessible = false;
     for (const root of roots) {
       const tr = document.createElement("tr");
 
@@ -151,7 +161,15 @@ export function initSettingsView() {
       tr.appendChild(tdFree);
 
       const tdStatus = document.createElement("td");
-      tdStatus.textContent = root.hasArchive ? t("RootHasArchive") : t("RootEmpty");
+      if (root.isInaccessible || root.accessState === "inaccessible") {
+        anyInaccessible = true;
+        const lockPill = document.createElement("span");
+        lockPill.className = "pill warn";
+        lockPill.textContent = t("RootInaccessible");
+        tdStatus.appendChild(lockPill);
+      } else {
+        tdStatus.textContent = root.hasArchive ? t("RootHasArchive") : t("RootEmpty");
+      }
       tr.appendChild(tdStatus);
 
       const tdActions = document.createElement("td");
@@ -193,6 +211,10 @@ export function initSettingsView() {
       }
       tr.appendChild(tdActions);
       rootsBody.appendChild(tr);
+    }
+
+    if (anyInaccessible) {
+      setInlineStatus(rootsStatus, t("ArchiveInaccessibleBanner"), "err");
     }
   }
 
@@ -302,7 +324,11 @@ export function initSettingsView() {
     savePref({ autoCompleteRawJpg: prefRawJpg.checked }, galleryPrefStatus)
   );
 
-  // Proxy test & save
+  // Proxy save on change + test & save on submit
+  prefProxy.addEventListener("change", () => {
+    savePref({ googlePhotosProxy: prefProxy.value.trim() }, proxyStatus);
+  });
+
   proxyForm.addEventListener("submit", (e) => {
     e.preventDefault();
     runCommand(
@@ -486,7 +512,7 @@ export function initSettingsView() {
       toolDbCore.textContent = "—";
       toolDbHistory.textContent = "—";
       toolDbSessions.textContent = "—";
-      setInlineStatus(toolDbStatus, err.message || tError(err.code), "err");
+      setInlineStatus(toolDbStatus, err.code ? tError(err.code) : (err.message || tError("UNKNOWN")), "err");
     }
   }
 

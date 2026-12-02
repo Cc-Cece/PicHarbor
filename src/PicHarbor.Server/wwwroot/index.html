@@ -20,11 +20,21 @@
   <!-- AUTH / FIRST-RUN SETUP OVERLAY -->
   <div class="login-overlay hidden" id="loginOverlay">
     <form class="login-card" id="loginForm">
-      <div class="login-head" data-i18n="LoginTitle"></div>
+      <div class="login-head login-head-row">
+        <span data-i18n="LoginTitle"></span>
+        <div class="login-lang-group">
+          <button type="button" class="login-lang-btn" data-login-lang="zh-CN">简</button>
+          <button type="button" class="login-lang-btn" data-login-lang="en-US">EN</button>
+          <button type="button" class="login-lang-btn" data-login-lang="zh-HK">繁</button>
+        </div>
+      </div>
       <div class="login-body">
         <div class="field-group">
           <label for="loginPassword" data-i18n="LoginPassword"></label>
-          <input id="loginPassword" type="password" class="field-input" autocomplete="current-password" required />
+          <div class="pwd-wrap">
+            <input id="loginPassword" type="password" class="field-input" autocomplete="current-password" required />
+            <button type="button" class="pwd-toggle" data-pwd-target="loginPassword" aria-label="Show password"></button>
+          </div>
         </div>
         <div class="login-error" id="loginError"></div>
         <button type="submit" class="tool-btn primary full-width" data-i18n="LoginSubmit"></button>
@@ -32,15 +42,28 @@
     </form>
 
     <form class="login-card hidden" id="setupForm">
-      <div class="login-head" data-i18n="SetupTitle"></div>
+      <div class="login-head login-head-row">
+        <span data-i18n="SetupTitle"></span>
+        <div class="login-lang-group">
+          <button type="button" class="login-lang-btn" data-login-lang="zh-CN">简</button>
+          <button type="button" class="login-lang-btn" data-login-lang="en-US">EN</button>
+          <button type="button" class="login-lang-btn" data-login-lang="zh-HK">繁</button>
+        </div>
+      </div>
       <div class="login-body">
         <div class="field-group">
           <label for="setupPassword" data-i18n="LoginPassword"></label>
-          <input id="setupPassword" type="password" class="field-input" autocomplete="new-password" minlength="8" required />
+          <div class="pwd-wrap">
+            <input id="setupPassword" type="password" class="field-input" autocomplete="new-password" minlength="8" required />
+            <button type="button" class="pwd-toggle" data-pwd-target="setupPassword" aria-label="Show password"></button>
+          </div>
         </div>
         <div class="field-group">
           <label for="setupPasswordConfirm" data-i18n="SetupConfirmPassword"></label>
-          <input id="setupPasswordConfirm" type="password" class="field-input" autocomplete="new-password" minlength="8" required />
+          <div class="pwd-wrap">
+            <input id="setupPasswordConfirm" type="password" class="field-input" autocomplete="new-password" minlength="8" required />
+            <button type="button" class="pwd-toggle" data-pwd-target="setupPasswordConfirm" aria-label="Show password"></button>
+          </div>
         </div>
         <div class="login-error" id="setupError"></div>
         <button type="submit" class="tool-btn primary full-width" data-i18n="SetupSubmit"></button>
@@ -378,15 +401,24 @@
               <form class="stack narrow-form" id="changePasswordForm">
                 <div class="field-group">
                   <label for="curPassword" data-i18n="FieldCurrentPassword"></label>
-                  <input id="curPassword" type="password" class="field-input" autocomplete="current-password" required />
+                  <div class="pwd-wrap">
+                    <input id="curPassword" type="password" class="field-input" autocomplete="current-password" required />
+                    <button type="button" class="pwd-toggle" data-pwd-target="curPassword" aria-label="Show password"></button>
+                  </div>
                 </div>
                 <div class="field-group">
                   <label for="newPassword" data-i18n="FieldNewPassword"></label>
-                  <input id="newPassword" type="password" class="field-input" autocomplete="new-password" minlength="8" required />
+                  <div class="pwd-wrap">
+                    <input id="newPassword" type="password" class="field-input" autocomplete="new-password" minlength="8" required />
+                    <button type="button" class="pwd-toggle" data-pwd-target="newPassword" aria-label="Show password"></button>
+                  </div>
                 </div>
                 <div class="field-group">
                   <label for="confirmNewPassword" data-i18n="SetupConfirmPassword"></label>
-                  <input id="confirmNewPassword" type="password" class="field-input" autocomplete="new-password" minlength="8" required />
+                  <div class="pwd-wrap">
+                    <input id="confirmNewPassword" type="password" class="field-input" autocomplete="new-password" minlength="8" required />
+                    <button type="button" class="pwd-toggle" data-pwd-target="confirmNewPassword" aria-label="Show password"></button>
+                  </div>
                 </div>
                 <div class="action-row">
                   <button type="submit" class="tool-btn primary" id="changePasswordBtn" data-i18n="BtnChangePassword"></button>

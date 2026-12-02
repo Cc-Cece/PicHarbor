@@ -23,6 +23,7 @@ const DEFAULT_PREFERENCES = Object.freeze({
   googlePhotosQuality: "unlimited",
   googlePhotosSkipExistingFilenames: false,
   googlePhotosLiveStrategy: "applePair",
+  googlePhotosLoginMethod: "browser",
   androidFtpHost: "",
   androidFtpPort: 2121,
   androidFtpUser: "anonymous",
@@ -51,6 +52,8 @@ class ShellStore extends EventTarget {
       bindMode: "local",
       port: 0,
       version: "",
+      platform: "",
+      capabilities: { libheif: true, ffmpeg: true },
       roots: []
     };
     this.preferences = { ...DEFAULT_PREFERENCES };
@@ -167,6 +170,8 @@ class ShellStore extends EventTarget {
       bindMode: data.bindMode || "local",
       port: data.port || 0,
       version: data.version || "",
+      platform: data.platform || "",
+      capabilities: data.capabilities || { libheif: true, ffmpeg: true },
       roots: Array.isArray(data.roots) ? data.roots : []
     };
     this.emit("settings", this.settings);
@@ -183,6 +188,8 @@ class ShellStore extends EventTarget {
       bindMode: data.bindMode || "local",
       port: data.port || 0,
       version: data.version || "",
+      platform: data.platform || "",
+      capabilities: data.capabilities || { libheif: true, ffmpeg: true },
       roots: Array.isArray(data.roots) ? data.roots : []
     };
     this.emit("settings", this.settings);

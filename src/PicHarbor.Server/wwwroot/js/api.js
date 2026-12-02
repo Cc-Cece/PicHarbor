@@ -150,11 +150,12 @@ export const googleApi = {
   authStatus: () => apiFetch("/api/google-photos/auth/status"),
   login: (payload) => apiFetch("/api/google-photos/auth/login", { method: "POST", body: payload }),
   logout: () => apiFetch("/api/google-photos/auth/logout", { method: "POST" }),
-  startBrowserLogin: (proxy) =>
-    apiFetch("/api/google-photos/auth/browser-login", {
-      method: "POST",
-      body: proxy !== undefined ? { proxy } : {}
-    }),
+  startBrowserLogin: (proxy, method) => {
+    const body = {};
+    if (proxy !== undefined) body.proxy = proxy;
+    if (method) body.method = method;
+    return apiFetch("/api/google-photos/auth/browser-login", { method: "POST", body });
+  },
   browserLoginStatus: () => apiFetch("/api/google-photos/auth/browser-login/status"),
   cancelBrowserLogin: () => apiFetch("/api/google-photos/auth/browser-login/cancel", { method: "POST" }),
   subfolders: (libraryId) => {

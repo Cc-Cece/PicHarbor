@@ -15,11 +15,14 @@ let authStatus = {
   email: null,
   proxy: "",
   authUrl: "https://accounts.google.com/EmbeddedSetup",
-  browserLoginAvailable: false
+  browserLoginAvailable: false,
+  availableLoginMethods: [],
+  preferredLoginMethod: "browser"
 };
 
 let browserLogin = {
   state: "idle",
+  method: null,
   email: null,
   errorCode: null,
   errorMessage: null
@@ -44,6 +47,7 @@ const gpState = {
 };
 
 const iphoneState = {
+  connected: false,
   deviceModel: "iPhone",
   deviceUdid: "",
   customSyncFolder: "",
@@ -136,6 +140,7 @@ function startBrowserLoginPolling() {
       const snap = await googleApi.browserLoginStatus();
       browserLogin = {
         state: snap?.state || "idle",
+        method: snap?.method || null,
         email: snap?.email || null,
         errorCode: snap?.errorCode || null,
         errorMessage: snap?.errorMessage || null
@@ -146,7 +151,7 @@ function startBrowserLoginPolling() {
           gpState.authError = "";
           await loadAuthStatus();
         } else if (browserLogin.state === "failed") {
-          gpState.authError = browserLogin.errorMessage || tError(browserLogin.errorCode);
+          gpState.authError = browserLogin.errorCode ? tError(browserLogin.errorCode) : (browserLogin.errorMessage || tError("BROWSER_LOGIN_FAILED"));
         }
       }
       render();
@@ -160,14 +165,20 @@ async function loadAuthStatus() {
   if (!store.authenticated) return;
   try {
     const res = await googleApi.authStatus();
+    const methods = Array.isArray(res?.availableLoginMethods) ? res.availableLoginMethods : [];
     authStatus = {
       loaded: true,
       connected: Boolean(res?.connected),
       email: res?.email || null,
       proxy: res?.proxy || "",
       authUrl: res?.authUrl || "https://accounts.google.com/EmbeddedSetup",
-      browserLoginAvailable: Boolean(res?.browserLoginAvailable)
+      browserLoginAvailable: Boolean(res?.browserLoginAvailable),
+      availableLoginMethods: methods,
+      preferredLoginMethod: res?.preferredLoginMethod || store.preferences.googlePhotosLoginMethod || "browser"
     };
+    if (authStatus.proxy && !store.preferences.googlePhotosProxy) {
+      store.setProxyValue(authStatus.proxy);
+    }
   } catch (_) {
     authStatus.loaded = true;
   }
@@ -227,22 +238,35 @@ function updateEstimateEl() {
   const el = document.getElementById("gpEstimateText");
   if (!el) return;
   if (!estimate) {
-    el.textContent = "—";
+    el.textContent = "";
+    el.classList.add("hidden");
     return;
   }
-  el.textContent = t("GoogleEstimateFormat", estimate.totalFiles ?? 0, formatBytes(estimate.totalBytes ?? 0));
+  el.classList.remove("hidden");
+  const totalFiles = estimate.totalFiles ?? 0;
+  const itemCount = estimate.itemCount ?? totalFiles;
+  const sizeText = formatBytes(estimate.totalBytes ?? 0);
+  if (itemCount !== totalFiles) {
+    el.textContent = t("GoogleEstimateWithFilesFormat", itemCount, totalFiles, sizeText);
+  } else {
+    el.textContent = t("GoogleEstimateFormat", itemCount, sizeText);
+  }
 }
 
 async function probeIPhoneForSync() {
   if (!store.authenticated) return;
   try {
     const res = await deviceApi.probeIPhone();
+    iphoneState.connected = Boolean(res?.connected);
     if (res?.connected) {
       if (res.deviceName) iphoneState.deviceModel = res.deviceName;
       if (res.udid) iphoneState.deviceUdid = res.udid;
-      render();
     }
-  } catch (_) {}
+    render();
+  } catch (_) {
+    iphoneState.connected = false;
+    render();
+  }
 }
 
 function buildManualFallbackBlock() {
@@ -411,8 +435,41 @@ function renderGoogleTab(canvas) {
   }
   accBody.appendChild(statusRow);
 
-  // Desktop local mode: one-click host Chromium login + collapsible manual fallback
+  // Desktop local mode: one-click login (with Route A / Route B selector on Windows) + manual fallback
   if (authStatus.browserLoginAvailable) {
+    const availMethods = authStatus.availableLoginMethods?.length
+      ? authStatus.availableLoginMethods
+      : ["browser"];
+    const selectedMethod = availMethods.includes(store.preferences.googlePhotosLoginMethod)
+      ? store.preferences.googlePhotosLoginMethod
+      : (authStatus.preferredLoginMethod || availMethods[0]);
+
+    if (availMethods.length > 1) {
+      const methodRow = document.createElement("div");
+      methodRow.className = "form-row";
+      const methodLabel = document.createElement("label");
+      methodLabel.textContent = t("GoogleLoginMethodLabel");
+      const methodSelect = document.createElement("select");
+      methodSelect.className = "field-select";
+      methodSelect.id = "gpLoginMethodSelect";
+      methodSelect.disabled = isBrowserLoginActive();
+      for (const m of availMethods) {
+        const opt = document.createElement("option");
+        opt.value = m;
+        opt.textContent = m === "webview2"
+          ? t("GoogleLoginMethodWebView2")
+          : t("GoogleLoginMethodBrowser");
+        opt.selected = selectedMethod === m;
+        methodSelect.appendChild(opt);
+      }
+      methodSelect.addEventListener("change", () => {
+        authStatus.preferredLoginMethod = methodSelect.value;
+        store.updatePreferences({ googlePhotosLoginMethod: methodSelect.value }).catch(() => {});
+      });
+      methodRow.append(methodLabel, methodSelect);
+      accBody.appendChild(methodRow);
+    }
+
     const browserRow = document.createElement("div");
     browserRow.className = "action-row";
 
@@ -434,7 +491,7 @@ function renderGoogleTab(canvas) {
         runCommand(cancelBtn, async () => {
           stopBrowserLoginPolling();
           await googleApi.cancelBrowserLogin();
-          browserLogin = { state: "idle", email: null, errorCode: null, errorMessage: null };
+          browserLogin = { state: "idle", method: null, email: null, errorCode: null, errorMessage: null };
           render();
         });
       });
@@ -451,9 +508,13 @@ function renderGoogleTab(canvas) {
         runCommand(
           loginBtn,
           async () => {
-            const snap = await googleApi.startBrowserLogin(store.preferences.googlePhotosProxy || undefined);
+            const snap = await googleApi.startBrowserLogin(
+              store.preferences.googlePhotosProxy || undefined,
+              selectedMethod
+            );
             browserLogin = {
               state: snap?.state || "launching",
+              method: snap?.method || selectedMethod,
               email: snap?.email || null,
               errorCode: null,
               errorMessage: null
@@ -462,7 +523,7 @@ function renderGoogleTab(canvas) {
             render();
           },
           (err) => {
-            gpState.authError = err.message || tError(err.code);
+            gpState.authError = err.code ? tError(err.code) : (err.message || tError("BROWSER_LOGIN_FAILED"));
             render();
           }
         );
@@ -473,6 +534,9 @@ function renderGoogleTab(canvas) {
 
     const details = document.createElement("details");
     details.className = "compact-details";
+    if (gpState.authError || browserLogin.state === "failed") {
+      details.open = true;
+    }
     const summary = document.createElement("summary");
     summary.textContent = t("GoogleManualFallbackTitle");
     details.append(summary, buildManualFallbackBlock());
@@ -621,7 +685,7 @@ function renderGoogleTab(canvas) {
     startBtn.type = "button";
     startBtn.className = "tool-btn primary";
     startBtn.id = "gpStartSyncBtn";
-    startBtn.disabled = !authStatus.connected || !store.primaryRootId
+    startBtn.disabled = !authStatus.connected || !store.primaryRootId || Boolean(store.primaryRoot?.isInaccessible)
       || (gpState.scopeMode === "manual" && pendingCount === 0);
     startBtn.textContent = t("BtnStartSync");
     startBtn.addEventListener("click", () => {
@@ -849,7 +913,7 @@ function renderIPhoneSyncTab(canvas) {
     startBtn.type = "button";
     startBtn.className = "tool-btn primary";
     startBtn.id = "iphoneSyncStartBtn";
-    startBtn.disabled = !store.primaryRootId || (iphoneState.scopeMode === "manual" && pendingCount === 0);
+    startBtn.disabled = !store.primaryRootId || Boolean(store.primaryRoot?.isInaccessible) || !iphoneState.connected || (iphoneState.scopeMode === "manual" && pendingCount === 0);
     startBtn.textContent = t("BtnStartSync");
     startBtn.addEventListener("click", () => {
       iphoneState.actionError = "";

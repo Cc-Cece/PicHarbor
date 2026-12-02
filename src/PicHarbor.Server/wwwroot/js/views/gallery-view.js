@@ -84,6 +84,7 @@ function mapApiItemToAlbumPhoto(libraryId, item) {
     sizeBytes: item.sizeBytes,
     sizeText: item.sizeText,
     cameraModel: item.cameraModel || "",
+    deviceName: item.deviceName || "",
     gpsCoordinates: item.gpsCoordinates || "",
     isLivePhoto: Boolean(item.isLivePhoto),
     liveVideo: item.liveVideo || null,
@@ -132,6 +133,9 @@ export function initGalleryView() {
   let searchTimer = null;
   let livePreviewEl = null;
   let livePreviewCleanup = null;
+  let activeLiveTileEl = null;
+  let liveLongPressTimer = null;
+  let archiveBannerKey = "";
 
   // Build Sidebar DOM
   sidebar.innerHTML = `
@@ -206,6 +210,7 @@ export function initGalleryView() {
       </div>
 
       <div class="gal-stage">
+        <div class="archive-banner hidden" id="galArchiveBanner"></div>
         <div class="gal-status hidden" id="galStatus"></div>
         <div class="gal-album-host" id="galleryAlbumHost"></div>
         <div class="gal-table-wrap hidden" id="galTableWrap">
@@ -248,6 +253,7 @@ export function initGalleryView() {
     toDate: document.getElementById("galToDate"),
     cameraSelect: document.getElementById("galCameraSelect"),
     resetBtn: document.getElementById("galResetBtn"),
+    archiveBanner: document.getElementById("galArchiveBanner"),
     status: document.getElementById("galStatus"),
     albumHost: document.getElementById("galleryAlbumHost"),
     tableWrap: document.getElementById("galTableWrap"),
@@ -256,6 +262,26 @@ export function initGalleryView() {
     loadMoreBtn: document.getElementById("galLoadMoreBtn")
   };
 
+  function formatSummaryCount(count) {
+    if (!count || count <= 0) return "";
+    const formatted = Number(count).toLocaleString();
+    if (state.category === "video" || state.type === "Video") return t("StatusVideos", formatted);
+    if (state.category === "screenshot" || state.type === "Screenshot") return t("StatusScreenshots", formatted);
+    if (state.category === "photo" || state.type === "Photo" || state.type === "Live") return t("StatusPhotos", formatted);
+    return t("StatusItems", formatted);
+  }
+
+  function renderArchiveBanner() {
+    if (!els.archiveBanner) return;
+    if (!archiveBannerKey) {
+      els.archiveBanner.classList.add("hidden");
+      els.archiveBanner.textContent = "";
+      return;
+    }
+    els.archiveBanner.textContent = t(archiveBannerKey);
+    els.archiveBanner.classList.remove("hidden");
+  }
+
   function renderStaticTexts() {
     applyDom(sidebar);
     applyDom(canvas);
@@ -263,7 +289,8 @@ export function initGalleryView() {
     els.pendingCatBtn.textContent = `${t("PendingList")} (${pendingCount})`;
     els.openPendingModalBtn.textContent = `${t("BtnViewTransferQueue")} (${pendingCount})`;
     els.sortDirBtn.textContent = state.desc ? t("SortDescending") : t("SortAscending");
-    els.summary.textContent = state.totalCount > 0 ? t("StatusItems", state.totalCount) : "";
+    els.summary.textContent = formatSummaryCount(state.totalCount);
+    renderArchiveBanner();
     renderCameraOptions();
   }
 
@@ -294,6 +321,10 @@ export function initGalleryView() {
   }
 
   function stopInlineLivePreview() {
+    if (liveLongPressTimer) {
+      clearTimeout(liveLongPressTimer);
+      liveLongPressTimer = null;
+    }
     if (livePreviewCleanup) {
       livePreviewCleanup();
       livePreviewCleanup = null;
@@ -303,16 +334,20 @@ export function initGalleryView() {
       livePreviewEl.remove();
       livePreviewEl = null;
     }
+    activeLiveTileEl = null;
   }
 
   function startInlineLivePreview(tileEl, item) {
     if (!tileEl || !item?.liveVideo?.streamUrl) return;
+    if (activeLiveTileEl === tileEl && livePreviewEl) return;
     stopInlineLivePreview();
+    activeLiveTileEl = tileEl;
     const v = document.createElement("video");
     v.className = "gal-tile-live-video";
     v.muted = true;
     v.loop = true;
     v.playsInline = true;
+    v.preload = "auto";
     livePreviewCleanup = bindVideoCompatFallback(v, item.liveVideo.streamUrl);
     tileEl.appendChild(v);
     livePreviewEl = v;
@@ -416,8 +451,9 @@ export function initGalleryView() {
         order: sortOpts.order,
         locale: sweetLocale,
         theme,
-        gap: 6,
-        targetRowHeight: 196,
+        gap: 4,
+        targetRowHeight: 152,
+        lastRowMaxRatio: 1.05,
         headerHeight: sortOpts.headerHeight,
         groupSpacing: sortOpts.groupSpacing,
         favorite: false,
@@ -427,6 +463,8 @@ export function initGalleryView() {
         selectionActions: buildSelectionActions,
         onItemClick: (rawItem, idx, ev) => {
           if (ev) ev.preventDefault();
+          stopInlineLivePreview();
+          if (album?.scroller) state.savedGridScroll = album.scroller.scrollTop;
           const itemIdx = state.items.findIndex((x) => x.id === rawItem.id);
           openLightbox({
             libraryId: state.libraryId,
@@ -436,12 +474,42 @@ export function initGalleryView() {
         }
       });
 
+      // Surface missing native decoder hints on failed thumbnails rather than silent placeholders.
+      els.albumHost.addEventListener(
+        "error",
+        (e) => {
+          const img = e.target;
+          if (!img || img.tagName !== "IMG") return;
+          const tileEl = img.closest(".sp-tile");
+          if (!tileEl || tileEl.querySelector(".gal-tile-decoder-hint")) return;
+          const item = findItemByTile(tileEl);
+          if (!item) return;
+          const caps = store.settings?.capabilities || {};
+          const isHeic = /\.(heic|heif)$/i.test(item.relativePath || "");
+          let hintText = "";
+          if (isHeic && caps.libheif === false) {
+            hintText = t("DecoderMissingLibHeif");
+          } else if (item.isVideo && caps.ffmpeg === false) {
+            hintText = t("DecoderMissingFfmpeg");
+          }
+          if (hintText) {
+            const hint = document.createElement("div");
+            hint.className = "gal-tile-decoder-hint";
+            hint.textContent = hintText;
+            tileEl.appendChild(hint);
+          }
+        },
+        true
+      );
+
       const scroller = album.scroller;
       if (scroller) {
         scroller.addEventListener(
           "scroll",
           () => {
-            state.savedGridScroll = scroller.scrollTop;
+            if (!store.isAnyModalOpen) {
+              state.savedGridScroll = scroller.scrollTop;
+            }
             if (
               state.hasMore &&
               !state.loading &&
@@ -453,27 +521,32 @@ export function initGalleryView() {
           { passive: true }
         );
 
-        // Live Photo hover & long-press preview on LIVE badge in grid
+        // Live Photo hover & long-press preview across the entire gallery card (.sp-tile)
         scroller.addEventListener("pointerover", (e) => {
-          const badge = e.target?.closest('[data-badge="badge-live"]');
-          if (!badge || e.pointerType !== "mouse") return;
-          const tileEl = badge.closest(".sp-tile");
-          const img = tileEl?.querySelector("img");
-          if (!tileEl) return;
-          const item = findItemByTile(tileEl, img);
-          if (item?.isLivePhoto) startInlineLivePreview(tileEl, item);
+          if (e.pointerType !== "mouse") return;
+          const tileEl = e.target?.closest(".sp-tile");
+          if (!tileEl || tileEl === activeLiveTileEl) return;
+          const item = findItemByTile(tileEl);
+          if (item?.isLivePhoto && item.liveVideo?.streamUrl) {
+            startInlineLivePreview(tileEl, item);
+          }
         });
         scroller.addEventListener("pointerout", (e) => {
-          if (e.target?.closest('[data-badge="badge-live"]')) {
+          if (!activeLiveTileEl) return;
+          const related = e.relatedTarget;
+          if (related && activeLiveTileEl.contains(related)) return;
+          if (e.target?.closest(".sp-tile") === activeLiveTileEl) {
             stopInlineLivePreview();
           }
         });
         scroller.addEventListener("pointerdown", (e) => {
-          const badge = e.target?.closest('[data-badge="badge-live"]');
-          if (!badge) return;
-          const tileEl = badge.closest(".sp-tile");
-          const item = findItemByTile(tileEl, tileEl?.querySelector("img"));
-          if (item?.isLivePhoto) startInlineLivePreview(tileEl, item);
+          if (e.pointerType === "mouse") return;
+          const tileEl = e.target?.closest(".sp-tile");
+          if (!tileEl) return;
+          const item = findItemByTile(tileEl);
+          if (!item?.isLivePhoto || !item.liveVideo?.streamUrl) return;
+          clearTimeout(liveLongPressTimer);
+          liveLongPressTimer = setTimeout(() => startInlineLivePreview(tileEl, item), 220);
         });
         scroller.addEventListener("pointerup", stopInlineLivePreview);
         scroller.addEventListener("pointercancel", stopInlineLivePreview);
@@ -532,7 +605,7 @@ export function initGalleryView() {
       tdSize.textContent = item.sizeText || "—";
 
       const tdCam = document.createElement("td");
-      tdCam.textContent = item.cameraModel || "—";
+      tdCam.textContent = item.cameraModel || item.deviceName || "—";
 
       const tdAct = document.createElement("td");
       const pendBtn = document.createElement("button");
@@ -620,7 +693,11 @@ export function initGalleryView() {
         renderCameraOptions();
       }
 
-      els.summary.textContent = t("StatusItems", state.totalCount);
+      els.summary.textContent = formatSummaryCount(state.totalCount);
+      archiveBannerKey = (data.archiveInaccessible || data.fromCachedCatalog)
+        ? "ArchiveCachedOutdatedBanner"
+        : "";
+      renderArchiveBanner();
 
       if (state.items.length === 0) {
         els.albumHost.classList.add("hidden");
@@ -637,7 +714,13 @@ export function initGalleryView() {
       if (seq !== state.querySeq) return;
       els.albumHost.classList.add("hidden");
       els.tableWrap.classList.add("hidden");
-      setStatusMessage(err.code === "DATABASE_NOT_FOUND" ? t("SearchNoDatabase") : tError(err.code));
+      archiveBannerKey = "";
+      renderArchiveBanner();
+      if (err.code === "ARCHIVE_INACCESSIBLE") {
+        setStatusMessage(t("ArchiveInaccessibleBanner"));
+      } else {
+        setStatusMessage(err.code === "DATABASE_NOT_FOUND" ? t("SearchNoDatabase") : tError(err.code));
+      }
     } finally {
       if (seq === state.querySeq) state.loading = false;
     }
@@ -787,6 +870,19 @@ export function initGalleryView() {
     state.loadedForRoot = null;
     if (store.authenticated && store.tab === "gallery") {
       executeQuery(true);
+    }
+  });
+
+  store.on("modal", ({ detail }) => {
+    if (detail?.closed === "lightbox" && store.tab === "gallery") {
+      const target = state.savedGridScroll;
+      requestAnimationFrame(() => {
+        if (state.viewMode === "grid" && album?.scroller) {
+          album.scroller.scrollTop = target;
+        } else if (state.viewMode === "table") {
+          els.tableWrap.scrollTop = state.savedTableScroll;
+        }
+      });
     }
   });
 

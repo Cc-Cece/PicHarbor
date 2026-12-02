@@ -32,6 +32,7 @@ let iphoneProbe = {
 };
 
 let statsData = null;
+let statsErrorCode = null;
 let statsLoading = false;
 let heroError = "";
 
@@ -154,10 +155,12 @@ async function loadStats() {
   }
 
   statsLoading = true;
+  statsErrorCode = null;
   try {
     statsData = await libraryApi.stats(rootId);
-  } catch (_) {
+  } catch (err) {
     statsData = null;
+    statsErrorCode = err?.code || null;
   } finally {
     statsLoading = false;
     renderCanvas();
@@ -637,6 +640,13 @@ function renderCanvas() {
   subBar.appendChild(seg);
   canvas.appendChild(subBar);
 
+  if (root?.isInaccessible || statsErrorCode === "ARCHIVE_INACCESSIBLE") {
+    const banner = document.createElement("div");
+    banner.className = "archive-banner";
+    banner.textContent = t("ArchiveInaccessibleBanner");
+    canvas.appendChild(banner);
+  }
+
   if (sub === "overview") {
     const card = document.createElement("div");
     card.className = "card";
@@ -664,7 +674,7 @@ function renderCanvas() {
     kpis.innerHTML = `
       <div class="kpi-tile">
         <div class="kpi-label">${escapeHtml(t("ArchivedMediaCount"))}</div>
-        <div class="kpi-val">${s ? `${formatNumber(s.itemCount)} <span class="kpi-unit">${escapeHtml(t("UnitSheet"))}</span>` : "—"}</div>
+        <div class="kpi-val">${s ? `${formatNumber(s.itemCount)} <span class="kpi-unit">${escapeHtml(t("UnitItem"))}</span>` : "—"}</div>
       </div>
       <div class="kpi-tile">
         <div class="kpi-label">${escapeHtml(t("ArchivedTotalSize"))}</div>
@@ -679,6 +689,22 @@ function renderCanvas() {
     body.append(pathLine, kpis);
     card.append(head, body);
     canvas.appendChild(card);
+
+    if (s && s.hasDatabase) {
+      const summaryCard = document.createElement("div");
+      summaryCard.className = "card";
+      summaryCard.innerHTML = `
+        <div class="card-head">${escapeHtml(t("CardDbStatus"))}</div>
+        <div class="card-body">
+          <table class="kv-table">
+            <tr><th>${escapeHtml(t("LabelLastBackupTime"))}</th><td>${escapeHtml(formatDateTime(s.lastBackupTime))}</td></tr>
+            <tr><th>${escapeHtml(t("StatTotalFiles"))}</th><td class="mono">${formatNumber(s.totalFiles)}</td></tr>
+            <tr><th>${escapeHtml(t("CardConnectedDevices"))}</th><td class="mono">${formatNumber((s.devices || []).length)}</td></tr>
+          </table>
+        </div>
+      `;
+      canvas.appendChild(summaryCard);
+    }
     return;
   }
 
@@ -699,8 +725,13 @@ function renderCanvas() {
 
   const statsBody = document.createElement("div");
   statsBody.className = "card-body";
+  const combinedPhotos = s ? ((s.photosCount || 0) + (s.screenshotsCount || 0)) : 0;
   statsBody.innerHTML = `
-    <div class="kpi-grid kpi-4">
+    <div class="kpi-grid kpi-5">
+      <div class="kpi-tile">
+        <div class="kpi-label">${escapeHtml(t("StatArchivedItems"))}</div>
+        <div class="kpi-val">${s ? formatNumber(s.itemCount) : "0"}</div>
+      </div>
       <div class="kpi-tile">
         <div class="kpi-label">${escapeHtml(t("StatTotalFiles"))}</div>
         <div class="kpi-val">${s ? formatNumber(s.totalFiles) : "0"}</div>
@@ -711,7 +742,7 @@ function renderCanvas() {
       </div>
       <div class="kpi-tile">
         <div class="kpi-label">${escapeHtml(t("StatPhotosCount"))}</div>
-        <div class="kpi-val">${s ? formatNumber(s.photosCount) : "0"}</div>
+        <div class="kpi-val">${formatNumber(combinedPhotos)}</div>
       </div>
       <div class="kpi-tile">
         <div class="kpi-label">${escapeHtml(t("StatVideosCount"))}</div>
