@@ -886,6 +886,15 @@ public partial class BackupViewModel : ObservableObject
                 if (device is not null)
                 {
                     string effectiveName = journal.RegisterOrUpdateDevice(device.Udid, device.Name, device.ProductType, device.Udid, "iPhone", runStartedAt);
+                    if (!string.IsNullOrWhiteSpace(device.SerialNumber))
+                    {
+                        DeviceIdentityService.TryInheritConnectedIPhone(
+                            DestinationPath,
+                            device.Udid,
+                            device.SerialNumber,
+                            device.ProductType,
+                            device.Name);
+                    }
                     backupSessionId = journal.BeginBackupSession(device.Udid, effectiveName, device.ProductType, runStartedAt);
                 }
 

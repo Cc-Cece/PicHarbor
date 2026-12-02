@@ -664,7 +664,30 @@
                                                 <DataGrid.Columns>
                                                     <DataGridTextColumn Header="{DynamicResource ColDeviceName}" Binding="{Binding Name}" Width="160" />
                                                     <DataGridTextColumn Header="{DynamicResource ColDeviceModel}" Binding="{Binding Model}" Width="130" />
-                                                    <DataGridTextColumn Header="{DynamicResource ColDeviceUdid}" Binding="{Binding Udid}" Width="2*" />
+                                                    <DataGridTemplateColumn Header="{DynamicResource ColDeviceUdid}" Width="2*">
+                                                        <DataGridTemplateColumn.CellTemplate>
+                                                            <DataTemplate>
+                                                                <StackPanel VerticalAlignment="Center">
+                                                                    <TextBlock Text="{Binding DeviceCode}" FontFamily="Consolas" FontWeight="SemiBold"
+                                                                               Visibility="{Binding HasDeviceCode, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                                                    <StackPanel Visibility="{Binding NeedsIdentityUpdate, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                                                        <Border Background="#FEF3C7" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="4" Padding="6,1" HorizontalAlignment="Left">
+                                                                            <TextBlock Text="{DynamicResource BadgeNeedsUpdate}" FontSize="11" FontWeight="SemiBold" Foreground="#B45309" />
+                                                                        </Border>
+                                                                        <TextBlock Text="{DynamicResource HintDeviceCodeNeedsUpdate}" FontSize="10.5"
+                                                                                   Foreground="{DynamicResource ColorBrushGray2}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
+                                                                    </StackPanel>
+                                                                    <Border Background="#FEF3C7" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="4" Padding="6,1" HorizontalAlignment="Left"
+                                                                            Visibility="{Binding IsTemporary, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                                                        <TextBlock Text="{DynamicResource BadgeTemporaryDevice}" FontSize="11" FontWeight="SemiBold" Foreground="#B45309" />
+                                                                    </Border>
+                                                                    <TextBlock Text="{DynamicResource HintIPhoneAutoInherit}" FontSize="11"
+                                                                               Foreground="{DynamicResource ColorBrushGray2}"
+                                                                               Visibility="{Binding PendingAutoInherit, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                                                </StackPanel>
+                                                            </DataTemplate>
+                                                        </DataGridTemplateColumn.CellTemplate>
+                                                    </DataGridTemplateColumn>
                                                     <DataGridTextColumn Header="{DynamicResource ColLastSeen}" Binding="{Binding LastSeen}" Width="150" />
                                                 </DataGrid.Columns>
                                             </DataGrid>

@@ -1,5 +1,6 @@
 using Microsoft.Net.Http.Headers;
 using PicHarbor.AppServices.Search;
+using PicHarbor.Core.Device;
 using PicHarbor.Core.Journal;
 using PicHarbor.Core.Organize;
 using PicHarbor.Core.Search;
@@ -272,6 +273,7 @@ public static class LibraryEndpoints
                 });
             }
 
+            DeviceIdentityService.TryInheritLegacyIPhonesInDatabase(root.RootPath);
             ArchiveSummaryStats stats;
             try
             {
@@ -350,9 +352,20 @@ public static class LibraryEndpoints
                     // Legacy or partial database without session tables
                 }
 
+                bool isIPhone = DeviceIdentityService.IsIPhonePlatform(dev.DeviceType, dev.Udid);
+                string? validDeviceCode = DeviceCodeIdentity.IsValidDeviceCode(dev.DeviceCode) ? dev.DeviceCode : null;
+                bool needsIdentityUpdate = DeviceIdentityService.NeedsIdentityUpdate(validDeviceCode, dev.IsTemporary, dev.DeviceType, dev.Udid);
+                bool pendingAutoInherit = DeviceIdentityService.IsPendingIPhoneAutoInherit(validDeviceCode, dev.IsTemporary, dev.DeviceType, dev.Udid);
+
                 deviceList.Add(new
                 {
                     udid = dev.Udid,
+                    deviceCode = validDeviceCode,
+                    isTemporary = dev.IsTemporary,
+                    isIPhone,
+                    needsIdentityUpdate,
+                    pendingAutoInherit,
+                    legacyPhCode = dev.LegacyPhCode,
                     name = dev.Name ?? dev.Model ?? dev.Udid,
                     model = dev.Model ?? "",
                     firstSeen,

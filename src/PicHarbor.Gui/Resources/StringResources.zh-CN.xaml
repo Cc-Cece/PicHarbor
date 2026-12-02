@@ -1203,4 +1203,20 @@ https://accounts.google.com/EmbeddedSetup</sys:String>
     <sys:String x:Key="PairNoDevices">尚无配对设备。点击“连接信息”，用手机扫描二维码进行配对。</sys:String>
     <sys:String x:Key="PairArchiveMissing">请先在设置中配置归档目录</sys:String>
     <sys:String x:Key="PairPhoneScope">本次采用手机选择，不叠加电脑范围。</sys:String>
+    <!-- Device Identity v2 / Legacy Update & iPhone Silent Inheritance -->
+    <sys:String x:Key="BadgeNeedsUpdate">需要更新</sys:String>
+    <sys:String x:Key="BadgeTemporaryDevice">临时设备</sys:String>
+    <sys:String x:Key="HintDeviceCodeNeedsUpdate">旧格式识别码，请更新为 6 位设备码</sys:String>
+    <sys:String x:Key="HintIPhoneAutoInherit">下次 USB 连接时自动更新</sys:String>
+    <sys:String x:Key="BtnUpdateNow">立即更新</sys:String>
+    <sys:String x:Key="BtnUseTempTransfer">暂用临时设备传输</sys:String>
+    <sys:String x:Key="DeviceIdentityLegacyUpdatePrompt">该设备仍使用旧格式识别码，无法继续按旧格式传输。请「立即更新」绑定 6 位新设备码，或选择「暂用临时设备传输」。</sys:String>
+    <sys:String x:Key="PairModelLabel">设备型号：</sys:String>
+    <sys:String x:Key="PairPhoneLabel">手机号：</sys:String>
+    <sys:String x:Key="PairPhonePlaceholder">输入本机常用手机号（仅用于本地派生 6 位设备码）</sys:String>
+    <sys:String x:Key="PairPhoneHint">手机号仅在本地参与单向哈希派生 6 位设备码，不会明文存储或上传。</sys:String>
+    <sys:String x:Key="PairSameModelWarning">该型号已绑定过其他设备，请确认是否输错手机号；如确为另一台同型号设备，请勾选下方确认后重试。</sys:String>
+    <sys:String x:Key="PairSameModelConfirm">确认这是一台新的同型号设备，允许创建新绑定</sys:String>
+    <sys:String x:Key="PairBindAndWrite">绑定并写入</sys:String>
+
 </ResourceDictionary>

@@ -71,10 +71,11 @@ export async function verifyOrBindDeviceIdentity({
     const body = document.createElement("div");
     body.className = "stack";
 
+    const isLegacyUpdate = verifyResult?.state === "legacy_migration_required" || Boolean(resolvedLegacyPh) || Boolean(resolvedLegacyUdid);
     const intro = document.createElement("div");
     intro.className = "muted";
-    intro.textContent = resolvedLegacyPh
-      ? t("DeviceIdentityLegacyHint", resolvedLegacyPh)
+    intro.textContent = isLegacyUpdate
+      ? t("DeviceIdentityLegacyUpdatePrompt")
       : (isIPhone ? t("DeviceIdentityIPhoneHint") : t("DeviceIdentityAndroidHint"));
     body.appendChild(intro);
 
@@ -125,12 +126,12 @@ export async function verifyOrBindDeviceIdentity({
     const tempBtn = document.createElement("button");
     tempBtn.type = "button";
     tempBtn.className = "tool-btn";
-    tempBtn.textContent = t("BtnUseTemporaryDevice");
+    tempBtn.textContent = isLegacyUpdate ? t("BtnUseTempTransfer") : t("BtnUseTemporaryDevice");
 
     const bindBtn = document.createElement("button");
     bindBtn.type = "button";
     bindBtn.className = "tool-btn primary";
-    bindBtn.textContent = t("BtnBindDeviceIdentity");
+    bindBtn.textContent = isLegacyUpdate ? t("BtnUpdateNow") : t("BtnBindDeviceIdentity");
 
     const footerButtons = forceBindModal ? [cancelBtn, bindBtn] : [cancelBtn, tempBtn, bindBtn];
 

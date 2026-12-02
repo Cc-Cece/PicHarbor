@@ -306,6 +306,8 @@ function openIncomingOfferModal(offer) {
 
   acceptBtn.addEventListener("click", () => {
     runCommand(acceptBtn, async () => {
+      const ok = await verifyWirelessOfferIdentity(offer);
+      if (!ok) return;
       wirelessStatus = await wirelessApi.acceptOffer(offer.id, offer.pairingId);
       showToast(t("WirelessListening"), "ok");
       modal.close();
@@ -700,7 +702,9 @@ function renderHero() {
               port: Number(androidState.port) || 2121,
               username: androidState.username || "anonymous",
               password: androidState.password || null,
+              deviceId: identity.mode === "temporary" ? identity.udid : (identity.deviceCode || null),
               deviceModel: androidState.deviceModel || "Android",
+              deviceSubdir: identity.archiveFolder || null,
               selectedAlbumPaths: androidState.selectedAlbumPaths,
               groupByDevice: androidState.groupByDevice,
               organizeScheme: store.preferences.organizeScheme,
@@ -866,6 +870,8 @@ function renderHero() {
       acceptBtn.textContent = t("WirelessAccept");
       acceptBtn.addEventListener("click", () => {
         runCommand(acceptBtn, async () => {
+          const ok = await verifyWirelessOfferIdentity(offer);
+          if (!ok) return;
           wirelessStatus = await wirelessApi.acceptOffer(offer.id, offer.pairingId);
           renderHero();
         });
@@ -1216,10 +1222,23 @@ function renderCanvas() {
       const tr = document.createElement("tr");
       tr.className = "clickable-row";
       tr.title = t("DeviceHistoryMenuItem");
+      let codeCellHtml = `<span class="muted-text">—</span>`;
+      if (dev.deviceCode) {
+        codeCellHtml = `<span class="mono">${escapeHtml(dev.deviceCode)}</span>`;
+      } else if (dev.isTemporary) {
+        codeCellHtml = `<span class="hero-status-pill warn">${escapeHtml(t("BadgeTemporaryDevice"))}</span>`;
+      } else if (dev.needsIdentityUpdate) {
+        codeCellHtml = `
+          <div><span class="hero-status-pill warn">${escapeHtml(t("BadgeNeedsUpdate"))}</span></div>
+          <div class="muted-text" style="font-size:11px;margin-top:2px">${escapeHtml(t("HintDeviceCodeNeedsUpdate"))}</div>
+        `;
+      } else if (dev.pendingAutoInherit) {
+        codeCellHtml = `<span class="muted-text" style="font-size:12px">${escapeHtml(t("HintIPhoneAutoInherit"))}</span>`;
+      }
       tr.innerHTML = `
         <td>${escapeHtml(dev.name || "—")}</td>
         <td>${escapeHtml(dev.model || dev.deviceType || "—")}</td>
-        <td class="mono">${escapeHtml(dev.udid || "—")}</td>
+        <td>${codeCellHtml}</td>
         <td class="mono">${escapeHtml(formatDateTime(dev.lastSeen))}</td>
       `;
       tr.addEventListener("dblclick", () => openDeviceSessionsModal(dev));
@@ -2201,8 +2220,27 @@ function openRenameDeviceModal(udid, currentName) {
   setTimeout(() => inp.focus(), 30);
 }
 
+async function verifyWirelessOfferIdentity(offer) {
+  const peer = (wirelessStatus?.peers || []).find((p) => p.pairingId === offer.pairingId) || {};
+  const platform = String(offer.platform || peer.platform || "android").toLowerCase();
+  if (platform === "iphone" || platform === "ios") {
+    return true;
+  }
+  const identity = await verifyOrBindDeviceIdentity({
+    libraryId: store.primaryRootId,
+    platform: "android",
+    model: offer.model || peer.model || peer.name || "Android",
+    deviceCodeHint: offer.deviceCode || peer.archiveId || peer.deviceCode || "",
+    udidHint: offer.udid || peer.udid || ""
+  });
+  return Boolean(identity?.ok);
+}
+
 function openDeviceSessionsModal(dev) {
-  const isTemp = String(dev.udid || "").toLowerCase().startsWith("temp:");
+  const isTemp = Boolean(dev.isTemporary) || String(dev.udid || "").toLowerCase().startsWith("temp:");
+  const isIPhone = Boolean(dev.isIPhone) || String(dev.deviceType || "").toLowerCase().includes("iphone");
+  const needsUpdate = Boolean(dev.needsIdentityUpdate);
+  const pendingAuto = Boolean(dev.pendingAutoInherit);
   const wrap = document.createElement("div");
   wrap.className = "stack";
 
@@ -2225,35 +2263,54 @@ function openDeviceSessionsModal(dev) {
   nameRow.innerHTML = `
     <strong style="font-size:15px">${escapeHtml(dev.name || dev.udid || "—")}</strong>
     <span class="pill">${escapeHtml(dev.model || dev.deviceType || "—")}</span>
-    ${isTemp ? `<span class="hero-status-pill warn">${escapeHtml(t("DeviceIdentityTempBadge"))}</span>` : ""}
+    ${isTemp ? `<span class="hero-status-pill warn">${escapeHtml(t("BadgeTemporaryDevice"))}</span>` : ""}
+    ${needsUpdate ? `<span class="hero-status-pill warn">${escapeHtml(t("BadgeNeedsUpdate"))}</span>` : ""}
   `;
 
   const serialRow = document.createElement("div");
   serialRow.className = "action-row";
   serialRow.style.fontSize = "12px";
   const serialText = document.createElement("span");
-  serialText.innerHTML = `<span class="muted-text">${escapeHtml(t("HistSerialLabel"))}</span> <span class="mono">${escapeHtml(dev.hardwareSerial || dev.udid || "N/A")}</span>`;
+  if (dev.deviceCode) {
+    serialText.innerHTML = `<span class="muted-text">${escapeHtml(t("HistSerialLabel"))}</span> <span class="mono">${escapeHtml(dev.deviceCode)}</span>`;
+  } else if (needsUpdate) {
+    serialText.innerHTML = `<span class="muted-text">${escapeHtml(t("HistSerialLabel"))}</span> <span class="hero-status-pill warn">${escapeHtml(t("BadgeNeedsUpdate"))}</span>`;
+  } else if (pendingAuto) {
+    serialText.innerHTML = `<span class="muted-text">${escapeHtml(t("HistSerialLabel"))}</span> <span class="muted-text">${escapeHtml(t("HintIPhoneAutoInherit"))}</span>`;
+  } else {
+    serialText.innerHTML = `<span class="muted-text">${escapeHtml(t("HistSerialLabel"))}</span> <span class="muted-text">—</span>`;
+  }
 
-  const bindBtn = document.createElement("button");
-  bindBtn.type = "button";
-  bindBtn.className = isTemp ? "tool-btn primary" : "tool-btn";
-  bindBtn.textContent = isTemp ? t("BtnFixIdentity") : t("BtnRebindPhone");
-  bindBtn.title = t("BtnRebindPhoneTip");
-  bindBtn.addEventListener("click", async () => {
-    const res = await verifyOrBindDeviceIdentity({
-      libraryId: store.primaryRootId,
-      platform: (dev.deviceType || "android").toLowerCase().includes("iphone") ? "iphone" : "android",
-      model: dev.model || dev.name || "UNKNOWN",
-      forceBindModal: true,
-      tempUdid: isTemp ? dev.udid : "",
-      legacyUdid: isTemp ? "" : dev.udid,
-      legacyPhCode: dev.hardwareSerial || ""
+  serialRow.append(serialText);
+
+  if (!isIPhone) {
+    const bindBtn = document.createElement("button");
+    bindBtn.type = "button";
+    bindBtn.className = (isTemp || needsUpdate) ? "tool-btn primary" : "tool-btn";
+    bindBtn.textContent = needsUpdate ? t("BtnUpdateNow") : (isTemp ? t("BtnFixIdentity") : t("BtnRebindPhone"));
+    bindBtn.title = t("BtnRebindPhoneTip");
+    bindBtn.addEventListener("click", async () => {
+      const res = await verifyOrBindDeviceIdentity({
+        libraryId: store.primaryRootId,
+        platform: "android",
+        model: dev.model || dev.name || "UNKNOWN",
+        host: androidState.host.trim(),
+        port: Number(androidState.port) || 2121,
+        username: androidState.username || "anonymous",
+        password: androidState.password || "",
+        writeToFtp: Boolean(androidState.host.trim()),
+        forceBindModal: true,
+        tempUdid: isTemp ? dev.udid : "",
+        legacyUdid: isTemp ? "" : dev.udid,
+        legacyPhCode: dev.legacyPhCode || dev.hardwareSerial || ""
+      });
+      if (res?.ok) {
+        modal.close();
+        await loadStats();
+      }
     });
-    if (res?.ok) {
-      modal.close();
-      await loadStats();
-    }
-  });
+    serialRow.append(bindBtn);
+  }
 
   const renameBtn = document.createElement("button");
   renameBtn.type = "button";
@@ -2265,8 +2322,15 @@ function openDeviceSessionsModal(dev) {
   firstSeenSpan.className = "muted-text";
   firstSeenSpan.innerHTML = `${escapeHtml(t("HistFirstSeenLabel"))} ${escapeHtml(formatDateTime(dev.firstSeen || dev.lastSeen))}`;
 
-  serialRow.append(serialText, bindBtn, renameBtn, firstSeenSpan);
+  serialRow.append(renameBtn, firstSeenSpan);
   metaLeft.append(nameRow, serialRow);
+  if (needsUpdate) {
+    const legacyHint = document.createElement("div");
+    legacyHint.className = "muted-text";
+    legacyHint.style.fontSize = "12px";
+    legacyHint.textContent = t("HintDeviceCodeNeedsUpdate");
+    metaLeft.appendChild(legacyHint);
+  }
 
   const metaRight = document.createElement("div");
   metaRight.className = "action-row";

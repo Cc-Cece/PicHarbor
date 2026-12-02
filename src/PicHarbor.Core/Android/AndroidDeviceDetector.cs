@@ -87,7 +87,33 @@ public static class AndroidDeviceDetector
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(ftp);
-        return await TryReadFirstLineAsync(ftp, remoteTargetDir, SerialFileName, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            string normalizedDir = remoteTargetDir.Replace('\\', '/').TrimEnd('/');
+            string? content = await ftp.DownloadTextAsync($"{normalizedDir}/{SerialFileName}", cancellationToken).ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(content))
+            {
+                return null;
+            }
+
+            Device.ParsedIdentityFile parsed = Device.DeviceCodeIdentity.ParseIdentityFile(content);
+            if (!string.IsNullOrWhiteSpace(parsed.DeviceCode))
+            {
+                return parsed.DeviceCode;
+            }
+
+            if (!string.IsNullOrWhiteSpace(parsed.LegacyPhCode))
+            {
+                return parsed.LegacyPhCode;
+            }
+
+            string[] lines = content.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            return lines.Length > 0 && !string.IsNullOrWhiteSpace(lines[0]) ? lines[0].Trim() : null;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     /// <summary>
@@ -116,7 +142,8 @@ public static class AndroidDeviceDetector
         SimpleFtpClient ftp,
         string remoteTargetDir,
         string deviceId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? model = null)
     {
         ArgumentNullException.ThrowIfNull(ftp);
         ArgumentException.ThrowIfNullOrWhiteSpace(deviceId);
@@ -124,14 +151,21 @@ public static class AndroidDeviceDetector
 
         string normalizedDir = remoteTargetDir.Replace('\\', '/').TrimEnd('/');
         string serialFilePath = $"{normalizedDir}/{SerialFileName}";
+        string trimmed = deviceId.Trim();
 
-        string content =
-            $"""
-            {deviceId.Trim()}
-            PicHarbor Android Device Identity Credential.
-            Do NOT delete or edit this file.
-            (设备身份凭据，请勿修改或删除)
-            """;
+        string content = Device.DeviceCodeIdentity.IsValidDeviceCode(trimmed)
+            ? Device.DeviceCodeIdentity.SerializeIdentityFile(new Device.DeviceIdentityFilePayload(
+                Version: 2,
+                DeviceCode: trimmed.ToUpperInvariant(),
+                Platform: "android",
+                Model: Device.DeviceCodeIdentity.NormalizeModelCode(model),
+                BoundAt: DateTimeOffset.UtcNow))
+            : $"""
+              {trimmed}
+              PicHarbor Android Device Identity Credential.
+              Do NOT delete or edit this file.
+              (设备身份凭据，请勿修改或删除)
+              """;
 
         await ftp.UploadTextAsync(serialFilePath, content, cancellationToken).ConfigureAwait(false);
     }

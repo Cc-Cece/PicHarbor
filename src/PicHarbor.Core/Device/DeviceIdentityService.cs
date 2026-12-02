@@ -56,6 +56,294 @@ public static class DeviceIdentityService
         EnsureColumn(connection, "devices", "bound_at", "TEXT");
     }
 
+    public static bool IsIPhonePlatform(string? platform, string? udid)
+    {
+        if (!string.IsNullOrWhiteSpace(platform))
+        {
+            string p = platform.Trim();
+            if (p.Equals("iphone", StringComparison.OrdinalIgnoreCase)
+                || p.Equals("ios", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            if (p.Equals("android", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(udid))
+        {
+            return false;
+        }
+
+        string u = udid.Trim();
+        return !u.StartsWith("android:", StringComparison.OrdinalIgnoreCase)
+            && !DeviceCodeIdentity.IsTemporaryDeviceId(u)
+            && !DeviceCodeIdentity.IsLegacyPhCode(u);
+    }
+
+    public static bool NeedsIdentityUpdate(string? deviceCode, bool isTemporary, string? platform, string? udid)
+    {
+        if (isTemporary || DeviceCodeIdentity.IsValidDeviceCode(deviceCode))
+        {
+            return false;
+        }
+
+        return !IsIPhonePlatform(platform, udid);
+    }
+
+    public static bool IsPendingIPhoneAutoInherit(string? deviceCode, bool isTemporary, string? platform, string? udid)
+    {
+        if (isTemporary || DeviceCodeIdentity.IsValidDeviceCode(deviceCode))
+        {
+            return false;
+        }
+
+        return IsIPhonePlatform(platform, udid);
+    }
+
+    /// <summary>
+    /// Extracts a usable Apple hardware serial number from a stored <c>hardware_serial</c> value.
+    /// Rejects legacy <c>PH-*</c> codes, placeholders, and Apple UDIDs (24-char hyphenated or 40-char hex)
+    /// so Path A only derives from genuine Apple serials; devices storing only a UDID fall through to Path B
+    /// (automatic derivation on next USB connection).
+    /// </summary>
+    public static string? TryExtractStoredAppleSerial(string? hardwareSerial, string? udid)
+    {
+        if (string.IsNullOrWhiteSpace(hardwareSerial))
+        {
+            return null;
+        }
+
+        string trimmed = hardwareSerial.Trim();
+        if (DeviceCodeIdentity.IsLegacyPhCode(trimmed)
+            || trimmed.StartsWith("android:", StringComparison.OrdinalIgnoreCase)
+            || trimmed.StartsWith("temp:", StringComparison.OrdinalIgnoreCase)
+            || trimmed.Contains(':')
+            || trimmed.Contains('-'))
+        {
+            return null;
+        }
+
+        if (!string.IsNullOrWhiteSpace(udid)
+            && string.Equals(trimmed, udid.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        string norm = DeviceCodeIdentity.NormalizeAppleSerial(trimmed);
+        // Apple hardware serial numbers are 8..14 alphanumeric characters (modern randomized 10-char or legacy 11-12 char).
+        // 40-char hex strings are legacy Apple UDIDs, not serial numbers.
+        if (norm.Length is < 8 or > 14)
+        {
+            return null;
+        }
+
+        return norm;
+    }
+
+    /// <summary>
+    /// Path A (in-DB silent inheritance): scans legacy iPhone rows that already have a genuine Apple hardware serial
+    /// stored in <c>devices.hardware_serial</c>, derives their 6-char device code, merges duplicates/temp buckets,
+    /// preserves any legacy PH code as a historical signal, and never moves existing archive folders.
+    /// </summary>
+    public static int TryInheritLegacyIPhonesInDatabase(string archiveRoot)
+    {
+        if (string.IsNullOrWhiteSpace(archiveRoot))
+        {
+            return 0;
+        }
+
+        string dbPath = TransferJournal.ResolveDatabasePath(archiveRoot);
+        if (!File.Exists(dbPath))
+        {
+            return 0;
+        }
+
+        int inheritedCount = 0;
+        try
+        {
+            using SqliteConnection conn = OpenConnection(dbPath);
+            EnsureSchema(conn);
+
+            bool hasHardwareSerial = TableHasColumn(conn, null, "devices", "hardware_serial");
+            if (!hasHardwareSerial)
+            {
+                return 0;
+            }
+
+            List<BoundDeviceSummary> all = ReadAllDevices(conn);
+            Dictionary<string, string?> serialByUdid = ReadHardwareSerials(conn);
+
+            foreach (BoundDeviceSummary dev in all.ToList())
+            {
+                if (dev.IsTemporary
+                    || DeviceCodeIdentity.IsValidDeviceCode(dev.DeviceCode)
+                    || !IsIPhonePlatform(dev.Platform, dev.Udid))
+                {
+                    continue;
+                }
+
+                serialByUdid.TryGetValue(dev.Udid, out string? storedSerial);
+                string? appleSerial = TryExtractStoredAppleSerial(storedSerial, dev.Udid);
+                if (appleSerial is null)
+                {
+                    continue;
+                }
+
+                DeviceCodeDerivation derivation = DeviceCodeIdentity.DeriveIPhoneCode(appleSerial);
+                ApplyIPhoneInheritance(conn, archiveRoot, all, dev, derivation, appleSerial);
+                all = ReadAllDevices(conn);
+                inheritedCount++;
+            }
+        }
+        catch
+        {
+            // Best-effort silent inheritance; never block listing or read-only scenarios.
+        }
+
+        return inheritedCount;
+    }
+
+    /// <summary>
+    /// Path B (on-connect silent inheritance): when an iPhone connects via USB and lockdownd reports its
+    /// <c>SerialNumber</c>, silently derives the 6-char device code and updates/merges the DB record without prompting
+    /// or moving existing archive folders.
+    /// </summary>
+    public static DeviceBindResult? TryInheritConnectedIPhone(
+        string archiveRoot,
+        string udid,
+        string? appleSerial,
+        string? model = null,
+        string? name = null)
+    {
+        if (string.IsNullOrWhiteSpace(archiveRoot) || string.IsNullOrWhiteSpace(udid))
+        {
+            return null;
+        }
+
+        string normSerial = DeviceCodeIdentity.NormalizeAppleSerial(appleSerial);
+        if (normSerial.Length < 6)
+        {
+            return null;
+        }
+
+        try
+        {
+            using TransferJournal ensureInit = TransferJournal.Open(archiveRoot);
+            string dbPath = TransferJournal.ResolveDatabasePath(archiveRoot);
+            using SqliteConnection conn = OpenConnection(dbPath);
+            EnsureSchema(conn);
+
+            DeviceCodeDerivation derivation = DeviceCodeIdentity.DeriveIPhoneCode(normSerial);
+            List<BoundDeviceSummary> all = ReadAllDevices(conn);
+
+            BoundDeviceSummary? byUdid = all.FirstOrDefault(d =>
+                string.Equals(d.Udid, udid, StringComparison.OrdinalIgnoreCase));
+            BoundDeviceSummary? byCode = all.FirstOrDefault(d =>
+                !d.IsTemporary && string.Equals(d.DeviceCode, derivation.DeviceCode, StringComparison.OrdinalIgnoreCase));
+
+            string now = DateTimeOffset.UtcNow.ToString("O");
+            string normModel = DeviceCodeIdentity.NormalizeModelCode(model ?? byUdid?.Model ?? byCode?.Model ?? "iPhone");
+            bool mergedTemp = false;
+            bool migratedLegacy = false;
+            string targetUdid;
+            string targetFolder;
+
+            if (byUdid is not null && byCode is not null && !string.Equals(byUdid.Udid, byCode.Udid, StringComparison.OrdinalIgnoreCase))
+            {
+                string? oldPh = DeviceCodeIdentity.IsLegacyPhCode(byUdid.LegacyPhCode) ? byUdid.LegacyPhCode
+                    : (DeviceCodeIdentity.IsLegacyPhCode(byUdid.Udid) ? byUdid.Udid : null);
+                MergeLegacyRecordIntoBound(conn, byUdid, byCode.Udid, oldPh);
+                targetUdid = byCode.Udid;
+                targetFolder = string.IsNullOrWhiteSpace(byCode.ArchiveFolder) ? normModel : byCode.ArchiveFolder;
+                migratedLegacy = true;
+            }
+            else if (byUdid is not null)
+            {
+                bool wasLegacy = !DeviceCodeIdentity.IsValidDeviceCode(byUdid.DeviceCode);
+                ApplyIPhoneInheritance(conn, archiveRoot, all, byUdid, derivation, normSerial, model, name);
+                targetUdid = byUdid.Udid;
+                targetFolder = string.IsNullOrWhiteSpace(byUdid.ArchiveFolder) ? normModel : byUdid.ArchiveFolder;
+                migratedLegacy = wasLegacy;
+            }
+            else if (byCode is not null)
+            {
+                using SqliteCommand upd = conn.CreateCommand();
+                upd.CommandText = """
+                    UPDATE devices
+                    SET hardware_serial = $serial,
+                        model = COALESCE($model, model),
+                        name = COALESCE($name, name),
+                        last_seen = $now
+                    WHERE udid = $udid;
+                    """;
+                upd.Parameters.AddWithValue("$serial", normSerial);
+                upd.Parameters.AddWithValue("$model", (object?)model ?? DBNull.Value);
+                upd.Parameters.AddWithValue("$name", (object?)name ?? DBNull.Value);
+                upd.Parameters.AddWithValue("$now", now);
+                upd.Parameters.AddWithValue("$udid", byCode.Udid);
+                upd.ExecuteNonQuery();
+                targetUdid = byCode.Udid;
+                targetFolder = string.IsNullOrWhiteSpace(byCode.ArchiveFolder) ? normModel : byCode.ArchiveFolder;
+            }
+            else
+            {
+                targetUdid = udid;
+                targetFolder = ResolveArchiveFolderName(all, normModel, derivation.DeviceCode);
+                using SqliteCommand ins = conn.CreateCommand();
+                ins.CommandText = """
+                    INSERT INTO devices (udid, name, model, device_type, hardware_serial, archive_folder, device_code, identity_input_hash, is_temporary, bound_at, first_seen, last_seen)
+                    VALUES ($udid, $name, $model, 'iPhone', $serial, $folder, $code, $hash, 0, $now, $now, $now)
+                    ON CONFLICT(udid) DO UPDATE SET
+                        device_code = $code,
+                        identity_input_hash = $hash,
+                        hardware_serial = $serial,
+                        device_type = 'iPhone',
+                        is_temporary = 0,
+                        bound_at = COALESCE(bound_at, $now),
+                        last_seen = $now;
+                    """;
+                ins.Parameters.AddWithValue("$udid", targetUdid);
+                ins.Parameters.AddWithValue("$name", string.IsNullOrWhiteSpace(name) ? normModel : name.Trim());
+                ins.Parameters.AddWithValue("$model", normModel);
+                ins.Parameters.AddWithValue("$serial", normSerial);
+                ins.Parameters.AddWithValue("$folder", targetFolder);
+                ins.Parameters.AddWithValue("$code", derivation.DeviceCode);
+                ins.Parameters.AddWithValue("$hash", derivation.InputHash);
+                ins.Parameters.AddWithValue("$now", now);
+                ins.ExecuteNonQuery();
+            }
+
+            // Merge temporary iPhone bucket if present
+            all = ReadAllDevices(conn);
+            string tempBucket = DeviceCodeIdentity.BuildTemporaryBucketId("iphone", normModel);
+            BoundDeviceSummary? tempRow = all.FirstOrDefault(d =>
+                d.IsTemporary && string.Equals(d.Udid, tempBucket, StringComparison.OrdinalIgnoreCase));
+            if (tempRow is not null && !string.Equals(tempRow.Udid, targetUdid, StringComparison.OrdinalIgnoreCase))
+            {
+                MergeTemporaryBucket(conn, archiveRoot, tempRow, targetUdid, targetFolder);
+                mergedTemp = true;
+            }
+
+            return new DeviceBindResult(
+                Ok: true,
+                SameModelWarning: false,
+                DeviceCode: derivation.DeviceCode,
+                Udid: targetUdid,
+                ArchiveFolder: targetFolder,
+                MergedFromTemporary: mergedTemp,
+                MigratedFromLegacyPh: migratedLegacy,
+                SameModelDevices: []);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     public static IReadOnlyList<BoundDeviceSummary> ListDevices(string archiveRoot)
     {
         string dbPath = TransferJournal.ResolveDatabasePath(archiveRoot);
@@ -63,6 +351,8 @@ public static class DeviceIdentityService
         {
             return [];
         }
+
+        TryInheritLegacyIPhonesInDatabase(archiveRoot);
 
         using SqliteConnection conn = OpenConnection(dbPath);
         EnsureSchema(conn);
@@ -78,6 +368,7 @@ public static class DeviceIdentityService
         string? udidHint = null)
     {
         string normModel = DeviceCodeIdentity.NormalizeModelCode(model);
+        bool isIPhone = IsIPhonePlatform(platform, udidHint);
         IReadOnlyList<BoundDeviceSummary> all = ListDevices(archiveRoot);
         List<BoundDeviceSummary> sameModelBound = all
             .Where(d => !d.IsTemporary && string.Equals(DeviceCodeIdentity.NormalizeModelCode(d.Model), normModel, StringComparison.OrdinalIgnoreCase))
@@ -88,19 +379,59 @@ public static class DeviceIdentityService
             ? deviceCodeHint!.Trim().ToUpperInvariant()
             : parsed.DeviceCode;
 
-        if (parsed.Kind == IdentityFileKind.LegacyPhCode && string.IsNullOrEmpty(code))
+        // iPhone silent inheritance: never prompt or block legacy iPhones.
+        if (isIPhone)
+        {
+            BoundDeviceSummary? matchedIPhone = !string.IsNullOrEmpty(code)
+                ? all.FirstOrDefault(d => !d.IsTemporary && string.Equals(d.DeviceCode, code, StringComparison.OrdinalIgnoreCase))
+                : all.FirstOrDefault(d => !d.IsTemporary && !string.IsNullOrWhiteSpace(udidHint) && string.Equals(d.Udid, udidHint, StringComparison.OrdinalIgnoreCase));
+            return new DeviceVerifyResult(
+                DeviceVerifyState.Matched,
+                matchedIPhone?.DeviceCode ?? code,
+                matchedIPhone?.LegacyPhCode,
+                normModel,
+                matchedIPhone,
+                sameModelBound,
+                false);
+        }
+
+        string? legacyPh = parsed.Kind == IdentityFileKind.LegacyPhCode
+            ? parsed.LegacyPhCode
+            : (DeviceCodeIdentity.IsLegacyPhCode(deviceCodeHint) ? deviceCodeHint!.Trim() : null);
+
+        if (!string.IsNullOrEmpty(legacyPh) && string.IsNullOrEmpty(code))
         {
             BoundDeviceSummary? legacyMatch = all.FirstOrDefault(d =>
-                string.Equals(d.LegacyPhCode, parsed.LegacyPhCode, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(d.Udid, udidHint, StringComparison.OrdinalIgnoreCase));
+                string.Equals(d.LegacyPhCode, legacyPh, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(d.Udid, $"android:{legacyPh}", StringComparison.OrdinalIgnoreCase)
+                || (!string.IsNullOrWhiteSpace(udidHint) && string.Equals(d.Udid, udidHint, StringComparison.OrdinalIgnoreCase)));
             return new DeviceVerifyResult(
                 DeviceVerifyState.LegacyMigrationRequired,
                 null,
-                parsed.LegacyPhCode,
+                legacyPh,
                 normModel,
                 legacyMatch,
                 sameModelBound,
                 false);
+        }
+
+        if (string.IsNullOrEmpty(code) && !string.IsNullOrWhiteSpace(udidHint))
+        {
+            BoundDeviceSummary? legacyByUdid = all.FirstOrDefault(d =>
+                !d.IsTemporary
+                && string.Equals(d.Udid, udidHint, StringComparison.OrdinalIgnoreCase)
+                && !DeviceCodeIdentity.IsValidDeviceCode(d.DeviceCode));
+            if (legacyByUdid is not null)
+            {
+                return new DeviceVerifyResult(
+                    DeviceVerifyState.LegacyMigrationRequired,
+                    null,
+                    legacyByUdid.LegacyPhCode,
+                    normModel,
+                    legacyByUdid,
+                    sameModelBound,
+                    false);
+            }
         }
 
         if (string.IsNullOrEmpty(code))
@@ -218,11 +549,25 @@ public static class DeviceIdentityService
         bool mergedTemp = false;
         bool migratedLegacy = false;
 
-        // 1. Legacy PH-code record migration
-        if (!string.IsNullOrWhiteSpace(legacyUdid) && existingByCode is null)
+        // Resolve legacy record automatically from legacyPhCode if legacyUdid wasn't explicitly passed.
+        string? effectiveLegacyUdid = legacyUdid;
+        if (string.IsNullOrWhiteSpace(effectiveLegacyUdid) && !string.IsNullOrWhiteSpace(legacyPhCode))
         {
-            BoundDeviceSummary? legacy = all.FirstOrDefault(d => string.Equals(d.Udid, legacyUdid, StringComparison.OrdinalIgnoreCase));
-            if (legacy is not null)
+            string trimmedPh = legacyPhCode.Trim();
+            BoundDeviceSummary? matchedLegacy = all.FirstOrDefault(d =>
+                !d.IsTemporary
+                && !DeviceCodeIdentity.IsValidDeviceCode(d.DeviceCode)
+                && (string.Equals(d.LegacyPhCode, trimmedPh, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(d.Udid, $"android:{trimmedPh}", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(d.Udid, trimmedPh, StringComparison.OrdinalIgnoreCase)));
+            effectiveLegacyUdid = matchedLegacy?.Udid;
+        }
+
+        // 1. Legacy PH-code record migration
+        if (!string.IsNullOrWhiteSpace(effectiveLegacyUdid))
+        {
+            BoundDeviceSummary? legacy = all.FirstOrDefault(d => string.Equals(d.Udid, effectiveLegacyUdid, StringComparison.OrdinalIgnoreCase));
+            if (legacy is not null && existingByCode is null)
             {
                 string folder = string.IsNullOrWhiteSpace(legacy.ArchiveFolder)
                     ? ResolveArchiveFolderName(all, normModel, derivation.DeviceCode, legacy.Udid)
@@ -248,6 +593,12 @@ public static class DeviceIdentityService
                 upd.ExecuteNonQuery();
 
                 existingByCode = legacy with { DeviceCode = derivation.DeviceCode, ArchiveFolder = folder, IsTemporary = false };
+                migratedLegacy = true;
+            }
+            else if (legacy is not null && existingByCode is not null
+                && !string.Equals(legacy.Udid, existingByCode.Udid, StringComparison.OrdinalIgnoreCase))
+            {
+                MergeLegacyRecordIntoBound(conn, legacy, existingByCode.Udid, legacyPhCode ?? legacy.LegacyPhCode);
                 migratedLegacy = true;
             }
         }
@@ -410,6 +761,137 @@ public static class DeviceIdentityService
         del.ExecuteNonQuery();
 
         tx.Commit();
+    }
+
+    private static void ApplyIPhoneInheritance(
+        SqliteConnection conn,
+        string archiveRoot,
+        List<BoundDeviceSummary> all,
+        BoundDeviceSummary legacyRow,
+        DeviceCodeDerivation derivation,
+        string normSerial,
+        string? model = null,
+        string? name = null)
+    {
+        string now = DateTimeOffset.UtcNow.ToString("O");
+        BoundDeviceSummary? existingByCode = all.FirstOrDefault(d =>
+            !d.IsTemporary
+            && !string.Equals(d.Udid, legacyRow.Udid, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(d.DeviceCode, derivation.DeviceCode, StringComparison.OrdinalIgnoreCase));
+
+        string? oldPh = DeviceCodeIdentity.IsLegacyPhCode(legacyRow.LegacyPhCode) ? legacyRow.LegacyPhCode
+            : (DeviceCodeIdentity.IsLegacyPhCode(legacyRow.Udid) ? legacyRow.Udid : null);
+
+        string targetUdid;
+        string targetFolder;
+        if (existingByCode is not null)
+        {
+            MergeLegacyRecordIntoBound(conn, legacyRow, existingByCode.Udid, oldPh);
+            targetUdid = existingByCode.Udid;
+            targetFolder = string.IsNullOrWhiteSpace(existingByCode.ArchiveFolder)
+                ? DeviceCodeIdentity.NormalizeModelCode(existingByCode.Model)
+                : existingByCode.ArchiveFolder;
+        }
+        else
+        {
+            using SqliteCommand upd = conn.CreateCommand();
+            upd.CommandText = """
+                UPDATE devices
+                SET device_code = $code,
+                    identity_input_hash = $hash,
+                    hardware_serial = $serial,
+                    legacy_ph_code = COALESCE(legacy_ph_code, $legacyPh),
+                    device_type = COALESCE(device_type, 'iPhone'),
+                    model = COALESCE($model, model),
+                    name = COALESCE($name, name),
+                    is_temporary = 0,
+                    bound_at = COALESCE(bound_at, $now),
+                    last_seen = COALESCE(last_seen, $now)
+                WHERE udid = $udid;
+                """;
+            upd.Parameters.AddWithValue("$code", derivation.DeviceCode);
+            upd.Parameters.AddWithValue("$hash", derivation.InputHash);
+            upd.Parameters.AddWithValue("$serial", normSerial);
+            upd.Parameters.AddWithValue("$legacyPh", (object?)oldPh ?? DBNull.Value);
+            upd.Parameters.AddWithValue("$model", (object?)model ?? DBNull.Value);
+            upd.Parameters.AddWithValue("$name", (object?)name ?? DBNull.Value);
+            upd.Parameters.AddWithValue("$now", now);
+            upd.Parameters.AddWithValue("$udid", legacyRow.Udid);
+            upd.ExecuteNonQuery();
+
+            targetUdid = legacyRow.Udid;
+            targetFolder = string.IsNullOrWhiteSpace(legacyRow.ArchiveFolder)
+                ? DeviceCodeIdentity.NormalizeModelCode(model ?? legacyRow.Model)
+                : legacyRow.ArchiveFolder;
+        }
+
+        // Merge any temporary iPhone bucket for the same model if present.
+        string normModel = DeviceCodeIdentity.NormalizeModelCode(model ?? legacyRow.Model);
+        string tempBucket = DeviceCodeIdentity.BuildTemporaryBucketId("iphone", normModel);
+        BoundDeviceSummary? tempRow = all.FirstOrDefault(d =>
+            d.IsTemporary && string.Equals(d.Udid, tempBucket, StringComparison.OrdinalIgnoreCase));
+        if (tempRow is not null && !string.Equals(tempRow.Udid, targetUdid, StringComparison.OrdinalIgnoreCase))
+        {
+            MergeTemporaryBucket(conn, archiveRoot, tempRow, targetUdid, targetFolder);
+        }
+    }
+
+    private static void MergeLegacyRecordIntoBound(
+        SqliteConnection conn,
+        BoundDeviceSummary legacyRow,
+        string targetUdid,
+        string? legacyPhCode)
+    {
+        using SqliteTransaction tx = conn.BeginTransaction();
+
+        string[] tablesWithUdid = ["backup_sessions", "files", "transfer_history", "deleted_exclusions"];
+        foreach (string table in tablesWithUdid)
+        {
+            if (!TableHasColumn(conn, tx, table, "device_udid") && !TableHasColumn(conn, tx, table, "udid"))
+            {
+                continue;
+            }
+
+            string col = TableHasColumn(conn, tx, table, "device_udid") ? "device_udid" : "udid";
+            using SqliteCommand upd = conn.CreateCommand();
+            upd.Transaction = tx;
+            upd.CommandText = $"UPDATE {table} SET {col} = $target WHERE {col} = $legacy;";
+            upd.Parameters.AddWithValue("$target", targetUdid);
+            upd.Parameters.AddWithValue("$legacy", legacyRow.Udid);
+            upd.ExecuteNonQuery();
+        }
+
+        if (!string.IsNullOrWhiteSpace(legacyPhCode))
+        {
+            using SqliteCommand keepPh = conn.CreateCommand();
+            keepPh.Transaction = tx;
+            keepPh.CommandText = "UPDATE devices SET legacy_ph_code = COALESCE(legacy_ph_code, $ph) WHERE udid = $target;";
+            keepPh.Parameters.AddWithValue("$ph", legacyPhCode.Trim());
+            keepPh.Parameters.AddWithValue("$target", targetUdid);
+            keepPh.ExecuteNonQuery();
+        }
+
+        using SqliteCommand del = conn.CreateCommand();
+        del.Transaction = tx;
+        del.CommandText = "DELETE FROM devices WHERE udid = $legacy;";
+        del.Parameters.AddWithValue("$legacy", legacyRow.Udid);
+        del.ExecuteNonQuery();
+
+        tx.Commit();
+    }
+
+    private static Dictionary<string, string?> ReadHardwareSerials(SqliteConnection conn)
+    {
+        var map = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        using SqliteCommand cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT udid, hardware_serial FROM devices;";
+        using SqliteDataReader reader = cmd.ExecuteReader();
+        while (reader.Read())
+        {
+            map[reader.GetString(0)] = reader.IsDBNull(1) ? null : reader.GetString(1);
+        }
+
+        return map;
     }
 
     private static List<BoundDeviceSummary> ReadAllDevices(SqliteConnection conn)

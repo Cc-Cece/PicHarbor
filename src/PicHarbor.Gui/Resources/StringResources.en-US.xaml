@@ -1203,4 +1203,20 @@ https://accounts.google.com/EmbeddedSetup</sys:String>
     <sys:String x:Key="PairNoDevices">No paired devices. Open Connection info and scan the QR code on your phone.</sys:String>
     <sys:String x:Key="PairArchiveMissing">Choose the archive folder in Settings first</sys:String>
     <sys:String x:Key="PairPhoneScope">Uses the phone selection; computer scope filters do not apply.</sys:String>
+    <!-- Device Identity v2 / Legacy Update & iPhone Silent Inheritance -->
+    <sys:String x:Key="BadgeNeedsUpdate">Update Required</sys:String>
+    <sys:String x:Key="BadgeTemporaryDevice">Temporary Device</sys:String>
+    <sys:String x:Key="HintDeviceCodeNeedsUpdate">Legacy ID format — update to a 6-char device code</sys:String>
+    <sys:String x:Key="HintIPhoneAutoInherit">Auto-updates on next USB connection</sys:String>
+    <sys:String x:Key="BtnUpdateNow">Update Now</sys:String>
+    <sys:String x:Key="BtnUseTempTransfer">Transfer as Temporary Device</sys:String>
+    <sys:String x:Key="DeviceIdentityLegacyUpdatePrompt">This device still uses a legacy ID and cannot transfer in legacy format. Choose "Update Now" to bind a new 6-char device code, or "Transfer as Temporary Device".</sys:String>
+    <sys:String x:Key="PairModelLabel">Device Model:</sys:String>
+    <sys:String x:Key="PairPhoneLabel">Phone Number:</sys:String>
+    <sys:String x:Key="PairPhonePlaceholder">Enter phone number (used locally to derive 6-char code)</sys:String>
+    <sys:String x:Key="PairPhoneHint">Your phone number is only hashed locally to derive the 6-char device code and is never stored in plaintext or uploaded.</sys:String>
+    <sys:String x:Key="PairSameModelWarning">Another device with this model is already bound. Check for a phone number typo, or confirm below if this is a second device of the same model.</sys:String>
+    <sys:String x:Key="PairSameModelConfirm">Confirm this is a new device of the same model</sys:String>
+    <sys:String x:Key="PairBindAndWrite">Bind &amp; Write</sys:String>
+
 </ResourceDictionary>

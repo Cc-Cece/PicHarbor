@@ -97,4 +97,138 @@ public sealed class DeviceCodeIdentityTests
             try { Directory.Delete(tempRoot, recursive: true); } catch { }
         }
     }
+
+    [Fact]
+    public void LegacyAndroid_IsInterceptedAcrossAllHints_AndMergesOnUpdateWithoutMovingArchiveFolder()
+    {
+        string tempRoot = Path.Combine(Path.GetTempPath(), "picharbor-legacy-android-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempRoot);
+        try
+        {
+            const string legacyPh = "PH-9A8B7C6D5E";
+            const string legacyUdid = "android:PH-9A8B7C6D5E";
+            using (var journal = PicHarbor.Core.Journal.TransferJournal.Open(tempRoot))
+            {
+                journal.RegisterOrUpdateDevice(legacyUdid, "My Xiaomi", "M2012K11AC", legacyPh, "Android", DateTimeOffset.UtcNow);
+            }
+
+            // 1. Legacy Android shows NeedsIdentityUpdate = true
+            IReadOnlyList<BoundDeviceSummary> before = DeviceIdentityService.ListDevices(tempRoot);
+            BoundDeviceSummary legacyRow = Assert.Single(before);
+            Assert.Null(legacyRow.DeviceCode);
+            Assert.True(DeviceIdentityService.NeedsIdentityUpdate(legacyRow.DeviceCode, legacyRow.IsTemporary, legacyRow.Platform, legacyRow.Udid));
+
+            // 2. Transfer interception triggers LegacyMigrationRequired via raw file, code hint, and udid hint
+            DeviceVerifyResult vRaw = DeviceIdentityService.VerifyIdentity(tempRoot, "android", "M2012K11AC", legacyPh);
+            Assert.Equal(DeviceVerifyState.LegacyMigrationRequired, vRaw.State);
+            Assert.Equal(legacyPh, vRaw.LegacyPhCode);
+
+            DeviceVerifyResult vHint = DeviceIdentityService.VerifyIdentity(tempRoot, "android", "M2012K11AC", null, deviceCodeHint: legacyPh);
+            Assert.Equal(DeviceVerifyState.LegacyMigrationRequired, vHint.State);
+
+            DeviceVerifyResult vUdid = DeviceIdentityService.VerifyIdentity(tempRoot, "android", "M2012K11AC", null, udidHint: legacyUdid);
+            Assert.Equal(DeviceVerifyState.LegacyMigrationRequired, vUdid.State);
+
+            // 3. Updating binds 6-char code, preserves legacy_ph_code, and does not create a duplicate row
+            DeviceCodeDerivation derivation = DeviceCodeIdentity.DeriveAndroidCode("M2012K11AC", "13800138000");
+            DeviceBindResult updated = DeviceIdentityService.BindOrPromoteDevice(
+                tempRoot,
+                "android",
+                "M2012K11AC",
+                derivation,
+                legacyUdid: legacyUdid,
+                legacyPhCode: legacyPh);
+
+            Assert.True(updated.Ok);
+            Assert.True(updated.MigratedFromLegacyPh);
+            Assert.Equal(derivation.DeviceCode, updated.DeviceCode);
+
+            IReadOnlyList<BoundDeviceSummary> after = DeviceIdentityService.ListDevices(tempRoot);
+            BoundDeviceSummary boundRow = Assert.Single(after);
+            Assert.Equal(derivation.DeviceCode, boundRow.DeviceCode);
+            Assert.Equal(legacyPh, boundRow.LegacyPhCode);
+            Assert.False(DeviceIdentityService.NeedsIdentityUpdate(boundRow.DeviceCode, boundRow.IsTemporary, boundRow.Platform, boundRow.Udid));
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void LegacyIPhone_PathA_InDatabaseSilentInheritance_WhenAppleSerialStored()
+    {
+        string tempRoot = Path.Combine(Path.GetTempPath(), "picharbor-iphone-pathA-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempRoot);
+        try
+        {
+            const string udid = "00008101-000A1B2C3D4E5F60";
+            const string appleSerial = "F2LZN123ABCD";
+            using (var journal = PicHarbor.Core.Journal.TransferJournal.Open(tempRoot))
+            {
+                journal.RegisterOrUpdateDevice(udid, "Yuto iPhone", "iPhone15,2", appleSerial, "iPhone", DateTimeOffset.UtcNow);
+            }
+
+            // Path A runs automatically on ListDevices / TryInheritLegacyIPhonesInDatabase
+            IReadOnlyList<BoundDeviceSummary> devices = DeviceIdentityService.ListDevices(tempRoot);
+            BoundDeviceSummary row = Assert.Single(devices);
+            string expectedCode = DeviceCodeIdentity.DeriveIPhoneCode(appleSerial).DeviceCode;
+
+            Assert.Equal(expectedCode, row.DeviceCode);
+            Assert.False(DeviceIdentityService.NeedsIdentityUpdate(row.DeviceCode, row.IsTemporary, row.Platform, row.Udid));
+            Assert.False(DeviceIdentityService.IsPendingIPhoneAutoInherit(row.DeviceCode, row.IsTemporary, row.Platform, row.Udid));
+
+            // Never intercepted
+            DeviceVerifyResult verify = DeviceIdentityService.VerifyIdentity(tempRoot, "iphone", "iPhone15,2", null, udidHint: udid);
+            Assert.Equal(DeviceVerifyState.Matched, verify.State);
+            Assert.Equal(expectedCode, verify.DeviceCode);
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void LegacyIPhone_PathB_OnConnectUsbSilentInheritance_WhenOnlyUdidWasStored()
+    {
+        string tempRoot = Path.Combine(Path.GetTempPath(), "picharbor-iphone-pathB-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempRoot);
+        try
+        {
+            const string udid = "00008101-000A1B2C3D4E5F60";
+            const string appleSerial = "F2LZN123ABCD";
+            using (var journal = PicHarbor.Core.Journal.TransferJournal.Open(tempRoot))
+            {
+                // Older WPF stored UDID in hardware_serial (not Apple SerialNumber)
+                journal.RegisterOrUpdateDevice(udid, "Yuto iPhone", "iPhone15,2", udid, "iPhone", DateTimeOffset.UtcNow);
+            }
+
+            // Before USB connect: Path A does NOT mis-derive from UDID, never prompts/blocks, marked pending auto-inherit
+            IReadOnlyList<BoundDeviceSummary> before = DeviceIdentityService.ListDevices(tempRoot);
+            BoundDeviceSummary beforeRow = Assert.Single(before);
+            Assert.Null(beforeRow.DeviceCode);
+            Assert.False(DeviceIdentityService.NeedsIdentityUpdate(beforeRow.DeviceCode, beforeRow.IsTemporary, beforeRow.Platform, beforeRow.Udid));
+            Assert.True(DeviceIdentityService.IsPendingIPhoneAutoInherit(beforeRow.DeviceCode, beforeRow.IsTemporary, beforeRow.Platform, beforeRow.Udid));
+
+            DeviceVerifyResult verifyBefore = DeviceIdentityService.VerifyIdentity(tempRoot, "iphone", "iPhone15,2", null, udidHint: udid);
+            Assert.Equal(DeviceVerifyState.Matched, verifyBefore.State);
+
+            // On next USB connect: lockdownd reports SerialNumber -> Path B silently inherits in place
+            DeviceBindResult? inherited = DeviceIdentityService.TryInheritConnectedIPhone(tempRoot, udid, appleSerial, "iPhone15,2", "Yuto iPhone");
+            Assert.NotNull(inherited);
+            Assert.True(inherited!.Ok);
+            string expectedCode = DeviceCodeIdentity.DeriveIPhoneCode(appleSerial).DeviceCode;
+            Assert.Equal(expectedCode, inherited.DeviceCode);
+
+            IReadOnlyList<BoundDeviceSummary> after = DeviceIdentityService.ListDevices(tempRoot);
+            BoundDeviceSummary afterRow = Assert.Single(after);
+            Assert.Equal(expectedCode, afterRow.DeviceCode);
+            Assert.False(DeviceIdentityService.IsPendingIPhoneAutoInherit(afterRow.DeviceCode, afterRow.IsTemporary, afterRow.Platform, afterRow.Udid));
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, recursive: true); } catch { }
+        }
+    }
 }

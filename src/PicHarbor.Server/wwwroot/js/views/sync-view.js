@@ -4,6 +4,7 @@ import { icon } from "../components/icons.js";
 import { openManualModal } from "../components/manual-modal.js";
 import { showToast } from "../components/modal-stack.js";
 import { renderScopeTree } from "../components/scope-tree.js";
+import { verifyOrBindDeviceIdentity } from "../components/device-identity-modal.js";
 import { openIPhoneFolderSwitchModal, runSyncPreflightGate } from "../components/sync-preflight-modal.js";
 import { openTaskDetailModal, setDrawerOpen } from "../components/task-dock.js";
 import { t, tError } from "../i18n.js";
@@ -1288,6 +1289,17 @@ function renderAndroidSyncTab(canvas) {
       runCommand(
         startBtn,
         async () => {
+          const identity = await verifyOrBindDeviceIdentity({
+            libraryId: store.primaryRootId,
+            platform: "android",
+            model: androidState.deviceModel || "Android",
+            host: androidState.host.trim(),
+            port: Number(androidState.port) || 2121,
+            username: androidState.username.trim() || "anonymous",
+            password: androidState.password || "",
+            writeToFtp: true
+          });
+          if (!identity?.ok) return;
           const preflight = await runSyncPreflightGate({
             libraryId: store.primaryRootId,
             target: "android",
@@ -1302,6 +1314,7 @@ function renderAndroidSyncTab(canvas) {
             username: androidState.username.trim() || "anonymous",
             password: androidState.password || null,
             remoteTargetDir: androidState.remoteTargetDir,
+            deviceId: identity.mode === "temporary" ? identity.udid : (identity.deviceCode || null),
             restoreMode: androidState.restoreMode,
             confirmIdentityMismatch: androidState.confirmIdentityMismatch,
             scopeMode: androidState.scopeMode,

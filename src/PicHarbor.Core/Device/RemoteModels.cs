@@ -22,4 +22,5 @@ public sealed record RemoteFileInfo(long Size, DateTimeOffset? ModifiedAt, bool 
 /// <param name="Udid">Unique device identifier reported by usbmuxd.</param>
 /// <param name="Name">User-assigned device name (e.g. "Sample iPhone"), or <see langword="null"/> if unavailable.</param>
 /// <param name="ProductType">Apple product type (e.g. "iPhone13,3"), or <see langword="null"/> if unavailable.</param>
-public sealed record DeviceInfo(string Udid, string? Name, string? ProductType);
+/// <param name="SerialNumber">Hardware serial number reported by lockdownd (e.g. Apple SerialNumber), or <see langword="null"/> if unavailable.</param>
+public sealed record DeviceInfo(string Udid, string? Name, string? ProductType, string? SerialNumber = null);

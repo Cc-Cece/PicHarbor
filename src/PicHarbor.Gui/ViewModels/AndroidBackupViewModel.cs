@@ -1,11 +1,13 @@
 using System.Collections.ObjectModel;
 using System.IO;
+using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using PicHarbor.AppServices.Abstractions;
 using PicHarbor.AppServices.AndroidBackup;
 using PicHarbor.AppServices.Threading;
 using PicHarbor.Core.Android;
+using PicHarbor.Core.Device;
 using PicHarbor.Core.Progress;
 using PicHarbor.Core.Storage;
 using PicHarbor.Core.Transfer;
@@ -852,43 +854,33 @@ public partial class AndroidBackupViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task GenerateAndBindDeviceIdAsync()
     {
-        var request = new AndroidBindIdentityRequest(
-            BuildEndpoint(),
-            DetectedDeviceModel,
-            AndroidDeviceId,
-            DestinationPath,
-            BoundWirelessCodes?.Invoke() ?? []);
-
-        AndroidBindIdentityResult result = await services.IdentityCoordinator
-            .GenerateAndBindDeviceIdAsync(request)
-            .ConfigureAwait(true);
-
-        if (result.CancelledByUser)
+        AndroidFtpEndpoint ep = BuildEndpoint();
+        var dialog = new AndroidPairingDialog(
+            archiveRoot: DestinationPath,
+            deviceModel: string.IsNullOrWhiteSpace(DetectedDeviceModel) ? "Android" : DetectedDeviceModel,
+            ftpHost: ep.Host,
+            ftpPort: ep.Port,
+            ftpUser: ep.User,
+            ftpPassword: ep.Password,
+            legacyUdid: string.IsNullOrWhiteSpace(AndroidDeviceId) ? null : $"android:{AndroidDeviceId.Trim()}",
+            legacyPhCode: DeviceCodeIdentity.IsLegacyPhCode(AndroidDeviceId) ? AndroidDeviceId.Trim() : null,
+            allowTemporary: false)
         {
-            return;
-        }
+            Owner = Application.Current?.MainWindow
+        };
 
-        if (result.Succeeded && !string.IsNullOrWhiteSpace(result.AssignedSerial))
+        dialog.ShowDialog();
+
+        if (!string.IsNullOrWhiteSpace(dialog.BoundDeviceCode))
         {
-            AndroidDeviceId = result.AssignedSerial;
+            AndroidDeviceId = dialog.BoundDeviceCode;
             deviceIdConfirmed = true;
-            if (!string.IsNullOrWhiteSpace(result.ResolvedDisplayName))
-            {
-                DetectedDeviceModel = result.ResolvedDisplayName;
-            }
-
             SaveConfig();
+            AddLog($"[INFO] Android 设备已绑定 6 位设备码：{dialog.BoundDeviceCode}");
+            SetDeviceIdentityStatus("FmtAndroidIdSuccess", "已绑定设备标识：{0}", isWarning: false, dialog.BoundDeviceCode);
         }
 
-        if (!string.IsNullOrWhiteSpace(result.InfoLogMessage))
-        {
-            AddLog(result.InfoLogMessage);
-        }
-
-        if (result.Status is not null)
-        {
-            ApplyIdentityStatus(result.Status);
-        }
+        await Task.CompletedTask;
     }
 
     partial void OnAndroidDeviceIdChanged(string value)
@@ -1223,6 +1215,55 @@ public partial class AndroidBackupViewModel : ObservableObject, IDisposable
 
         SaveConfig();
 
+        string effectiveDeviceId = AndroidDeviceId;
+        if (!string.IsNullOrWhiteSpace(DestinationPath) && Directory.Exists(DestinationPath))
+        {
+            string modelForVerify = string.IsNullOrWhiteSpace(DetectedDeviceModel) ? "Android" : DetectedDeviceModel;
+            string? udidHint = string.IsNullOrWhiteSpace(AndroidDeviceId) ? null : $"android:{AndroidDeviceId.Trim()}";
+            DeviceVerifyResult verify = DeviceIdentityService.VerifyIdentity(
+                DestinationPath,
+                "android",
+                modelForVerify,
+                null,
+                AndroidDeviceId,
+                udidHint);
+
+            if (verify.State != DeviceVerifyState.Matched)
+            {
+                AndroidFtpEndpoint ep = BuildEndpoint();
+                var gateDialog = new AndroidPairingDialog(
+                    archiveRoot: DestinationPath,
+                    deviceModel: modelForVerify,
+                    ftpHost: ep.Host,
+                    ftpPort: ep.Port,
+                    ftpUser: ep.User,
+                    ftpPassword: ep.Password,
+                    legacyUdid: verify.MatchedDevice?.Udid ?? udidHint,
+                    legacyPhCode: verify.LegacyPhCode ?? (DeviceCodeIdentity.IsLegacyPhCode(AndroidDeviceId) ? AndroidDeviceId.Trim() : null),
+                    allowTemporary: true)
+                {
+                    Owner = Application.Current?.MainWindow
+                };
+
+                gateDialog.ShowDialog();
+                if (!string.IsNullOrWhiteSpace(gateDialog.BoundDeviceCode))
+                {
+                    AndroidDeviceId = gateDialog.BoundDeviceCode;
+                    effectiveDeviceId = gateDialog.BoundDeviceCode;
+                    deviceIdConfirmed = true;
+                    SaveConfig();
+                }
+                else if (gateDialog.UsedTemporaryDevice && !string.IsNullOrWhiteSpace(gateDialog.BoundUdid))
+                {
+                    effectiveDeviceId = gateDialog.BoundUdid;
+                }
+                else
+                {
+                    return;
+                }
+            }
+        }
+
         if (!await EnsureArchiveFolderAsync().ConfigureAwait(true))
         {
             return;
@@ -1251,7 +1292,7 @@ public partial class AndroidBackupViewModel : ObservableObject, IDisposable
 
         var request = new AndroidBackupRequest(
             BuildEndpoint(),
-            AndroidDeviceId,
+            effectiveDeviceId,
             DetectedDeviceModel,
             DestinationPath,
             DeviceSubdir,

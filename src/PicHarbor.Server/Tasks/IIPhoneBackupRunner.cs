@@ -82,6 +82,15 @@ public sealed class CoreIPhoneBackupRunner : IIPhoneBackupRunner
         if (device is not null)
         {
             journal.UpsertDevice(device.Udid, device.Name, device.ProductType, DateTimeOffset.UtcNow);
+            if (!string.IsNullOrWhiteSpace(device.SerialNumber))
+            {
+                DeviceIdentityService.TryInheritConnectedIPhone(
+                    destination,
+                    device.Udid,
+                    device.SerialNumber,
+                    device.ProductType,
+                    device.Name);
+            }
         }
 
         OrganizeScheme requestedScheme = string.IsNullOrWhiteSpace(request.OrganizeScheme)

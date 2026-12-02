@@ -8,6 +8,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using PicHarbor.Core.Device;
 using PicHarbor.Core.Link;
 using PicHarbor.Core.Organize;
 using PicHarbor.Gui.Config;
@@ -273,6 +274,46 @@ public partial class WirelessLinkViewModel : ObservableObject
         if (host is null || trackedId is null || trackedPairing is null || !HasArchive)
         {
             return;
+        }
+
+        WirelessPeerRow? peer = Peers.FirstOrDefault(p => string.Equals(p.PairingId, trackedPairing, StringComparison.OrdinalIgnoreCase));
+        string peerArchiveId = peer?.ArchiveId ?? string.Empty;
+        string peerModel = string.IsNullOrWhiteSpace(peer?.Title) ? "Android" : peer.Title;
+        bool isIPhonePeer = DeviceIdentityService.IsIPhonePlatform(null, peerArchiveId)
+            || peerModel.Contains("iPhone", StringComparison.OrdinalIgnoreCase);
+
+        if (!isIPhonePeer && !string.IsNullOrWhiteSpace(archivePath) && Directory.Exists(archivePath))
+        {
+            DeviceVerifyResult verify = DeviceIdentityService.VerifyIdentity(
+                archivePath,
+                "android",
+                peerModel,
+                null,
+                peerArchiveId,
+                string.IsNullOrWhiteSpace(peerArchiveId) ? null : peerArchiveId);
+
+            if (verify.State != DeviceVerifyState.Matched)
+            {
+                var gateDialog = new AndroidPairingDialog(
+                    archiveRoot: archivePath,
+                    deviceModel: peerModel,
+                    ftpHost: string.Empty,
+                    ftpPort: 2121,
+                    ftpUser: "anonymous",
+                    ftpPassword: string.Empty,
+                    legacyUdid: verify.MatchedDevice?.Udid,
+                    legacyPhCode: verify.LegacyPhCode ?? (DeviceCodeIdentity.IsLegacyPhCode(peerArchiveId) ? peerArchiveId : null),
+                    allowTemporary: true)
+                {
+                    Owner = Application.Current?.MainWindow
+                };
+
+                gateDialog.ShowDialog();
+                if (string.IsNullOrWhiteSpace(gateDialog.BoundDeviceCode) && !gateDialog.UsedTemporaryDevice)
+                {
+                    return;
+                }
+            }
         }
 
         host.AcceptOffer(trackedId, trackedPairing);

@@ -178,6 +178,7 @@ public static class DeviceEndpoints
     {
         endpoints.MapGet("/api/devices/iphone", async (
             IIPhoneDeviceProber prober,
+            LibraryRootRegistry registry,
             CancellationToken cancellationToken) =>
         {
             DeviceProbeResult probe = await prober.ProbeAsync(cancellationToken).ConfigureAwait(false);
@@ -189,12 +190,30 @@ public static class DeviceEndpoints
                 _ => "not_connected"
             };
 
+            string? derivedDeviceCode = null;
+            if (probe.Status == DeviceProbeStatus.Connected && probe.Device is { } connectedDevice && !string.IsNullOrWhiteSpace(connectedDevice.SerialNumber))
+            {
+                LibraryRoot? primary = registry.All.FirstOrDefault(r => r.IsPrimary && !r.IsInaccessible)
+                    ?? registry.All.FirstOrDefault(r => !r.IsInaccessible);
+                if (primary is not null)
+                {
+                    DeviceBindResult? inherited = DeviceIdentityService.TryInheritConnectedIPhone(
+                        primary.RootPath,
+                        connectedDevice.Udid,
+                        connectedDevice.SerialNumber,
+                        connectedDevice.ProductType,
+                        connectedDevice.Name);
+                    derivedDeviceCode = inherited?.DeviceCode;
+                }
+            }
+
             return Results.Ok(new
             {
                 connected = probe.Status == DeviceProbeStatus.Connected && probe.Device is not null,
                 deviceName = probe.Device?.Name,
                 udid = probe.Device?.Udid,
                 productType = probe.Device?.ProductType,
+                deviceCode = derivedDeviceCode,
                 statusCode,
                 message = probe.Message
             });

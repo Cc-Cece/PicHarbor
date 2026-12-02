@@ -1176,21 +1176,42 @@ public sealed partial class TransferJournal : IDisposable
 
         bool hasSerial = ColumnExists("devices", "hardware_serial");
         bool hasType = ColumnExists("devices", "device_type");
-        string sql = (hasSerial && hasType)
-            ? "SELECT udid, name, model, last_seen, hardware_serial, device_type FROM devices ORDER BY last_seen DESC;"
-            : "SELECT udid, name, model, last_seen FROM devices ORDER BY last_seen DESC;";
+        bool hasDeviceCode = ColumnExists("devices", "device_code");
+        bool hasIsTemp = ColumnExists("devices", "is_temporary");
+        bool hasLegacyPh = ColumnExists("devices", "legacy_ph_code");
+        bool hasArchiveFolder = ColumnExists("devices", "archive_folder");
+
+        string selectSerial = hasSerial ? "hardware_serial" : "NULL";
+        string selectType = hasType ? "device_type" : "NULL";
+        string selectCode = hasDeviceCode ? "device_code" : "NULL";
+        string selectTemp = hasIsTemp ? "COALESCE(is_temporary, 0)" : "0";
+        string selectLegacyPh = hasLegacyPh ? "legacy_ph_code" : "NULL";
+        string selectFolder = hasArchiveFolder ? "archive_folder" : "NULL";
+
+        string sql = $"SELECT udid, name, model, last_seen, {selectSerial}, {selectType}, {selectCode}, {selectTemp}, {selectLegacyPh}, {selectFolder} FROM devices ORDER BY last_seen DESC;";
 
         using SqliteCommand command = CreateCommand(sql);
         using SqliteDataReader reader = command.ExecuteReader();
         while (reader.Read())
         {
+            string udid = reader.GetString(0);
+            string? deviceCode = reader.IsDBNull(6) ? null : reader.GetString(6);
+            bool isTemp = (!reader.IsDBNull(7) && reader.GetInt64(7) != 0)
+                || Device.DeviceCodeIdentity.IsTemporaryDeviceId(udid);
+            string? legacyPh = reader.IsDBNull(8) ? null : reader.GetString(8);
+            string? archiveFolder = reader.IsDBNull(9) ? null : reader.GetString(9);
+
             rows.Add(new DeviceRecord(
-                reader.GetString(0),
+                udid,
                 reader.IsDBNull(1) ? null : reader.GetString(1),
                 reader.IsDBNull(2) ? null : reader.GetString(2),
                 reader.IsDBNull(3) ? null : ParseIsoOrNull(reader.GetString(3)),
-                (hasSerial && !reader.IsDBNull(4)) ? reader.GetString(4) : null,
-                (hasType && !reader.IsDBNull(5)) ? reader.GetString(5) : null));
+                reader.IsDBNull(4) ? null : reader.GetString(4),
+                reader.IsDBNull(5) ? null : reader.GetString(5),
+                string.IsNullOrWhiteSpace(deviceCode) ? null : deviceCode,
+                isTemp,
+                string.IsNullOrWhiteSpace(legacyPh) ? null : legacyPh,
+                string.IsNullOrWhiteSpace(archiveFolder) ? null : archiveFolder));
         }
 
         return rows;
@@ -3910,13 +3931,21 @@ public sealed record ReorganizeEntry(
 /// <param name="LastSeen">UTC time the device was last seen, or <see langword="null"/> when the column is empty.</param>
 /// <param name="HardwareSerial">Hardware serial number, if known.</param>
 /// <param name="DeviceType">Device type category (iPhone, Android, etc.).</param>
+/// <param name="DeviceCode">Deterministic 6-character device code (v2), if bound or inherited.</param>
+/// <param name="IsTemporary">True when this record is a temporary transfer bucket.</param>
+/// <param name="LegacyPhCode">Legacy PH-code preserved as a historical signal after migration.</param>
+/// <param name="ArchiveFolder">Device archive subfolder name, if recorded.</param>
 public sealed record DeviceRecord(
     string Udid,
     string? Name,
     string? Model,
     DateTimeOffset? LastSeen = null,
     string? HardwareSerial = null,
-    string? DeviceType = null);
+    string? DeviceType = null,
+    string? DeviceCode = null,
+    bool IsTemporary = false,
+    string? LegacyPhCode = null,
+    string? ArchiveFolder = null);
 
 /// <summary>
 /// A recorded backup session grouping files transferred together in a batch (e.g. 100 photos on 2026-10-10).

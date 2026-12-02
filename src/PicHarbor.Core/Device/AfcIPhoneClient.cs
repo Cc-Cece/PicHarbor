@@ -198,7 +198,8 @@ public sealed class AfcIPhoneClient : IPhoneClient
         // Best-effort enrichment for the summary line; never fatal if the values are unavailable.
         string? name = TryGetLockdownString(lockdownApi, client, "DeviceName");
         string? productType = TryGetLockdownString(lockdownApi, client, "ProductType");
-        return new DeviceInfo(udid, name, productType);
+        string? serialNumber = TryGetLockdownString(lockdownApi, client, "SerialNumber");
+        return new DeviceInfo(udid, name, productType, serialNumber);
     }
 
     private static string? TryGetLockdownString(ILockdownApi lockdownApi, LockdownClientHandle client, string key)
