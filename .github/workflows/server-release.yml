@@ -226,6 +226,10 @@ jobs:
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           if [[ "$GITHUB_REF" != refs/tags/* ]]; then VERSION="dev"; fi
+          # hdiutil needs temp space near the uncompressed bundle size; the
+          # publish stage tree is the largest disposable consumer on the runner.
+          rm -rf artifacts/bundle-stage
+          df -h . | tail -1
           bash scripts/package-macos-app.sh --rid "${{ matrix.rid }}" --version "$VERSION" --binary "artifacts/release/PicHarbor.Server-${{ matrix.rid }}" --output-dir artifacts/release
           APP_DMG="artifacts/release/PicHarbor-${VERSION}-${{ matrix.rid }}.dmg"
           test -f "$APP_DMG"
