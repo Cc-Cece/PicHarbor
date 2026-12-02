@@ -14,7 +14,7 @@ public sealed record GooglePhotosLoginRequest(
     string? AuthData = null,
     string? Proxy = null);
 
-public sealed record GooglePhotosBrowserLoginRequest(string? Proxy = null);
+public sealed record GooglePhotosBrowserLoginRequest(string? Proxy = null, string? Method = null);
 
 public sealed record GooglePhotosProxyRequest(string? Proxy);
 
@@ -37,13 +37,16 @@ public static class GooglePhotosEndpoints
             HttpContext context) =>
         {
             GooglePhotosCredentialSnapshot snap = store.GetSnapshot();
+            IReadOnlyList<string> methods = browserLogin.GetAvailableMethods(context);
             return Results.Ok(new
             {
                 connected = snap.Connected,
                 email = snap.Email,
                 proxy = snap.Proxy,
                 authUrl = GooglePhotosCredentialStore.EmbeddedSetupUrl,
-                browserLoginAvailable = browserLogin.IsAvailable(context)
+                browserLoginAvailable = methods.Count > 0,
+                availableLoginMethods = methods,
+                preferredLoginMethod = browserLogin.GetPreferredMethod(context)
             });
         });
 
@@ -52,7 +55,7 @@ public static class GooglePhotosEndpoints
             GoogleBrowserLoginService browserLogin,
             HttpContext context) =>
         {
-            var result = browserLogin.TryStart(context, body?.Proxy);
+            var result = browserLogin.TryStart(context, body?.Proxy, body?.Method);
             if (!result.Started)
             {
                 return ApiError.Result(
@@ -61,15 +64,19 @@ public static class GooglePhotosEndpoints
                     result.ErrorMessage ?? "Browser login is unavailable.");
             }
 
+            IReadOnlyList<string> methods = browserLogin.GetAvailableMethods(context);
             return Results.Json(new
             {
                 state = result.Status.State,
+                method = result.Status.Method,
                 email = result.Status.Email,
                 errorCode = result.Status.ErrorCode,
                 errorMessage = result.Status.ErrorMessage,
                 startedAt = result.Status.StartedAt,
                 finishedAt = result.Status.FinishedAt,
-                browserLoginAvailable = true
+                browserLoginAvailable = methods.Count > 0,
+                availableLoginMethods = methods,
+                preferredLoginMethod = browserLogin.GetPreferredMethod(context)
             }, statusCode: result.StatusCode);
         });
 
@@ -78,15 +85,19 @@ public static class GooglePhotosEndpoints
             HttpContext context) =>
         {
             GoogleBrowserLoginStatus status = browserLogin.GetStatus();
+            IReadOnlyList<string> methods = browserLogin.GetAvailableMethods(context);
             return Results.Ok(new
             {
                 state = status.State,
+                method = status.Method,
                 email = status.Email,
                 errorCode = status.ErrorCode,
                 errorMessage = status.ErrorMessage,
                 startedAt = status.StartedAt,
                 finishedAt = status.FinishedAt,
-                browserLoginAvailable = browserLogin.IsAvailable(context)
+                browserLoginAvailable = methods.Count > 0,
+                availableLoginMethods = methods,
+                preferredLoginMethod = browserLogin.GetPreferredMethod(context)
             });
         });
 
@@ -95,15 +106,19 @@ public static class GooglePhotosEndpoints
             HttpContext context) =>
         {
             GoogleBrowserLoginStatus status = browserLogin.Cancel();
+            IReadOnlyList<string> methods = browserLogin.GetAvailableMethods(context);
             return Results.Ok(new
             {
                 state = status.State,
+                method = status.Method,
                 email = status.Email,
                 errorCode = status.ErrorCode,
                 errorMessage = status.ErrorMessage,
                 startedAt = status.StartedAt,
                 finishedAt = status.FinishedAt,
-                browserLoginAvailable = browserLogin.IsAvailable(context)
+                browserLoginAvailable = methods.Count > 0,
+                availableLoginMethods = methods,
+                preferredLoginMethod = browserLogin.GetPreferredMethod(context)
             });
         });
 
@@ -201,6 +216,11 @@ public static class GooglePhotosEndpoints
                 return ApiError.Result(StatusCodes.Status404NotFound, "LIBRARY_NOT_FOUND", "Archive library not found.");
             }
 
+            if (root.IsInaccessible)
+            {
+                return ApiError.Result(StatusCodes.Status403Forbidden, "ARCHIVE_INACCESSIBLE", "Archive directory is inaccessible (it may be locked by PicHarbor Vault).");
+            }
+
             if (!Directory.Exists(root.RootPath) || !File.Exists(TransferJournal.ResolveDatabasePath(root.RootPath)))
             {
                 return Results.Ok(new { libraryId = root.Id, subfolders = Array.Empty<object>() });
@@ -229,6 +249,11 @@ public static class GooglePhotosEndpoints
             if (root is null)
             {
                 return ApiError.Result(StatusCodes.Status404NotFound, "LIBRARY_NOT_FOUND", "Archive library not found.");
+            }
+
+            if (root.IsInaccessible)
+            {
+                return ApiError.Result(StatusCodes.Status403Forbidden, "ARCHIVE_INACCESSIBLE", "Archive directory is inaccessible (it may be locked by PicHarbor Vault).");
             }
 
             GooglePhotosScopeMode mode = ParseScopeMode(body.ScopeMode, body.TargetRelativePaths, body.CustomTargetPath);
@@ -267,11 +292,33 @@ public static class GooglePhotosEndpoints
                 body.CustomTargetPath?.Trim() ?? "",
                 filters);
 
+            int itemCount = estimate.TotalFiles;
+            if (mode != GooglePhotosScopeMode.CustomTarget && estimate.TotalFiles > 0)
+            {
+                try
+                {
+                    IReadOnlyList<ManifestSearchRow> rows = ArchiveRepository.ReadLibrarySearchRows(root.RootPath);
+                    int liveVideoCount = LivePhotoDetector.FindLibraryPairs(rows)
+                        .Select(p => p.Video)
+                        .Distinct(StringComparer.OrdinalIgnoreCase)
+                        .Count();
+                    if (mode == GooglePhotosScopeMode.All && !filters.HasDateFilter && filters.SelectedSubfolders is null)
+                    {
+                        itemCount = Math.Max(0, estimate.TotalFiles - liveVideoCount);
+                    }
+                }
+                catch
+                {
+                    // Fall back to TotalFiles if live-pair folding cannot be computed.
+                }
+            }
+
             return Results.Ok(new
             {
                 libraryId = root.Id,
                 scopeMode = mode.ToString(),
                 totalFiles = estimate.TotalFiles,
+                itemCount,
                 photoCount = estimate.PhotoCount,
                 videoCount = estimate.VideoCount,
                 totalBytes = estimate.TotalBytes,

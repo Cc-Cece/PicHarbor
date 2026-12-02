@@ -1,5 +1,6 @@
 using System.Reflection;
 using PicHarbor.Server.Configuration;
+using PicHarbor.Server.Media;
 using PicHarbor.Server.Storage;
 
 namespace PicHarbor.Server.Endpoints;
@@ -23,6 +24,7 @@ public sealed record UpdatePreferencesRequest(
     string? GooglePhotosQuality = null,
     bool? GooglePhotosSkipExistingFilenames = null,
     string? GooglePhotosLiveStrategy = null,
+    string? GooglePhotosLoginMethod = null,
     string? AndroidFtpHost = null,
     int? AndroidFtpPort = null,
     string? AndroidFtpUser = null,
@@ -42,12 +44,18 @@ public static class SettingsEndpoints
     private static readonly HashSet<string> ValidLiveStrategies = new(StringComparer.OrdinalIgnoreCase)
         { "motion", "applePair", "appleReconcile" };
 
+    private static readonly HashSet<string> ValidLoginMethods = new(StringComparer.OrdinalIgnoreCase)
+        { "browser", "webview2" };
+
     public static IEndpointRouteBuilder MapSettingsEndpoints(this IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapGet("/api/settings", (LibraryRootRegistry registry, ServerOptions options) =>
+        endpoints.MapGet("/api/settings", (
+            LibraryRootRegistry registry,
+            ServerOptions options,
+            IVideoMediaProcessor videoProcessor) =>
         {
             registry.Refresh();
-            return Results.Ok(BuildSettingsPayload(registry, options));
+            return Results.Ok(BuildSettingsPayload(registry, options, videoProcessor));
         });
 
         endpoints.MapGet("/api/settings/preferences", (ServerSettingsStore store) =>
@@ -85,6 +93,11 @@ public static class SettingsEndpoints
                 return ApiError.Result(StatusCodes.Status400BadRequest, "INVALID_REQUEST", "Invalid googlePhotosLiveStrategy.");
             }
 
+            if (body.GooglePhotosLoginMethod is not null && !ValidLoginMethods.Contains(body.GooglePhotosLoginMethod.Trim()))
+            {
+                return ApiError.Result(StatusCodes.Status400BadRequest, "INVALID_REQUEST", "Invalid googlePhotosLoginMethod.");
+            }
+
             PersistedServerSettings updated = store.Update(s =>
             {
                 ServerPreferences prev = s.Preferences ?? new ServerPreferences();
@@ -113,6 +126,9 @@ public static class SettingsEndpoints
                     GooglePhotosLiveStrategy = body.GooglePhotosLiveStrategy is not null
                         ? NormalizeLiveStrategy(body.GooglePhotosLiveStrategy)
                         : prev.GooglePhotosLiveStrategy,
+                    GooglePhotosLoginMethod = body.GooglePhotosLoginMethod is not null
+                        ? body.GooglePhotosLoginMethod.Trim().ToLowerInvariant()
+                        : prev.GooglePhotosLoginMethod,
                     AndroidFtpHost = body.AndroidFtpHost is not null ? body.AndroidFtpHost.Trim() : prev.AndroidFtpHost,
                     AndroidFtpPort = body.AndroidFtpPort.HasValue
                         ? Math.Clamp(body.AndroidFtpPort.Value, 1, 65535)
@@ -136,7 +152,8 @@ public static class SettingsEndpoints
         endpoints.MapPost("/api/settings/primary-root", (
             SetPrimaryRootRequest? body,
             LibraryRootRegistry registry,
-            ServerOptions options) =>
+            ServerOptions options,
+            IVideoMediaProcessor videoProcessor) =>
         {
             if (body is null || string.IsNullOrWhiteSpace(body.RootId))
             {
@@ -148,7 +165,7 @@ public static class SettingsEndpoints
                 return ApiError.Result(StatusCodes.Status404NotFound, "ROOT_NOT_FOUND", $"Storage root '{body.RootId}' not found.");
             }
 
-            return Results.Ok(BuildSettingsPayload(registry, options));
+            return Results.Ok(BuildSettingsPayload(registry, options, videoProcessor));
         });
 
         endpoints.MapPost("/api/settings/roots", (
@@ -225,6 +242,7 @@ public static class SettingsEndpoints
             googlePhotosQuality = p.GooglePhotosQuality,
             googlePhotosSkipExistingFilenames = p.GooglePhotosSkipExistingFilenames,
             googlePhotosLiveStrategy = p.GooglePhotosLiveStrategy,
+            googlePhotosLoginMethod = p.GooglePhotosLoginMethod,
             androidFtpHost = p.AndroidFtpHost,
             androidFtpPort = p.AndroidFtpPort,
             androidFtpUser = p.AndroidFtpUser,
@@ -232,15 +250,29 @@ public static class SettingsEndpoints
         };
     }
 
-    private static object BuildSettingsPayload(LibraryRootRegistry registry, ServerOptions options)
+    private static object BuildSettingsPayload(
+        LibraryRootRegistry registry,
+        ServerOptions options,
+        IVideoMediaProcessor videoProcessor)
     {
         string version = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.0.0";
+        string platform = OperatingSystem.IsWindows()
+            ? "windows"
+            : OperatingSystem.IsMacOS()
+                ? "macos"
+                : "linux";
         return new
         {
             primaryRootId = registry.PrimaryRootId,
             bindMode = options.BindMode,
             port = options.Port,
             version,
+            platform,
+            capabilities = new
+            {
+                libheif = LibHeifNativeDecoder.IsNativeLibraryAvailable(),
+                ffmpeg = videoProcessor.IsAvailable
+            },
             roots = registry.All.Select(ToRootDto).ToList()
         };
     }
@@ -255,6 +287,8 @@ public static class SettingsEndpoints
         totalBytes = r.TotalBytes,
         availableFreeBytes = r.AvailableFreeBytes,
         hasArchive = r.HasArchive,
+        isInaccessible = r.IsInaccessible,
+        accessState = r.AccessState,
         isPrimary = r.IsPrimary,
         isSystemDrive = r.IsSystemDrive,
         isUserAdded = r.IsUserAdded

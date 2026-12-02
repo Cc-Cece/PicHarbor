@@ -28,9 +28,12 @@ public static class LibraryEndpoints
                 totalBytes = root.TotalBytes,
                 availableFreeBytes = root.AvailableFreeBytes,
                 hasArchive = root.HasArchive,
+                isInaccessible = root.IsInaccessible,
+                accessState = root.AccessState,
+                hasCachedCatalog = LibraryCatalog.HasCachedCatalog(root.RootPath),
                 isPrimary = root.IsPrimary,
                 isSystemDrive = root.IsSystemDrive,
-                available = catalogReader.HasArchiveOrCatalog(root.RootPath)
+                available = !root.IsInaccessible && catalogReader.HasArchiveOrCatalog(root.RootPath)
             });
 
             return Results.Ok(new { primaryRootId = registry.PrimaryRootId, libraries = items });
@@ -103,15 +106,22 @@ public static class LibraryEndpoints
             string libraryId,
             string? relativePath,
             LibraryRootRegistry registry,
-            ISearchCatalogReader catalogReader) =>
+            ISearchCatalogReader catalogReader,
+            ILoggerFactory loggerFactory) =>
         {
             if (!registry.TryGet(libraryId, out LibraryRoot? root))
             {
                 return ApiError.Result(StatusCodes.Status404NotFound, "LIBRARY_NOT_FOUND", $"Library '{libraryId}' not found.");
             }
 
-            if (!SafePathGuard.TryResolveInsideRoot(root!.RootPath, relativePath, out string resolvedPath))
+            ILogger logger = loggerFactory.CreateLogger("PicHarbor.Server.LibraryEndpoints");
+            if (!SafePathGuard.TryResolveInsideRoot(root!.RootPath, relativePath, out string resolvedPath, out SafePathFailureReason failureReason, logger))
             {
+                if (failureReason == SafePathFailureReason.AccessDenied)
+                {
+                    return ApiError.Result(StatusCodes.Status403Forbidden, "ARCHIVE_INACCESSIBLE", "Access to the requested item path was denied.");
+                }
+
                 return ApiError.Result(StatusCodes.Status400BadRequest, "PATH_TRAVERSAL_REJECTED", "Invalid or out-of-root item path.");
             }
 
@@ -119,6 +129,10 @@ public static class LibraryEndpoints
             try
             {
                 rows = catalogReader.ReadLibrarySearchRows(root.RootPath);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return ApiError.Result(StatusCodes.Status403Forbidden, "ARCHIVE_INACCESSIBLE", "Archive directory is inaccessible (it may be locked by PicHarbor Vault).");
             }
             catch (FileNotFoundException)
             {
@@ -164,6 +178,7 @@ public static class LibraryEndpoints
             string libraryId,
             string? relativePath,
             LibraryRootRegistry registry,
+            ILoggerFactory loggerFactory,
             HttpContext context) =>
         {
             if (!registry.TryGet(libraryId, out LibraryRoot? root))
@@ -171,8 +186,19 @@ public static class LibraryEndpoints
                 return ApiError.Result(StatusCodes.Status404NotFound, "LIBRARY_NOT_FOUND", $"Library '{libraryId}' not found.");
             }
 
-            if (!SafePathGuard.TryResolveInsideRoot(root!.RootPath, relativePath, out string resolvedPath))
+            if (root!.IsInaccessible)
             {
+                return ApiError.Result(StatusCodes.Status403Forbidden, "ARCHIVE_INACCESSIBLE", "Archive directory is inaccessible (it may be locked by PicHarbor Vault).");
+            }
+
+            ILogger logger = loggerFactory.CreateLogger("PicHarbor.Server.LibraryEndpoints");
+            if (!SafePathGuard.TryResolveInsideRoot(root.RootPath, relativePath, out string resolvedPath, out SafePathFailureReason failureReason, logger))
+            {
+                if (failureReason == SafePathFailureReason.AccessDenied)
+                {
+                    return ApiError.Result(StatusCodes.Status403Forbidden, "ARCHIVE_INACCESSIBLE", "Access to the requested file path was denied.");
+                }
+
                 return ApiError.Result(StatusCodes.Status400BadRequest, "PATH_TRAVERSAL_REJECTED", "Invalid or out-of-root file path.");
             }
 
@@ -207,7 +233,15 @@ public static class LibraryEndpoints
                 return ApiError.Result(StatusCodes.Status404NotFound, "LIBRARY_NOT_FOUND", $"Library '{libraryId}' not found.");
             }
 
-            string dbPath = TransferJournal.ResolveDatabasePath(root!.RootPath);
+            if (root!.IsInaccessible)
+            {
+                return ApiError.Result(
+                    StatusCodes.Status403Forbidden,
+                    "ARCHIVE_INACCESSIBLE",
+                    "Archive directory is inaccessible (it may be locked by PicHarbor Vault).");
+            }
+
+            string dbPath = TransferJournal.ResolveDatabasePath(root.RootPath);
             bool hasDatabase = File.Exists(dbPath)
                 || File.Exists(Path.Combine(root.RootPath, TransferJournal.MetadataFolderName, "library.json"))
                 || LibraryCatalog.HasCachedCatalog(root.RootPath);
@@ -240,6 +274,13 @@ public static class LibraryEndpoints
             try
             {
                 stats = await ArchiveRepository.GetStatsAsync(root.RootPath, cancellationToken).ConfigureAwait(false);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return ApiError.Result(
+                    StatusCodes.Status403Forbidden,
+                    "ARCHIVE_INACCESSIBLE",
+                    "Archive directory is inaccessible (it may be locked by PicHarbor Vault).");
             }
             catch (FileNotFoundException)
             {
@@ -367,7 +408,12 @@ public static class LibraryEndpoints
                 return ApiError.Result(StatusCodes.Status400BadRequest, "INVALID_REQUEST", "Request body is required.");
             }
 
-            if (!Directory.Exists(root!.RootPath))
+            if (root!.IsInaccessible)
+            {
+                return ApiError.Result(StatusCodes.Status403Forbidden, "ARCHIVE_INACCESSIBLE", "Archive directory is inaccessible (it may be locked by PicHarbor Vault).");
+            }
+
+            if (!Directory.Exists(root.RootPath))
             {
                 return ApiError.Result(StatusCodes.Status404NotFound, "LIBRARY_UNAVAILABLE", "Library root directory is unavailable.");
             }
@@ -439,7 +485,15 @@ public static class LibraryEndpoints
             return ApiError.Result(StatusCodes.Status400BadRequest, "INVALID_QUERY", $"page must be >= 1 and pageSize must be between 1 and {MaxPageSize}.");
         }
 
-        if (!catalogReader.HasArchiveOrCatalog(root!.RootPath))
+        if (root!.IsInaccessible && !LibraryCatalog.HasCachedCatalog(root.RootPath))
+        {
+            return ApiError.Result(
+                StatusCodes.Status403Forbidden,
+                "ARCHIVE_INACCESSIBLE",
+                "Archive directory is inaccessible (it may be locked by PicHarbor Vault).");
+        }
+
+        if (!catalogReader.HasArchiveOrCatalog(root.RootPath))
         {
             return ApiError.Result(StatusCodes.Status404NotFound, "LIBRARY_UNAVAILABLE", "Library root directory is unavailable.");
         }
@@ -448,6 +502,13 @@ public static class LibraryEndpoints
         try
         {
             rows = catalogReader.ReadLibrarySearchRows(root.RootPath);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return ApiError.Result(
+                StatusCodes.Status403Forbidden,
+                "ARCHIVE_INACCESSIBLE",
+                "Archive directory is inaccessible (it may be locked by PicHarbor Vault).");
         }
         catch (FileNotFoundException)
         {
@@ -488,6 +549,8 @@ public static class LibraryEndpoints
             snapshot.DisplayByPath.TryGetValue(hit.RelativePath, out SearchDisplayMeta? meta);
             object? liveVideo = BuildLiveVideoDto(root.Id, hit.SelectionKey, liveVideoRelByImageKey);
 
+            string deviceName = InferDeviceFolderFromRelativePath(rel);
+
             pageHits.Add(new
             {
                 relativePath = rel,
@@ -499,12 +562,15 @@ public static class LibraryEndpoints
                 sizeText = ByteSize.Humanize(hit.SizeBytes),
                 mediaType = hit.Type.ToString().ToLowerInvariant(),
                 cameraModel = meta?.Camera ?? "",
+                deviceName,
                 gpsCoordinates = meta?.Gps ?? "",
                 isLivePhoto = liveVideo is not null || snapshot.LivePairKeys.Contains(hit.SelectionKey),
                 liveVideo,
                 isOffline = hit.Availability != ReplicaState.Available
             });
         }
+
+        bool fromCachedCatalog = root.IsInaccessible && LibraryCatalog.HasCachedCatalog(root.RootPath);
 
         return Results.Ok(new
         {
@@ -513,6 +579,9 @@ public static class LibraryEndpoints
             pageSize,
             totalCount = total,
             hasMore = offset + take < total,
+            archiveInaccessible = root.IsInaccessible,
+            fromCachedCatalog,
+            accessErrorCode = root.IsInaccessible ? "ARCHIVE_INACCESSIBLE" : null,
             cameraModels = snapshot.CameraModels,
             items = pageHits
         });
@@ -540,6 +609,32 @@ public static class LibraryEndpoints
 
     private static string NormalizeRelative(string path) =>
         path.Replace('\\', '/').TrimStart('/');
+
+    private static string InferDeviceFolderFromRelativePath(string normalizedRelative)
+    {
+        int slash = normalizedRelative.IndexOf('/');
+        if (slash <= 0)
+        {
+            return "";
+        }
+
+        string first = normalizedRelative[..slash];
+        if (string.IsNullOrWhiteSpace(first) || first.StartsWith('.'))
+        {
+            return "";
+        }
+
+        // Skip date-only top-level folders (YYYY, YYYY-MM, YYYY-MM-DD).
+        if ((first.Length == 4 && first.All(char.IsDigit))
+            || (first.Length == 7 && first[4] == '-' && first[..4].All(char.IsDigit) && first[5..].All(char.IsDigit))
+            || (first.Length == 10 && first[4] == '-' && first[7] == '-'
+                && first[..4].All(char.IsDigit) && first[5..7].All(char.IsDigit) && first[8..].All(char.IsDigit)))
+        {
+            return "";
+        }
+
+        return first;
+    }
 
     private static string SelectionKeyOf(ManifestSearchRow row) =>
         row.MediaId is null ? row.RelativePath.Replace('\\', '/') : "#media/" + row.MediaId;
@@ -603,7 +698,7 @@ public static class LibraryEndpoints
             using TransferJournal journal = TransferJournal.OpenReadOnly(rootPath);
             return journal.GetGooglePhotosManualSelections();
         }
-        catch (FileNotFoundException)
+        catch (Exception ex) when (ex is FileNotFoundException or UnauthorizedAccessException)
         {
             return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         }
@@ -623,7 +718,7 @@ public static class LibraryEndpoints
                 using TransferJournal journal = TransferJournal.OpenReadOnly(root.RootPath);
                 autofilledMap = journal.GetGooglePhotosManualSelectionsWithAutofilled();
             }
-            catch (FileNotFoundException)
+            catch (Exception ex) when (ex is FileNotFoundException or UnauthorizedAccessException)
             {
                 autofilledMap = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
             }

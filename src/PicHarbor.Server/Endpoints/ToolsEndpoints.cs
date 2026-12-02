@@ -258,6 +258,12 @@ public static class ToolsEndpoints
             return false;
         }
 
+        if (root.IsInaccessible)
+        {
+            error = ApiError.Result(StatusCodes.Status403Forbidden, "ARCHIVE_INACCESSIBLE", "Archive directory is inaccessible (it may be locked by PicHarbor Vault).");
+            return false;
+        }
+
         error = null;
         return true;
     }

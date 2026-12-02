@@ -1,4 +1,13 @@
+using Microsoft.Extensions.Logging;
+
 namespace PicHarbor.Server.Storage;
+
+public enum SafePathFailureReason
+{
+    None = 0,
+    InvalidOrTraversal = 1,
+    AccessDenied = 2
+}
 
 /// <summary>
 /// Restricts relative path resolution strictly inside a registered library root directory,
@@ -11,9 +20,18 @@ public static class SafePathGuard
         ? StringComparison.OrdinalIgnoreCase
         : StringComparison.Ordinal;
 
-    public static bool TryResolveInsideRoot(string rootDirectory, string? relativePath, out string resolvedPath)
+    public static bool TryResolveInsideRoot(string rootDirectory, string? relativePath, out string resolvedPath) =>
+        TryResolveInsideRoot(rootDirectory, relativePath, out resolvedPath, out _, logger: null);
+
+    public static bool TryResolveInsideRoot(
+        string rootDirectory,
+        string? relativePath,
+        out string resolvedPath,
+        out SafePathFailureReason failureReason,
+        ILogger? logger = null)
     {
         resolvedPath = "";
+        failureReason = SafePathFailureReason.InvalidOrTraversal;
         if (string.IsNullOrWhiteSpace(rootDirectory) || string.IsNullOrWhiteSpace(relativePath))
         {
             return false;
@@ -61,12 +79,13 @@ public static class SafePathGuard
             return false;
         }
 
-        if (!ValidateSymlinkContainment(fullCandidate, normalizedRoot, rootWithSeparator))
+        if (!ValidateSymlinkContainment(fullCandidate, normalizedRoot, rootWithSeparator, out failureReason, logger))
         {
             return false;
         }
 
         resolvedPath = fullCandidate;
+        failureReason = SafePathFailureReason.None;
         return true;
     }
 
@@ -104,48 +123,73 @@ public static class SafePathGuard
         fullPath.StartsWith(rootWithSeparator, PathComparison)
         && !string.Equals(fullPath, normalizedRoot, PathComparison);
 
-    private static bool ValidateSymlinkContainment(string fullCandidate, string normalizedRoot, string rootWithSeparator)
+    private static bool ValidateSymlinkContainment(
+        string fullCandidate,
+        string normalizedRoot,
+        string rootWithSeparator,
+        out SafePathFailureReason failureReason,
+        ILogger? logger)
     {
-        // Resolve the root itself in case the temp/library directory sits under a symlinked mount (e.g. /var -> /private/var on macOS).
-        string effectiveRoot = ResolveRealDirectory(normalizedRoot);
-        string effectiveRootWithSep = effectiveRoot + Path.DirectorySeparatorChar;
+        failureReason = SafePathFailureReason.InvalidOrTraversal;
 
-        if (File.Exists(fullCandidate))
+        try
         {
-            FileSystemInfo? target = File.ResolveLinkTarget(fullCandidate, returnFinalTarget: true);
-            if (target is not null)
-            {
-                string realFile = Path.GetFullPath(target.FullName);
-                if (!IsInsideRoot(realFile, effectiveRoot, effectiveRootWithSep)
-                    && !IsInsideRoot(realFile, normalizedRoot, rootWithSeparator))
-                {
-                    return false;
-                }
-            }
-        }
+            // Resolve the root itself in case the temp/library directory sits under a symlinked mount (e.g. /var -> /private/var on macOS).
+            string effectiveRoot = ResolveRealDirectory(normalizedRoot);
+            string effectiveRootWithSep = effectiveRoot + Path.DirectorySeparatorChar;
 
-        // Walk existing parent directories up to the root to catch symlinked intermediate folders.
-        string? dir = Path.GetDirectoryName(fullCandidate);
-        while (!string.IsNullOrEmpty(dir) && dir.Length > normalizedRoot.Length)
-        {
-            if (Directory.Exists(dir))
+            if (File.Exists(fullCandidate))
             {
-                FileSystemInfo? dirTarget = Directory.ResolveLinkTarget(dir, returnFinalTarget: true);
-                if (dirTarget is not null)
+                FileSystemInfo? target = File.ResolveLinkTarget(fullCandidate, returnFinalTarget: true);
+                if (target is not null)
                 {
-                    string realDir = Path.GetFullPath(dirTarget.FullName);
-                    if (!IsInsideRoot(realDir, effectiveRoot, effectiveRootWithSep)
-                        && !IsInsideRoot(realDir, normalizedRoot, rootWithSeparator))
+                    string realFile = Path.GetFullPath(target.FullName);
+                    if (!IsInsideRoot(realFile, effectiveRoot, effectiveRootWithSep)
+                        && !IsInsideRoot(realFile, normalizedRoot, rootWithSeparator))
                     {
                         return false;
                     }
                 }
             }
 
-            dir = Path.GetDirectoryName(dir);
-        }
+            // Walk existing parent directories up to the root to catch symlinked intermediate folders.
+            string? dir = Path.GetDirectoryName(fullCandidate);
+            while (!string.IsNullOrEmpty(dir) && dir.Length > normalizedRoot.Length)
+            {
+                if (Directory.Exists(dir))
+                {
+                    FileSystemInfo? dirTarget = Directory.ResolveLinkTarget(dir, returnFinalTarget: true);
+                    if (dirTarget is not null)
+                    {
+                        string realDir = Path.GetFullPath(dirTarget.FullName);
+                        if (!IsInsideRoot(realDir, effectiveRoot, effectiveRootWithSep)
+                            && !IsInsideRoot(realDir, normalizedRoot, rootWithSeparator))
+                        {
+                            return false;
+                        }
+                    }
+                }
 
-        return true;
+                dir = Path.GetDirectoryName(dir);
+            }
+
+            failureReason = SafePathFailureReason.None;
+            return true;
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            failureReason = SafePathFailureReason.AccessDenied;
+            logger?.LogWarning(ex, "Rejected path '{Path}' because link target resolution was denied.", fullCandidate);
+            return false;
+        }
+        catch (IOException ex)
+        {
+            failureReason = (ex.HResult & 0xFFFF) == 5
+                ? SafePathFailureReason.AccessDenied
+                : SafePathFailureReason.InvalidOrTraversal;
+            logger?.LogWarning(ex, "Rejected path '{Path}' because link target resolution failed with I/O error.", fullCandidate);
+            return false;
+        }
     }
 
     private static string ResolveRealDirectory(string dir)

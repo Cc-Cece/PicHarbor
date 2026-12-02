@@ -15,7 +15,9 @@ public sealed record LibraryRoot(
     bool HasArchive = false,
     bool IsPrimary = false,
     bool IsSystemDrive = false,
-    bool IsUserAdded = false);
+    bool IsUserAdded = false,
+    bool IsInaccessible = false,
+    string AccessState = "empty");
 
 /// <summary>
 /// Platform volume/drive discovery seam mirroring <see cref="LibraryStorageService.DiscoverVolumes"/>.
@@ -162,7 +164,7 @@ public sealed class LibraryRootRegistry
             }
 
             (long total, long free) = discovery.QuerySpace(fullPath);
-            bool hasArchive = File.Exists(TransferJournal.ResolveDatabasePath(fullPath));
+            (bool hasArchive, bool isInaccessible, string accessState) = ProbeRootAccess(fullPath);
             AddIfUnique(new LibraryRoot(
                 Id: id,
                 Name: name,
@@ -174,7 +176,9 @@ public sealed class LibraryRootRegistry
                 HasArchive: hasArchive,
                 IsPrimary: false,
                 IsSystemDrive: false,
-                IsUserAdded: false));
+                IsUserAdded: false,
+                IsInaccessible: isInaccessible,
+                AccessState: accessState));
             explicitIdx++;
         }
 
@@ -190,6 +194,7 @@ public sealed class LibraryRootRegistry
                     string name = string.IsNullOrWhiteSpace(vol.VolumeLabel)
                         ? vol.DriveLetter
                         : $"{vol.DriveLetter} ({vol.VolumeLabel})";
+                    (bool hasArchive, bool isInaccessible, string accessState) = ProbeRootAccess(vol.RootPath, vol.HasExistingLibrary);
                     AddIfUnique(new LibraryRoot(
                         Id: id,
                         Name: name,
@@ -198,10 +203,12 @@ public sealed class LibraryRootRegistry
                         DriveLetter: vol.DriveLetter,
                         TotalBytes: vol.TotalBytes,
                         AvailableFreeBytes: vol.AvailableFreeBytes,
-                        HasArchive: vol.HasExistingLibrary,
+                        HasArchive: hasArchive,
                         IsPrimary: false,
                         IsSystemDrive: vol.IsSystemDrive,
-                        IsUserAdded: false));
+                        IsUserAdded: false,
+                        IsInaccessible: isInaccessible,
+                        AccessState: accessState));
                 }
             }
             else if (persisted.ConfiguredRoots is not { Count: > 0 })
@@ -211,7 +218,7 @@ public sealed class LibraryRootRegistry
                 {
                     string archivePath = ResolveArchivePathForStorageRoot(home);
                     (long total, long free) = discovery.QuerySpace(home);
-                    bool hasArchive = File.Exists(TransferJournal.ResolveDatabasePath(archivePath));
+                    (bool hasArchive, bool isInaccessible, string accessState) = ProbeRootAccess(archivePath);
                     AddIfUnique(new LibraryRoot(
                         Id: "home",
                         Name: "Home",
@@ -223,7 +230,9 @@ public sealed class LibraryRootRegistry
                         HasArchive: hasArchive,
                         IsPrimary: false,
                         IsSystemDrive: true,
-                        IsUserAdded: false));
+                        IsUserAdded: false,
+                        IsInaccessible: isInaccessible,
+                        AccessState: accessState));
                 }
             }
         }
@@ -239,7 +248,7 @@ public sealed class LibraryRootRegistry
             string storageRoot = Path.GetFullPath(cfg.Path.Trim());
             string archivePath = ResolveArchivePathForStorageRoot(storageRoot);
             (long total, long free) = discovery.QuerySpace(storageRoot);
-            bool hasArchive = File.Exists(TransferJournal.ResolveDatabasePath(archivePath));
+            (bool hasArchive, bool isInaccessible, string accessState) = ProbeRootAccess(archivePath);
             AddIfUnique(new LibraryRoot(
                 Id: cfg.Id,
                 Name: cfg.Name,
@@ -251,10 +260,12 @@ public sealed class LibraryRootRegistry
                 HasArchive: hasArchive,
                 IsPrimary: false,
                 IsSystemDrive: false,
-                IsUserAdded: true));
+                IsUserAdded: true,
+                IsInaccessible: isInaccessible,
+                AccessState: accessState));
         }
 
-        // Determine primary root: persisted choice > first existing archive > first discovered root
+        // Determine primary root: persisted choice > first existing archive > first inaccessible archive > first discovered root
         int primaryIndex = -1;
         if (!string.IsNullOrWhiteSpace(desiredPrimary))
         {
@@ -264,6 +275,11 @@ public sealed class LibraryRootRegistry
         if (primaryIndex < 0)
         {
             primaryIndex = discovered.FindIndex(r => r.HasArchive);
+        }
+
+        if (primaryIndex < 0)
+        {
+            primaryIndex = discovered.FindIndex(r => r.IsInaccessible);
         }
 
         if (primaryIndex < 0 && discovered.Count > 0)
@@ -347,6 +363,24 @@ public sealed class LibraryRootRegistry
 
         Refresh();
         return (true, null);
+    }
+
+    private static (bool HasArchive, bool IsInaccessible, string AccessState) ProbeRootAccess(
+        string rootPath,
+        bool discoveryReportedArchive = false)
+    {
+        TransferJournal.ArchiveAccessState probed = TransferJournal.ProbeArchiveAccess(rootPath);
+        if (probed == TransferJournal.ArchiveAccessState.Inaccessible)
+        {
+            return (false, true, "inaccessible");
+        }
+
+        if (probed == TransferJournal.ArchiveAccessState.Accessible || discoveryReportedArchive)
+        {
+            return (true, false, "accessible");
+        }
+
+        return (false, false, "empty");
     }
 
     public static string ResolveArchivePathForStorageRoot(string storageRoot)

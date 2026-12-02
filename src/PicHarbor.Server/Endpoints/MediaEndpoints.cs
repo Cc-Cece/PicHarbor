@@ -19,6 +19,7 @@ public static class MediaEndpoints
             string? size,
             LibraryRootRegistry registry,
             ServerThumbnailService thumbnails,
+            ILoggerFactory loggerFactory,
             HttpContext context,
             CancellationToken ct) =>
         {
@@ -27,13 +28,24 @@ public static class MediaEndpoints
                 return ApiError.Result(StatusCodes.Status404NotFound, "LIBRARY_NOT_FOUND", $"Library '{libraryId}' not found.");
             }
 
+            if (root!.IsInaccessible)
+            {
+                return ApiError.Result(StatusCodes.Status403Forbidden, "ARCHIVE_INACCESSIBLE", "Archive directory is inaccessible (it may be locked by PicHarbor Vault).");
+            }
+
             if (!ThumbnailPreset.TryResolve(size, out int maxDimension))
             {
                 return ApiError.Result(StatusCodes.Status400BadRequest, "INVALID_THUMBNAIL_SIZE", "Supported thumbnail sizes are: sm, md, lg, xl.");
             }
 
-            if (!SafePathGuard.TryResolveInsideRoot(root!.RootPath, relativePath, out string resolvedPath))
+            ILogger logger = loggerFactory.CreateLogger("PicHarbor.Server.MediaEndpoints");
+            if (!SafePathGuard.TryResolveInsideRoot(root.RootPath, relativePath, out string resolvedPath, out SafePathFailureReason failureReason, logger))
             {
+                if (failureReason == SafePathFailureReason.AccessDenied)
+                {
+                    return ApiError.Result(StatusCodes.Status403Forbidden, "ARCHIVE_INACCESSIBLE", "Access to the requested media path was denied.");
+                }
+
                 return ApiError.Result(StatusCodes.Status400BadRequest, "PATH_TRAVERSAL_REJECTED", "Invalid or out-of-root thumbnail path.");
             }
 
@@ -47,9 +59,16 @@ public static class MediaEndpoints
             {
                 cached = await thumbnails.GetOrCreateAsync(resolvedPath, maxDimension, ct);
             }
+            catch (UnauthorizedAccessException ex)
+            {
+                logger.LogWarning(ex, "Thumbnail generation denied for '{Path}'.", resolvedPath);
+                return ApiError.Result(StatusCodes.Status403Forbidden, "ARCHIVE_INACCESSIBLE", "Access to the requested media file was denied.");
+            }
             catch (UnsupportedMediaException ex)
             {
-                return ApiError.Result(StatusCodes.Status415UnsupportedMediaType, "UNSUPPORTED_MEDIA", ex.Message);
+                string code = ex.ErrorCode ?? "UNSUPPORTED_MEDIA";
+                context.Response.Headers["X-PicHarbor-Error-Code"] = code;
+                return ApiError.Result(StatusCodes.Status415UnsupportedMediaType, code, ex.Message);
             }
 
             context.Response.Headers[HeaderNames.CacheControl] = "private, max-age=3600";
@@ -69,6 +88,7 @@ public static class MediaEndpoints
             string? compat,
             LibraryRootRegistry registry,
             VideoTranscodeService transcodeService,
+            ILoggerFactory loggerFactory,
             HttpContext context,
             CancellationToken ct) =>
         {
@@ -77,8 +97,19 @@ public static class MediaEndpoints
                 return ApiError.Result(StatusCodes.Status404NotFound, "LIBRARY_NOT_FOUND", $"Library '{libraryId}' not found.");
             }
 
-            if (!SafePathGuard.TryResolveInsideRoot(root!.RootPath, relativePath, out string resolvedPath))
+            if (root!.IsInaccessible)
             {
+                return ApiError.Result(StatusCodes.Status403Forbidden, "ARCHIVE_INACCESSIBLE", "Archive directory is inaccessible (it may be locked by PicHarbor Vault).");
+            }
+
+            ILogger logger = loggerFactory.CreateLogger("PicHarbor.Server.MediaEndpoints");
+            if (!SafePathGuard.TryResolveInsideRoot(root.RootPath, relativePath, out string resolvedPath, out SafePathFailureReason failureReason, logger))
+            {
+                if (failureReason == SafePathFailureReason.AccessDenied)
+                {
+                    return ApiError.Result(StatusCodes.Status403Forbidden, "ARCHIVE_INACCESSIBLE", "Access to the requested media path was denied.");
+                }
+
                 return ApiError.Result(StatusCodes.Status400BadRequest, "PATH_TRAVERSAL_REJECTED", "Invalid or out-of-root stream path.");
             }
 
@@ -91,25 +122,33 @@ public static class MediaEndpoints
             string servePath = resolvedPath;
             string contentType = ResolveContentType(resolvedPath);
 
-            if (string.Equals(compat, "h264", StringComparison.OrdinalIgnoreCase))
+            try
             {
-                CachedVideo cached = await transcodeService.GetH264CompatAsync(resolvedPath, contentType, ct);
-                servePath = cached.FilePath;
-                contentType = cached.ContentType;
-                info = new FileInfo(servePath);
+                if (string.Equals(compat, "h264", StringComparison.OrdinalIgnoreCase))
+                {
+                    CachedVideo cached = await transcodeService.GetH264CompatAsync(resolvedPath, contentType, ct);
+                    servePath = cached.FilePath;
+                    contentType = cached.ContentType;
+                    info = new FileInfo(servePath);
+                }
+
+                (DateTimeOffset lastModifiedUtc, EntityTagHeaderValue entityTag) = ComputeFileValidators(info);
+
+                context.Response.Headers[HeaderNames.CacheControl] = "private, max-age=3600";
+                context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+
+                return Results.File(
+                    servePath,
+                    contentType: contentType,
+                    lastModified: lastModifiedUtc,
+                    entityTag: entityTag,
+                    enableRangeProcessing: true);
             }
-
-            (DateTimeOffset lastModifiedUtc, EntityTagHeaderValue entityTag) = ComputeFileValidators(info);
-
-            context.Response.Headers[HeaderNames.CacheControl] = "private, max-age=3600";
-            context.Response.Headers["X-Content-Type-Options"] = "nosniff";
-
-            return Results.File(
-                servePath,
-                contentType: contentType,
-                lastModified: lastModifiedUtc,
-                entityTag: entityTag,
-                enableRangeProcessing: true);
+            catch (UnauthorizedAccessException ex)
+            {
+                logger.LogWarning(ex, "Stream access denied for '{Path}'.", resolvedPath);
+                return ApiError.Result(StatusCodes.Status403Forbidden, "ARCHIVE_INACCESSIBLE", "Access to the requested media file was denied.");
+            }
         });
 
         return endpoints;

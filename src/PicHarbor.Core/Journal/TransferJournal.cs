@@ -155,6 +155,99 @@ public sealed partial class TransferJournal : IDisposable
         catch { connection.Dispose(); throw; }
     }
 
+    public enum ArchiveAccessState
+    {
+        NotFound,
+        Accessible,
+        Inaccessible
+    }
+
+    /// <summary>
+    /// Probes whether an archive root and its database are accessible, missing, or exist but are
+    /// denied to the current process (for example when locked by PicHarbor Vault ACLs).
+    /// Unlike <see cref="File.Exists"/>, this method does not swallow <see cref="UnauthorizedAccessException"/>.
+    /// </summary>
+    public static ArchiveAccessState ProbeArchiveAccess(string destinationRoot)
+    {
+        if (string.IsNullOrWhiteSpace(destinationRoot))
+        {
+            return ArchiveAccessState.NotFound;
+        }
+
+        string extendedRoot = LongPath.ToExtended(destinationRoot);
+        try
+        {
+            using var rootEnumerator = System.IO.Directory.EnumerateFileSystemEntries(extendedRoot).GetEnumerator();
+            _ = rootEnumerator.MoveNext();
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return ArchiveAccessState.Inaccessible;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return ArchiveAccessState.NotFound;
+        }
+        catch (IOException ex) when ((ex.HResult & 0xFFFF) == 5)
+        {
+            return ArchiveAccessState.Inaccessible;
+        }
+        catch (IOException)
+        {
+            return ArchiveAccessState.NotFound;
+        }
+
+        string extendedMetaDir = LongPath.ToExtended(Path.Combine(destinationRoot, MetadataFolderName));
+        try
+        {
+            using var metaEnumerator = System.IO.Directory.EnumerateFileSystemEntries(extendedMetaDir).GetEnumerator();
+            _ = metaEnumerator.MoveNext();
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return ArchiveAccessState.Inaccessible;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            // Legacy archive may keep picharbor.db directly in destinationRoot.
+        }
+        catch (IOException ex) when ((ex.HResult & 0xFFFF) == 5)
+        {
+            return ArchiveAccessState.Inaccessible;
+        }
+        catch (IOException)
+        {
+        }
+
+        string databasePath = ResolveDatabasePath(destinationRoot);
+        string extendedDatabasePath = LongPath.ToExtended(databasePath);
+        try
+        {
+            using var fs = new FileStream(extendedDatabasePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            return ArchiveAccessState.Accessible;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return ArchiveAccessState.Inaccessible;
+        }
+        catch (FileNotFoundException)
+        {
+            return ArchiveAccessState.NotFound;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return ArchiveAccessState.NotFound;
+        }
+        catch (IOException ex) when ((ex.HResult & 0xFFFF) == 5)
+        {
+            return ArchiveAccessState.Inaccessible;
+        }
+        catch (IOException)
+        {
+            return ArchiveAccessState.NotFound;
+        }
+    }
+
     /// <summary>
     /// Opens an existing journal at <c>&lt;destinationRoot&gt;/picharbor.db</c> <b>read-only</b> for
     /// inspection (e.g. the <c>status</c> verb). The database is never created, migrated, or written
@@ -163,16 +256,23 @@ public sealed partial class TransferJournal : IDisposable
     /// <param name="destinationRoot">The destination root directory containing an existing database.</param>
     /// <returns>An open read-only journal. The caller owns and disposes it.</returns>
     /// <exception cref="FileNotFoundException">Thrown when no database exists at the destination.</exception>
+    /// <exception cref="UnauthorizedAccessException">Thrown when the archive directory or database exists but access is denied.</exception>
     public static TransferJournal OpenReadOnly(string destinationRoot)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(destinationRoot);
+
+        ArchiveAccessState access = ProbeArchiveAccess(destinationRoot);
+        if (access == ArchiveAccessState.Inaccessible)
+        {
+            throw new UnauthorizedAccessException($"Access to PicHarbor archive at '{destinationRoot}' was denied.");
+        }
 
         string databasePath = ResolveDatabasePath(destinationRoot);
         // Probe and open through the \\?\ long-path prefix: a non-prefixed File.Exists on a > 260-char
         // path silently returns false (so status would wrongly report "no archive"), and the SQLite open
         // would otherwise crash on a deep destination (R6 / #39).
         string extendedDatabasePath = LongPath.ToExtended(databasePath);
-        if (!File.Exists(extendedDatabasePath))
+        if (access == ArchiveAccessState.NotFound || !File.Exists(extendedDatabasePath))
         {
             throw new FileNotFoundException("No PicHarbor database found.", databasePath);
         }
