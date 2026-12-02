@@ -526,6 +526,13 @@ public static class LibraryEndpoints
             return ApiError.Result(StatusCodes.Status404NotFound, "DATABASE_NOT_FOUND", "Library catalog database not found.");
         }
 
+        // Unified catalog rows span every storage root of the library; the gallery
+        // is scoped to the selected root, so keep only that root's rows (media and
+        // thumbnail endpoints resolve under the selected root).
+        rows = rows
+            .Where(r => string.IsNullOrEmpty(r.ArchiveRoot) || SameRootPath(r.ArchiveRoot, root.RootPath))
+            .ToList();
+
         SearchViewCategory viewCategory = ParseCategory(category);
         SearchSortMode sortMode = ParseSortMode(sort);
         IReadOnlySet<string>? pendingKeys = viewCategory == SearchViewCategory.PendingTransfer
@@ -626,6 +633,12 @@ public static class LibraryEndpoints
             "camera" => SearchSortMode.Camera,
             _ => SearchSortMode.Captured
         };
+
+    private static bool SameRootPath(string a, string b) =>
+        string.Equals(
+            a.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+            b.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+            StringComparison.OrdinalIgnoreCase);
 
     private static string NormalizeRelative(string path) =>
         path.Replace('\\', '/').TrimStart('/');

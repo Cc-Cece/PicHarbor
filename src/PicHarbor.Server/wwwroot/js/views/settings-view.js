@@ -872,24 +872,24 @@ export function initSettingsView() {
       toolSyncFoldersList.innerHTML = `<div class="muted">${t("SyncFoldersEmpty")}</div>`;
       return;
     }
-    const primaryFolder = items.find((i) => i.isCurrent)?.folderPath || items[0]?.folderPath || "";
+    const primaryFolder = items.find((i) => i.isCurrent)?.folder || items[0]?.folder || "";
     for (const item of items) {
       const row = document.createElement("div");
       row.className = "wireless-offer-row";
       const title = document.createElement("div");
       title.className = "mono";
-      title.textContent = `${item.folderPath} (${item.fileCount ?? 0})`;
+      title.textContent = `${item.folder} (${item.fileCount ?? 0})`;
       const btns = document.createElement("div");
       btns.className = "action-row";
 
-      if (!item.isCurrent && primaryFolder && primaryFolder !== item.folderPath) {
+      if (!item.isCurrent && primaryFolder && primaryFolder !== item.folder) {
         const mergeBtn = document.createElement("button");
         mergeBtn.type = "button";
         mergeBtn.className = "tool-btn primary";
         mergeBtn.textContent = t("BtnMerge");
         mergeBtn.addEventListener("click", () => {
           runCommand(mergeBtn, async () => {
-            await toolsApi.mergeSyncFolder(item.folderPath, primaryFolder);
+            await toolsApi.mergeSyncFolder(item.folder, primaryFolder);
             setInlineStatus(toolSyncFoldersStatus, t("SyncFolderMergedDone"), "ok");
             toolSyncFoldersScanBtn?.click();
           }, (err) => setInlineStatus(toolSyncFoldersStatus, err.message || tError(err.code), "err"));
@@ -903,7 +903,7 @@ export function initSettingsView() {
       cleanBtn.textContent = t("BtnCleanup");
       cleanBtn.addEventListener("click", () => {
         runCommand(cleanBtn, async () => {
-          await toolsApi.cleanupSyncFolder(item.folderPath);
+          await toolsApi.cleanupSyncFolder(item.folder);
           setInlineStatus(toolSyncFoldersStatus, t("SyncFolderCleanedDone"), "ok");
           toolSyncFoldersScanBtn?.click();
         }, (err) => setInlineStatus(toolSyncFoldersStatus, err.message || tError(err.code), "err"));
@@ -915,7 +915,7 @@ export function initSettingsView() {
       ignoreBtn.textContent = t("BtnIgnore");
       ignoreBtn.addEventListener("click", () => {
         runCommand(ignoreBtn, async () => {
-          await toolsApi.ignoreSyncFolder(store.primaryRootId, item.folderPath);
+          await toolsApi.ignoreSyncFolder(store.primaryRootId, item.folder);
           setInlineStatus(toolSyncFoldersStatus, t("SyncFolderIgnoredDone"), "ok");
           toolSyncFoldersScanBtn?.click();
         }, (err) => setInlineStatus(toolSyncFoldersStatus, err.message || tError(err.code), "err"));
