@@ -321,12 +321,6 @@ export function initSettingsView() {
     if (prefReadTimeoutVal) prefReadTimeoutVal.textContent = `${p.readTimeoutSeconds ?? 30}s`;
     if (prefPreventSleep) prefPreventSleep.checked = p.preventSleepDuringTransfer !== false;
     renderRangeReadouts();
-
-    prefFtpHost.value = p.androidFtpHost || "";
-    prefFtpPort.value = String(p.androidFtpPort ?? 2121);
-    prefFtpUser.value = p.androidFtpUser || "";
-    prefFtpPass.value = "";
-    prefFtpPass.placeholder = p.androidFtpHasPassword ? t("PasswordSavedPlaceholder") : "";
   }
 
   function renderLangAndTheme() {
@@ -442,26 +436,10 @@ export function initSettingsView() {
     savePref({ googlePhotosAutoRetryAttempts: Number(prefGpRetry.value) }, gpPrefStatus)
   );
 
-  // Android FTP defaults
-  ftpForm.addEventListener("submit", (e) => {
-    e.preventDefault();
-    runCommand(
-      ftpSaveBtn,
-      async () => {
-        const patch = {
-          androidFtpHost: prefFtpHost.value.trim(),
-          androidFtpPort: Number(prefFtpPort.value) || 2121,
-          androidFtpUser: prefFtpUser.value.trim()
-        };
-        if (prefFtpPass.value !== "") {
-          patch.androidFtpPassword = prefFtpPass.value;
-        }
-        await store.updatePreferences(patch);
-        setInlineStatus(ftpStatus, t("ToastSaved"), "ok");
-      },
-      (err) => setInlineStatus(ftpStatus, tError(err.code), "err")
-    );
-  });
+  // Android FTP card was removed from Settings (aligned with WPF; params live on Sync/Backup).
+  if (ftpForm) {
+    ftpForm.addEventListener("submit", (e) => e.preventDefault());
+  }
 
   // Security: change password
   changePwdForm.addEventListener("submit", (e) => {
@@ -746,7 +724,10 @@ export function initSettingsView() {
       try {
         if (enabled) await wirelessApi.start();
         else await wirelessApi.stop();
-      } catch (_) {}
+        setInlineStatus(settingsWirelessStatus, enabled ? t("WirelessListening") : t("WirelessStopped"), "ok");
+      } catch (err) {
+        setInlineStatus(settingsWirelessStatus, err?.message || tError(err?.code), "err");
+      }
     });
   }
 
@@ -765,7 +746,7 @@ export function initSettingsView() {
 
   if (settingsOpenPrimaryRootBtn) {
     settingsOpenPrimaryRootBtn.addEventListener("click", () => {
-      const root = store.getPrimaryRoot();
+      const root = store.primaryRoot;
       if (!root?.rootPath) return;
       fsApi.reveal(root.rootPath).catch((err) => showToast(err.message || tError(err.code), "err"));
     });
@@ -876,17 +857,43 @@ export function initSettingsView() {
     for (const item of items) {
       const row = document.createElement("div");
       row.className = "wireless-offer-row";
-      const title = document.createElement("div");
-      title.className = "mono";
-      title.textContent = `${item.folder} (${item.fileCount ?? 0})`;
+      const info = document.createElement("div");
+      info.className = "stack";
+      info.style.gap = "2px";
+
+      const statusKey = item.isCurrent
+        ? "SyncFolderStatusCurrent"
+        : (item.fileCount ?? 0) === 0
+          ? "SyncFolderStatusEmpty"
+          : (item.missingCount ?? 0) === 0
+            ? "SyncFolderStatusMerged"
+            : "SyncFolderStatusMergeable";
+      const header = document.createElement("div");
+      header.innerHTML = `<strong style="color:${item.isCurrent ? "var(--ok)" : "var(--warn)"}">${t(statusKey)}</strong> <span class="muted-text" style="margin-left:8px">${item.deviceName || "-"}</span>`;
+
+      const pathLine = document.createElement("div");
+      pathLine.className = "mono";
+      pathLine.style.fontSize = "12px";
+      pathLine.textContent = item.folder || "";
+
+      const summaryLine = document.createElement("div");
+      summaryLine.className = "muted-text";
+      summaryLine.style.fontSize = "12px";
+      const countPart = `${Number(item.fileCount ?? 0).toLocaleString()} · ${formatBytes(item.totalSize ?? 0)}`;
+      const mergePart = item.isCurrent
+        ? ""
+        : `  ${t("FmtSyncItemMergeInfo", item.equivalentCount ?? 0, item.fileCount ?? 0, item.missingCount ?? 0)}`;
+      summaryLine.textContent = countPart + mergePart;
+
+      info.append(header, pathLine, summaryLine);
       const btns = document.createElement("div");
       btns.className = "action-row";
 
-      if (!item.isCurrent && primaryFolder && primaryFolder !== item.folder) {
+      if (!item.isCurrent && primaryFolder && primaryFolder !== item.folder && (item.missingCount ?? 0) > 0) {
         const mergeBtn = document.createElement("button");
         mergeBtn.type = "button";
         mergeBtn.className = "tool-btn primary";
-        mergeBtn.textContent = t("BtnMerge");
+        mergeBtn.textContent = t("SettingsBtnSyncMerge");
         mergeBtn.addEventListener("click", () => {
           runCommand(mergeBtn, async () => {
             await toolsApi.mergeSyncFolder(item.folder, primaryFolder);
@@ -897,32 +904,35 @@ export function initSettingsView() {
         btns.appendChild(mergeBtn);
       }
 
-      const cleanBtn = document.createElement("button");
-      cleanBtn.type = "button";
-      cleanBtn.className = "tool-btn danger";
-      cleanBtn.textContent = t("BtnCleanup");
-      cleanBtn.addEventListener("click", () => {
-        runCommand(cleanBtn, async () => {
-          await toolsApi.cleanupSyncFolder(item.folder);
-          setInlineStatus(toolSyncFoldersStatus, t("SyncFolderCleanedDone"), "ok");
-          toolSyncFoldersScanBtn?.click();
-        }, (err) => setInlineStatus(toolSyncFoldersStatus, err.message || tError(err.code), "err"));
-      });
+      if (!item.isCurrent) {
+        const cleanBtn = document.createElement("button");
+        cleanBtn.type = "button";
+        cleanBtn.className = "tool-btn danger";
+        cleanBtn.textContent = t("SettingsBtnSyncCleanup");
+        cleanBtn.addEventListener("click", () => {
+          runCommand(cleanBtn, async () => {
+            await toolsApi.cleanupSyncFolder(item.folder);
+            setInlineStatus(toolSyncFoldersStatus, t("SyncFolderCleanedDone"), "ok");
+            toolSyncFoldersScanBtn?.click();
+          }, (err) => setInlineStatus(toolSyncFoldersStatus, err.message || tError(err.code), "err"));
+        });
 
-      const ignoreBtn = document.createElement("button");
-      ignoreBtn.type = "button";
-      ignoreBtn.className = "tool-btn";
-      ignoreBtn.textContent = t("BtnIgnore");
-      ignoreBtn.addEventListener("click", () => {
-        runCommand(ignoreBtn, async () => {
-          await toolsApi.ignoreSyncFolder(store.primaryRootId, item.folder);
-          setInlineStatus(toolSyncFoldersStatus, t("SyncFolderIgnoredDone"), "ok");
-          toolSyncFoldersScanBtn?.click();
-        }, (err) => setInlineStatus(toolSyncFoldersStatus, err.message || tError(err.code), "err"));
-      });
+        const ignoreBtn = document.createElement("button");
+        ignoreBtn.type = "button";
+        ignoreBtn.className = "tool-btn";
+        ignoreBtn.textContent = t("SettingsBtnSyncIgnore");
+        ignoreBtn.addEventListener("click", () => {
+          runCommand(ignoreBtn, async () => {
+            await toolsApi.ignoreSyncFolder(store.primaryRootId, item.folder);
+            setInlineStatus(toolSyncFoldersStatus, t("SyncFolderIgnoredDone"), "ok");
+            toolSyncFoldersScanBtn?.click();
+          }, (err) => setInlineStatus(toolSyncFoldersStatus, err.message || tError(err.code), "err"));
+        });
 
-      btns.append(cleanBtn, ignoreBtn);
-      row.append(title, btns);
+        btns.append(cleanBtn, ignoreBtn);
+      }
+
+      row.append(info, btns);
       toolSyncFoldersList.appendChild(row);
     }
   }
@@ -1123,7 +1133,7 @@ export function initSettingsView() {
     if (settingsOpenPrimaryRootBtn) settingsOpenPrimaryRootBtn.classList.toggle("hidden", !localFs || !store.primaryRootId);
     if (settingsIncludeLibraryBrowseBtn) settingsIncludeLibraryBrowseBtn.classList.toggle("hidden", !localFs);
     if (settingsCrossDriveSummary) {
-      const archiveCount = (store.roots || []).filter((r) => r.hasArchive).length;
+      const archiveCount = (store.settings.roots || []).filter((r) => r.hasArchive).length;
       if (archiveCount > 1) {
         setInlineStatus(settingsCrossDriveSummary, t("CrossDriveSummaryFormat", archiveCount), "ok");
       } else {

@@ -144,23 +144,20 @@
         <!-- SETTINGS 0: BACKUP -->
         <div class="settings-section" id="settings-sec-backup">
           <div class="card">
-            <div class="card-head" data-i18n="SettingsCardWireless"></div>
+            <div class="card-head" data-i18n="WirelessCardTitle"></div>
             <div class="card-body stack">
               <label class="check-row">
                 <input type="checkbox" id="prefWirelessReceiveEnabled" />
-                <span data-i18n="SettingsWirelessReceiveOption"></span>
+                <span data-i18n="WirelessEnabledLabel"></span>
               </label>
-              <div class="action-row">
-                <button type="button" class="tool-btn" id="settingsWriteIphoneIdentityBtn" data-i18n="BtnWriteIphoneIdentity"></button>
-                <span class="inline-status hidden" id="settingsWirelessStatus"></span>
-              </div>
+              <span class="inline-status hidden" id="settingsWirelessStatus"></span>
             </div>
           </div>
 
           <div class="card">
             <div class="card-head card-head-row">
               <span data-i18n="SettingsCardBackupLocation"></span>
-              <button type="button" class="tool-btn hidden" id="settingsOpenPrimaryRootBtn" data-i18n="BtnOpenFolder"></button>
+              <button type="button" class="tool-btn hidden" id="settingsOpenPrimaryRootBtn" data-i18n="SettingsBtnOpenFolder"></button>
             </div>
             <div class="card-body stack">
               <div class="inline-status hidden" id="settingsCrossDriveSummary"></div>
@@ -189,58 +186,72 @@
               <div class="inline-form">
                 <input id="settingsIncludeLibraryPath" type="text" class="field-input mono grow" data-i18n-placeholder="FieldIncludeLibraryPath" />
                 <button type="button" class="tool-btn hidden" id="settingsIncludeLibraryBrowseBtn" data-i18n="BtnBrowse"></button>
-                <button type="button" class="tool-btn" id="settingsIncludeLibraryBtn" data-i18n="BtnIncludeLibrary"></button>
+                <button type="button" class="tool-btn" id="settingsIncludeLibraryBtn" data-i18n="LibraryIncludeButton"></button>
               </div>
               <div class="inline-status hidden" id="settingsIncludeLibraryStatus"></div>
             </div>
           </div>
 
-          <div class="card">
-            <div class="card-head" data-i18n="SettingsCardSubdirConfig"></div>
-            <div class="card-body stack">
-              <label class="check-row">
-                <input type="checkbox" id="prefGroupByDevice" />
-                <span data-i18n="SettingsSubdirDeviceOption"></span>
-              </label>
+          <details class="pcl-expander">
+            <summary><span data-i18n="SettingsAdvancedTitle"></span><svg class="pcl-icon sm pcl-chevron" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-chevron-down"></use></svg></summary>
+            <div class="expander-body stack">
+              <div class="card">
+                <div class="card-head" data-i18n="WirelessIphoneCard"></div>
+                <div class="card-body stack">
+                  <div class="action-row">
+                    <button type="button" class="tool-btn" id="settingsWriteIphoneIdentityBtn" data-i18n="WirelessWriteIphone"></button>
+                  </div>
+                </div>
+              </div>
 
-              <div class="form-row">
-                <label for="prefOrganizeScheme" data-i18n="SettingsLabelOrganizeFormat"></label>
-                <select id="prefOrganizeScheme" class="field-select">
-                  <option value="month">month (YYYY-MM)</option>
-                  <option value="year-month">year-month (YYYY/YYYY-MM)</option>
-                  <option value="year">year (YYYY)</option>
-                  <option value="day">day (YYYY-MM-DD)</option>
-                  <option value="flat" data-i18n="SchemeFlatFolder"></option>
-                </select>
+              <div class="card">
+                <div class="card-head" data-i18n="SettingsCardBackupSafety"></div>
+                <div class="card-body stack">
+                  <label class="check-row">
+                    <input type="checkbox" id="prefRebackupDeleted" />
+                    <span data-i18n="RebackupDeletedOption"></span>
+                  </label>
+
+                  <div class="radio-stack">
+                    <label class="check-row">
+                      <input type="radio" name="prefVerificationMode" value="fast" />
+                      <span data-i18n="FastBackupOption"></span>
+                    </label>
+                    <label class="check-row">
+                      <input type="radio" name="prefVerificationMode" value="normal" />
+                      <span data-i18n="NormalBackupOption"></span>
+                    </label>
+                    <label class="check-row">
+                      <input type="radio" name="prefVerificationMode" value="strict" />
+                      <span data-i18n="StrictBackupOption"></span>
+                    </label>
+                  </div>
+                  <div class="inline-status hidden" id="settingsBackupPrefStatus"></div>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-head" data-i18n="SettingsCardSubdirConfig"></div>
+                <div class="card-body stack">
+                  <label class="check-row">
+                    <input type="checkbox" id="prefGroupByDevice" />
+                    <span data-i18n="SettingsSubdirDeviceOption"></span>
+                  </label>
+
+                  <div class="form-row">
+                    <label for="prefOrganizeScheme" data-i18n="SettingsLabelOrganizeFormat"></label>
+                    <select id="prefOrganizeScheme" class="field-select">
+                      <option value="month">month (YYYY-MM)</option>
+                      <option value="year-month">year-month (YYYY/YYYY-MM)</option>
+                      <option value="year">year (YYYY)</option>
+                      <option value="day">day (YYYY-MM-DD)</option>
+                      <option value="flat" data-i18n="SchemeFlatFolder"></option>
+                    </select>
+                  </div>
+                </div>
               </div>
             </div>
-          </div>
-
-          <div class="card">
-            <div class="card-head" data-i18n="SettingsCardBackupSafety"></div>
-            <div class="card-body stack">
-              <label class="check-row">
-                <input type="checkbox" id="prefRebackupDeleted" />
-                <span data-i18n="RebackupDeletedOption"></span>
-              </label>
-
-              <div class="radio-stack">
-                <label class="check-row">
-                  <input type="radio" name="prefVerificationMode" value="fast" />
-                  <span data-i18n="FastBackupOption"></span>
-                </label>
-                <label class="check-row">
-                  <input type="radio" name="prefVerificationMode" value="normal" />
-                  <span data-i18n="NormalBackupOption"></span>
-                </label>
-                <label class="check-row">
-                  <input type="radio" name="prefVerificationMode" value="strict" />
-                  <span data-i18n="StrictBackupOption"></span>
-                </label>
-              </div>
-              <div class="inline-status hidden" id="settingsBackupPrefStatus"></div>
-            </div>
-          </div>
+          </details>
         </div>
 
         <!-- SETTINGS 1: GALLERY & SELECTION -->
@@ -258,38 +269,43 @@
             </div>
           </div>
 
-          <div class="card">
-            <div class="card-head" data-i18n="SettingsCardSmartBinding"></div>
-            <div class="card-body stack">
-              <label class="check-row">
-                <input type="checkbox" id="prefAutoCompleteLivePair" />
-                <span data-i18n="SettingsLivePhotoPairOption"></span>
-              </label>
-              <label class="check-row">
-                <input type="checkbox" id="prefAutoCompleteAaeSidecar" />
-                <span data-i18n="SettingsAaeOption"></span>
-              </label>
-              <label class="check-row">
-                <input type="checkbox" id="prefAutoCompleteRawJpg" />
-                <span data-i18n="SettingsRawJpgOption"></span>
-              </label>
-              <div class="inline-status hidden" id="settingsGalleryPrefStatus"></div>
-            </div>
-          </div>
+          <details class="pcl-expander">
+            <summary><span data-i18n="SettingsAdvancedTitle"></span><svg class="pcl-icon sm pcl-chevron" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-chevron-down"></use></svg></summary>
+            <div class="expander-body stack">
+              <div class="card">
+                <div class="card-head" data-i18n="SettingsCardSmartBinding"></div>
+                <div class="card-body stack">
+                  <label class="check-row">
+                    <input type="checkbox" id="prefAutoCompleteLivePair" />
+                    <span data-i18n="SettingsLivePhotoPairOption"></span>
+                  </label>
+                  <label class="check-row">
+                    <input type="checkbox" id="prefAutoCompleteAaeSidecar" />
+                    <span data-i18n="SettingsAaeOption"></span>
+                  </label>
+                  <label class="check-row">
+                    <input type="checkbox" id="prefAutoCompleteRawJpg" />
+                    <span data-i18n="SettingsRawJpgOption"></span>
+                  </label>
+                  <div class="inline-status hidden" id="settingsGalleryPrefStatus"></div>
+                </div>
+              </div>
 
-          <div class="card">
-            <div class="card-head" data-i18n="ToolCardExifSync"></div>
-            <div class="card-body stack">
-              <label class="check-row">
-                <input type="checkbox" id="prefSyncExifMtime" />
-                <span data-i18n="ToolExifSyncMtimeLabel"></span>
-              </label>
-              <label class="check-row">
-                <input type="checkbox" id="prefSyncExifCtime" />
-                <span data-i18n="ToolExifSyncCtimeLabel"></span>
-              </label>
+              <div class="card">
+                <div class="card-head" data-i18n="SettingsCardTimeCalibration"></div>
+                <div class="card-body stack">
+                  <label class="check-row">
+                    <input type="checkbox" id="prefSyncExifMtime" />
+                    <span data-i18n="SettingsSyncLastWriteOption"></span>
+                  </label>
+                  <label class="check-row">
+                    <input type="checkbox" id="prefSyncExifCtime" />
+                    <span data-i18n="SettingsSyncCreationOption"></span>
+                  </label>
+                </div>
+              </div>
             </div>
-          </div>
+          </details>
         </div>
 
         <!-- SETTINGS 2: CLOUD SYNC & RESTORE -->
@@ -306,98 +322,73 @@
             </div>
           </div>
 
-          <div class="card">
-            <div class="card-head" data-i18n="SettingsCardGooglePhotosParams"></div>
-            <div class="card-body stack">
-              <div class="form-row">
-                <label for="prefGpQuality" data-i18n="SettingsQualityQuotaLabel"></label>
-                <select id="prefGpQuality" class="field-select">
-                  <option value="unlimited" data-i18n="QualityOriginalUnlimited"></option>
-                  <option value="original" data-i18n="QualityOriginalWithQuota"></option>
-                  <option value="storageSaver" data-i18n="QualityStorageSaver"></option>
-                </select>
-              </div>
-
-              <div class="form-row">
-                <label for="prefGpLiveStrategy" data-i18n="SettingsLiveStrategyLabel"></label>
-                <select id="prefGpLiveStrategy" class="field-select">
-                  <option value="motion" data-i18n="LiveStrategyMotion"></option>
-                  <option value="applePair" data-i18n="LiveStrategyApplePair"></option>
-                  <option value="appleReconcile" data-i18n="LiveStrategyAppleReconcile"></option>
-                </select>
-              </div>
-
-              <label class="check-row">
-                <input type="checkbox" id="prefGpSkipExisting" />
-                <span data-i18n="SettingsSkipExistingFilenamesOption"></span>
-              </label>
-
-              <div class="range-row">
-                <label for="prefGpThreads" data-i18n="SettingsConcurrentThreadsLabel"></label>
-                <input id="prefGpThreads" type="range" min="1" max="6" step="1" />
-                <span class="range-val" id="prefGpThreadsVal"></span>
-              </div>
-
-              <div class="range-row">
-                <label for="prefGpTimeout" data-i18n="SettingsRequestTimeoutLabel"></label>
-                <input id="prefGpTimeout" type="range" min="30" max="120" step="5" />
-                <span class="range-val" id="prefGpTimeoutVal"></span>
-              </div>
-
-              <div class="range-row">
-                <label for="prefGpRetry" data-i18n="SettingsAutoRetryLabel"></label>
-                <input id="prefGpRetry" type="range" min="1" max="5" step="1" />
-                <span class="range-val" id="prefGpRetryVal"></span>
-              </div>
-
-              <div class="inline-status hidden" id="settingsGpPrefStatus"></div>
-            </div>
-          </div>
-
-          <div class="card">
-            <div class="card-head" data-i18n="SettingsCardTimeoutSleep"></div>
-            <div class="card-body stack">
-              <div class="range-row">
-                <label for="prefReadTimeout" data-i18n="SettingsReadTimeoutLabel"></label>
-                <input id="prefReadTimeout" type="range" min="10" max="120" step="5" />
-                <span class="range-val" id="prefReadTimeoutVal"></span>
-              </div>
-              <label class="check-row">
-                <input type="checkbox" id="prefPreventSleep" />
-                <span data-i18n="SettingsPreventSleepOption"></span>
-              </label>
-            </div>
-          </div>
-
-          <div class="card">
-            <div class="card-head" data-i18n="CardAndroidFtpConn"></div>
-            <div class="card-body">
-              <form class="stack" id="settingsFtpForm">
-                <div class="grid-2">
-                  <div class="field-group">
-                    <label for="prefFtpHost" data-i18n="FieldHost"></label>
-                    <input id="prefFtpHost" type="text" class="field-input mono" placeholder="192.168.1.100" />
+          <details class="pcl-expander">
+            <summary><span data-i18n="SettingsAdvancedTitle"></span><svg class="pcl-icon sm pcl-chevron" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-chevron-down"></use></svg></summary>
+            <div class="expander-body stack">
+              <div class="card">
+                <div class="card-head" data-i18n="SettingsCardGooglePhotosParams"></div>
+                <div class="card-body stack">
+                  <div class="form-row">
+                    <label for="prefGpQuality" data-i18n="SettingsQualityQuotaLabel"></label>
+                    <select id="prefGpQuality" class="field-select">
+                      <option value="unlimited" data-i18n="QualityOriginalUnlimited"></option>
+                      <option value="original" data-i18n="QualityOriginalWithQuota"></option>
+                      <option value="storageSaver" data-i18n="QualityStorageSaver"></option>
+                    </select>
                   </div>
-                  <div class="field-group">
-                    <label for="prefFtpPort" data-i18n="FieldPort"></label>
-                    <input id="prefFtpPort" type="number" class="field-input mono" min="1" max="65535" value="2121" />
+
+                  <div class="form-row">
+                    <label for="prefGpLiveStrategy" data-i18n="SettingsLiveStrategyLabel"></label>
+                    <select id="prefGpLiveStrategy" class="field-select">
+                      <option value="motion" data-i18n="LiveStrategyMotion"></option>
+                      <option value="applePair" data-i18n="LiveStrategyApplePair"></option>
+                      <option value="appleReconcile" data-i18n="LiveStrategyAppleReconcile"></option>
+                    </select>
                   </div>
-                  <div class="field-group">
-                    <label for="prefFtpUser" data-i18n="FieldUsername"></label>
-                    <input id="prefFtpUser" type="text" class="field-input" autocomplete="off" />
+
+                  <label class="check-row">
+                    <input type="checkbox" id="prefGpSkipExisting" />
+                    <span data-i18n="SettingsSkipExistingFilenamesOption"></span>
+                  </label>
+
+                  <div class="range-row">
+                    <label for="prefGpThreads" data-i18n="SettingsConcurrentThreadsLabel"></label>
+                    <input id="prefGpThreads" type="range" min="1" max="6" step="1" />
+                    <span class="range-val" id="prefGpThreadsVal"></span>
                   </div>
-                  <div class="field-group">
-                    <label for="prefFtpPass" data-i18n="FieldPassword"></label>
-                    <input id="prefFtpPass" type="password" class="field-input" autocomplete="new-password" />
+
+                  <div class="range-row">
+                    <label for="prefGpTimeout" data-i18n="SettingsRequestTimeoutLabel"></label>
+                    <input id="prefGpTimeout" type="range" min="30" max="120" step="5" />
+                    <span class="range-val" id="prefGpTimeoutVal"></span>
                   </div>
+
+                  <div class="range-row">
+                    <label for="prefGpRetry" data-i18n="SettingsAutoRetryLabel"></label>
+                    <input id="prefGpRetry" type="range" min="1" max="5" step="1" />
+                    <span class="range-val" id="prefGpRetryVal"></span>
+                  </div>
+
+                  <div class="inline-status hidden" id="settingsGpPrefStatus"></div>
                 </div>
-                <div class="action-row">
-                  <button type="submit" class="tool-btn primary" id="prefFtpSaveBtn" data-i18n="BtnSave"></button>
-                  <span class="inline-status hidden" id="settingsFtpStatus"></span>
+              </div>
+
+              <div class="card">
+                <div class="card-head" data-i18n="SettingsCardTimeoutSleep"></div>
+                <div class="card-body stack">
+                  <div class="range-row">
+                    <label for="prefReadTimeout" data-i18n="SettingsDeviceTimeoutLabel"></label>
+                    <input id="prefReadTimeout" type="range" min="10" max="120" step="5" />
+                    <span class="range-val" id="prefReadTimeoutVal"></span>
+                  </div>
+                  <label class="check-row">
+                    <input type="checkbox" id="prefPreventSleep" />
+                    <span data-i18n="SettingsPreventSleepOption"></span>
+                  </label>
                 </div>
-              </form>
+              </div>
             </div>
-          </div>
+          </details>
         </div>
 
         <!-- SETTINGS 3: BUILT-IN TOOLS -->
@@ -442,7 +433,7 @@
             </div>
             <div class="card-body stack">
               <div class="inline-status hidden" id="toolMaintStatus"></div>
-              <div id="toolRecycledList"></div>
+              <div class="recycled-scroll-box" id="toolRecycledList"></div>
             </div>
           </div>
 

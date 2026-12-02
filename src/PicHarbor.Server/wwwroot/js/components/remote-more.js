@@ -428,7 +428,21 @@ export function createRemoteMoreController(container) {
     if (!currentPage) {
       const empty = document.createElement("div");
       empty.className = "card";
-      empty.innerHTML = `<div class="card-body muted">${t("MoreUnavailable")}</div>`;
+      const errBody = document.createElement("div");
+      errBody.className = "card-body stack";
+      const msg = document.createElement("div");
+      msg.className = "inline-status warn";
+      msg.textContent = lastErrorMessage || t("MoreUnavailable");
+      const retryRow = document.createElement("div");
+      retryRow.className = "action-row";
+      const retryBtn = document.createElement("button");
+      retryBtn.type = "button";
+      retryBtn.className = "tool-btn primary";
+      retryBtn.textContent = t("BtnRefresh");
+      retryBtn.addEventListener("click", () => runCommand(retryBtn, () => load(false)));
+      retryRow.appendChild(retryBtn);
+      errBody.append(msg, retryRow);
+      empty.appendChild(errBody);
       container.appendChild(empty);
       return;
     }
@@ -448,21 +462,26 @@ export function createRemoteMoreController(container) {
     container.appendChild(host);
   }
 
+  let lastErrorMessage = "";
+
   async function load(cached = false) {
     if (!container) return;
-    container.innerHTML = `<div class="card"><div class="card-body muted">${t("Loading")}</div></div>`;
+    lastErrorMessage = "";
+    container.innerHTML = `<div class="card"><div class="card-body" style="display:flex;align-items:center;gap:10px"><span class="pcl-spinner"></span><span class="muted">${t("Loading")}</span></div></div>`;
     try {
       const res = await remoteApi.getMore(cached);
-      loadedOnce = true;
       if (res?.ok && res.page) {
+        loadedOnce = true;
         parents.length = 0;
         await setPage(res.page, { pushParent: false });
       } else {
         currentPage = null;
+        lastErrorMessage = res?.error ? `${t("MoreUnavailable")} (${res.error})` : t("MoreUnavailable");
         render();
       }
-    } catch (_) {
+    } catch (err) {
       currentPage = null;
+      lastErrorMessage = err?.message ? `${t("MoreUnavailable")} (${err.message})` : t("MoreUnavailable");
       render();
     }
   }
