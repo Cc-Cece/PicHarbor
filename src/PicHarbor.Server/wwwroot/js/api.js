@@ -191,7 +191,15 @@ export const toolsApi = {
     return apiFetch(`/api/tools/maintenance/recycled${qs}`);
   },
   restoreRecycled: (libraryId, operationId) =>
-    apiFetch("/api/tools/maintenance/restore", { method: "POST", body: { libraryId, operationId } })
+    apiFetch("/api/tools/maintenance/restore", { method: "POST", body: { libraryId, operationId } }),
+  dbPrune: (libraryId, retainDays) =>
+    apiFetch("/api/tools/db-prune", { method: "POST", body: { libraryId, retainDays } }),
+  dbRepair: (libraryId) =>
+    apiFetch("/api/tools/db-repair", { method: "POST", body: { libraryId } }),
+  exifSync: (libraryId, syncLastWriteTime, syncCreationTime) =>
+    apiFetch("/api/tools/exif-sync", { method: "POST", body: { libraryId, syncLastWriteTime, syncCreationTime } }),
+  reclaimWriter: (libraryId) =>
+    apiFetch("/api/tools/reclaim-writer", { method: "POST", body: { libraryId } })
 };
 
 export const syncApi = {

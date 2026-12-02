@@ -166,6 +166,7 @@
 
               <form class="inline-form" id="addRootForm">
                 <input id="addRootPath" type="text" class="field-input mono grow" data-i18n-placeholder="FieldRootPath" required />
+                <button type="button" class="tool-btn hidden" id="addRootBrowseBtn" data-i18n="BtnBrowse"></button>
                 <input id="addRootName" type="text" class="field-input" data-i18n-placeholder="FieldRootNameOptional" />
                 <button type="submit" class="tool-btn primary" id="addRootBtn" data-i18n="BtnAddRoot"></button>
               </form>
@@ -377,6 +378,24 @@
           </div>
 
           <div class="card">
+            <div class="card-head" data-i18n="ToolCardExifSync"></div>
+            <div class="card-body stack">
+              <label class="check-row">
+                <input type="checkbox" id="toolExifSyncMtime" checked />
+                <span data-i18n="ToolExifSyncMtimeLabel"></span>
+              </label>
+              <label class="check-row">
+                <input type="checkbox" id="toolExifSyncCtime" />
+                <span data-i18n="ToolExifSyncCtimeLabel"></span>
+              </label>
+              <div class="action-row">
+                <button type="button" class="tool-btn primary" id="toolExifSyncBtn" data-i18n="BtnStartExifSync"></button>
+              </div>
+              <div class="inline-status hidden" id="toolExifSyncStatus"></div>
+            </div>
+          </div>
+
+          <div class="card">
             <div class="card-head card-head-row">
               <span data-i18n="SettingsCardToolDb"></span>
               <button type="button" class="tool-btn" id="toolDbMetricsRefreshBtn" data-i18n="BtnRefresh"></button>
@@ -389,6 +408,17 @@
                 <tr><th data-i18n="FieldHistoryRecords"></th><td class="mono" id="toolDbHistory">—</td></tr>
                 <tr><th data-i18n="FieldBackupSessions"></th><td class="mono" id="toolDbSessions">—</td></tr>
               </table>
+              <div class="inline-form">
+                <select id="toolDbPruneDays" class="field-select">
+                  <option value="30" data-i18n="DbPruneDays30"></option>
+                  <option value="90" selected data-i18n="DbPruneDays90"></option>
+                  <option value="180" data-i18n="DbPruneDays180"></option>
+                  <option value="365" data-i18n="DbPruneDays365"></option>
+                </select>
+                <button type="button" class="tool-btn" id="toolDbPruneBtn" data-i18n="BtnDbPrune"></button>
+                <button type="button" class="tool-btn" id="toolDbRepairBtn" data-i18n="BtnDbRepair"></button>
+                <button type="button" class="tool-btn" id="toolReclaimWriterBtn" data-i18n="BtnReclaimWriter"></button>
+              </div>
               <div class="inline-status hidden" id="toolDbStatus"></div>
             </div>
           </div>
@@ -474,6 +504,7 @@
                 <tr><th data-i18n="FieldVersion"></th><td class="mono" id="aboutVersion">—</td></tr>
                 <tr><th data-i18n="FieldBindMode"></th><td class="mono" id="aboutBindMode">—</td></tr>
                 <tr><th data-i18n="FieldPort"></th><td class="mono" id="aboutPort">—</td></tr>
+                <tr><th data-i18n="AboutReleasesLabel"></th><td><a href="https://github.com/Cc-Cece/PicHarbor/releases" target="_blank" rel="noopener noreferrer" data-i18n="AboutReleasesLink"></a></td></tr>
               </table>
             </div>
           </div>

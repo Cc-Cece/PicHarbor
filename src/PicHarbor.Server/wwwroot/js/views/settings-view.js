@@ -1,6 +1,7 @@
 import { authApi, runCommand, settingsApi, toolsApi, vaultApi } from "../api.js";
 import { getLocale, loadLocale, onLocaleChange, t, tError } from "../i18n.js";
 import { store } from "../shell-store.js";
+import { openFolderBrowserModal } from "../components/folder-browser-modal.js";
 import {
   getVaultStatus,
   lockVaultNow,
@@ -40,6 +41,7 @@ export function initSettingsView() {
   const rootsStatus = document.getElementById("settingsRootsStatus");
   const addRootForm = document.getElementById("addRootForm");
   const addRootPath = document.getElementById("addRootPath");
+  const addRootBrowseBtn = document.getElementById("addRootBrowseBtn");
   const addRootName = document.getElementById("addRootName");
   const addRootBtn = document.getElementById("addRootBtn");
 
@@ -99,6 +101,14 @@ export function initSettingsView() {
   const toolDbHistory = document.getElementById("toolDbHistory");
   const toolDbSessions = document.getElementById("toolDbSessions");
   const toolDbStatus = document.getElementById("toolDbStatus");
+  const toolDbPruneDays = document.getElementById("toolDbPruneDays");
+  const toolDbPruneBtn = document.getElementById("toolDbPruneBtn");
+  const toolDbRepairBtn = document.getElementById("toolDbRepairBtn");
+  const toolReclaimWriterBtn = document.getElementById("toolReclaimWriterBtn");
+  const toolExifSyncMtime = document.getElementById("toolExifSyncMtime");
+  const toolExifSyncCtime = document.getElementById("toolExifSyncCtime");
+  const toolExifSyncBtn = document.getElementById("toolExifSyncBtn");
+  const toolExifSyncStatus = document.getElementById("toolExifSyncStatus");
 
   // Security
   const changePwdForm = document.getElementById("changePasswordForm");
@@ -595,9 +605,84 @@ export function initSettingsView() {
     });
   }
 
+  if (addRootBrowseBtn) {
+    addRootBrowseBtn.addEventListener("click", () => {
+      openFolderBrowserModal({
+        initialPath: addRootPath?.value?.trim() || "",
+        title: t("SettingsAddRootTitle"),
+        onSelect: (chosen) => {
+          if (addRootPath) addRootPath.value = chosen;
+        }
+      });
+    });
+  }
+
   if (toolDbMetricsRefreshBtn) {
     toolDbMetricsRefreshBtn.addEventListener("click", () => {
       runCommand(toolDbMetricsRefreshBtn, refreshDbMetrics);
+    });
+  }
+
+  if (toolDbPruneBtn) {
+    toolDbPruneBtn.addEventListener("click", () => {
+      runCommand(
+        toolDbPruneBtn,
+        async () => {
+          setInlineStatus(toolDbStatus, "", "");
+          const days = Number(toolDbPruneDays?.value) || 90;
+          const res = await toolsApi.dbPrune(store.primaryRootId, days);
+          setInlineStatus(toolDbStatus, t("DbPruneDoneFormat", res.prunedSessions ?? 0, res.prunedRecords ?? 0), "ok");
+          await refreshDbMetrics();
+        },
+        (err) => setInlineStatus(toolDbStatus, err.message || tError(err.code), "err")
+      );
+    });
+  }
+
+  if (toolDbRepairBtn) {
+    toolDbRepairBtn.addEventListener("click", () => {
+      runCommand(
+        toolDbRepairBtn,
+        async () => {
+          setInlineStatus(toolDbStatus, "", "");
+          const res = await toolsApi.dbRepair(store.primaryRootId);
+          setInlineStatus(toolDbStatus, t("DbRepairDoneFormat", res.scannedCount ?? 0, res.removedGhostCount ?? 0), "ok");
+          await refreshDbMetrics();
+        },
+        (err) => setInlineStatus(toolDbStatus, err.message || tError(err.code), "err")
+      );
+    });
+  }
+
+  if (toolReclaimWriterBtn) {
+    toolReclaimWriterBtn.addEventListener("click", () => {
+      runCommand(
+        toolReclaimWriterBtn,
+        async () => {
+          setInlineStatus(toolDbStatus, "", "");
+          const res = await toolsApi.reclaimWriter(store.primaryRootId);
+          setInlineStatus(toolDbStatus, res.reclaimed ? t("ReclaimWriterDone") : t("ReclaimWriterNone"), "ok");
+        },
+        (err) => setInlineStatus(toolDbStatus, err.message || tError(err.code), "err")
+      );
+    });
+  }
+
+  if (toolExifSyncBtn) {
+    toolExifSyncBtn.addEventListener("click", () => {
+      runCommand(
+        toolExifSyncBtn,
+        async () => {
+          setInlineStatus(toolExifSyncStatus, "", "");
+          const res = await toolsApi.exifSync(
+            store.primaryRootId,
+            Boolean(toolExifSyncMtime?.checked),
+            Boolean(toolExifSyncCtime?.checked)
+          );
+          setInlineStatus(toolExifSyncStatus, t("ExifSyncDoneFormat", res.scannedCount ?? 0, res.updatedCount ?? 0), "ok");
+        },
+        (err) => setInlineStatus(toolExifSyncStatus, err.message || tError(err.code), "err")
+      );
     });
   }
 
@@ -708,7 +793,12 @@ export function initSettingsView() {
       refreshDbMetrics();
     }
   });
-  store.on("settings", renderRoots);
+  store.on("settings", () => {
+    renderRoots();
+    if (addRootBrowseBtn) {
+      addRootBrowseBtn.classList.toggle("hidden", !store.settings?.localFsAvailable);
+    }
+  });
   store.on("preferences", renderPreferences);
   store.on("theme", renderLangAndTheme);
   onLocaleChange(() => {

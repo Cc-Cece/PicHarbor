@@ -14,6 +14,10 @@ public sealed record LibraryMaintenanceRequest(string? LibraryId = null);
 
 public sealed record RestoreRecycledRequest(string? LibraryId = null, string? OperationId = null);
 
+public sealed record DbPruneToolRequest(string? LibraryId = null, int RetainDays = 90);
+
+public sealed record ExifSyncToolRequest(string? LibraryId = null, bool SyncLastWriteTime = true, bool SyncCreationTime = false);
+
 public static class ToolsEndpoints
 {
     private const int MaxPreviewItems = 200;
@@ -236,6 +240,164 @@ public static class ToolsEndpoints
             {
                 return ApiError.Result(StatusCodes.Status409Conflict, "RECYCLED_COPY_CORRUPT", ex.Message);
             }
+        });
+
+        endpoints.MapPost("/api/tools/db-prune", async (
+            DbPruneToolRequest? body,
+            LibraryRootRegistry registry,
+            CancellationToken ct) =>
+        {
+            if (!TryResolveLibrary(registry, body?.LibraryId, out LibraryRoot? root, out IResult? err))
+            {
+                return err!;
+            }
+
+            if (!Directory.Exists(root!.RootPath) || !File.Exists(TransferJournal.ResolveDatabasePath(root.RootPath)))
+            {
+                return ApiError.Result(StatusCodes.Status404NotFound, "DATABASE_NOT_FOUND", "Archive database not found.");
+            }
+
+            int retainDays = Math.Clamp(body?.RetainDays ?? 90, 0, 3650);
+            DateTimeOffset cutoff = DateTimeOffset.UtcNow.AddDays(-retainDays);
+
+            (int prunedSessions, int prunedRecords) = await Task.Run(() =>
+            {
+                using TransferJournal journal = TransferJournal.Open(root.RootPath);
+                var result = journal.PruneRedundantHistory(cutoff);
+                journal.VacuumDatabase();
+                return result;
+            }, ct).ConfigureAwait(false);
+
+            return Results.Ok(new
+            {
+                libraryId = root.Id,
+                retainDays,
+                prunedSessions,
+                prunedRecords
+            });
+        });
+
+        endpoints.MapPost("/api/tools/db-repair", async (
+            LibraryMaintenanceRequest? body,
+            LibraryRootRegistry registry,
+            CancellationToken ct) =>
+        {
+            if (!TryResolveLibrary(registry, body?.LibraryId, out LibraryRoot? root, out IResult? err))
+            {
+                return err!;
+            }
+
+            if (!Directory.Exists(root!.RootPath) || !File.Exists(TransferJournal.ResolveDatabasePath(root.RootPath)))
+            {
+                return ApiError.Result(StatusCodes.Status404NotFound, "DATABASE_NOT_FOUND", "Archive database not found.");
+            }
+
+            (int scannedCount, int removedGhostCount) = await Task.Run(() =>
+            {
+                using TransferJournal journal = TransferJournal.Open(root.RootPath);
+                var result = journal.RepairDatabaseConsistency(root.RootPath);
+                journal.VacuumDatabase();
+                return result;
+            }, ct).ConfigureAwait(false);
+
+            return Results.Ok(new
+            {
+                libraryId = root.Id,
+                scannedCount,
+                removedGhostCount
+            });
+        });
+
+        endpoints.MapPost("/api/tools/exif-sync", async (
+            ExifSyncToolRequest? body,
+            LibraryRootRegistry registry,
+            CancellationToken ct) =>
+        {
+            if (!TryResolveLibrary(registry, body?.LibraryId, out LibraryRoot? root, out IResult? err))
+            {
+                return err!;
+            }
+
+            if (!Directory.Exists(root!.RootPath))
+            {
+                return ApiError.Result(StatusCodes.Status404NotFound, "LIBRARY_UNAVAILABLE", "Library root directory is unavailable.");
+            }
+
+            bool syncMtime = body?.SyncLastWriteTime ?? true;
+            bool syncCtime = body?.SyncCreationTime ?? false;
+            if (!syncMtime && !syncCtime)
+            {
+                return ApiError.Result(StatusCodes.Status400BadRequest, "INVALID_REQUEST", "Select at least one timestamp option.");
+            }
+
+            (int scanned, int updated, int skipped) = await Task.Run(() =>
+            {
+                var extractor = new ExifMetadataExtractor();
+                int s = 0, u = 0, sk = 0;
+                foreach (string file in Directory.EnumerateFiles(root.RootPath, "*", SearchOption.AllDirectories))
+                {
+                    ct.ThrowIfCancellationRequested();
+                    string rel = Path.GetRelativePath(root.RootPath, file);
+                    if (rel.StartsWith(TransferJournal.MetadataFolderName, StringComparison.OrdinalIgnoreCase)) continue;
+                    s++;
+                    MediaMetadata meta = extractor.Extract(file);
+                    if (!meta.DateTimeOriginal.HasValue)
+                    {
+                        sk++;
+                        continue;
+                    }
+
+                    DateTime target = meta.DateTimeOriginal.Value;
+                    try
+                    {
+                        bool changed = false;
+                        if (syncMtime && Math.Abs((File.GetLastWriteTime(file) - target).TotalSeconds) > 2)
+                        {
+                            File.SetLastWriteTime(file, target);
+                            changed = true;
+                        }
+                        if (syncCtime && Math.Abs((File.GetCreationTime(file) - target).TotalSeconds) > 2)
+                        {
+                            File.SetCreationTime(file, target);
+                            changed = true;
+                        }
+                        if (changed) u++;
+                        else sk++;
+                    }
+                    catch
+                    {
+                        sk++;
+                    }
+                }
+                return (s, u, sk);
+            }, ct).ConfigureAwait(false);
+
+            return Results.Ok(new
+            {
+                libraryId = root.Id,
+                scannedCount = scanned,
+                updatedCount = updated,
+                skippedCount = skipped
+            });
+        });
+
+        endpoints.MapPost("/api/tools/reclaim-writer", (
+            LibraryMaintenanceRequest? body,
+            LibraryRootRegistry registry) =>
+        {
+            if (!TryResolveLibrary(registry, body?.LibraryId, out LibraryRoot? root, out IResult? err))
+            {
+                return err!;
+            }
+
+            string lockPath = Path.Combine(root!.RootPath, TransferJournal.MetadataFolderName, "writer.lock");
+            bool reclaimed = false;
+            if (File.Exists(lockPath))
+            {
+                File.Delete(lockPath);
+                reclaimed = true;
+            }
+            return Results.Ok(new { libraryId = root.Id, reclaimed });
         });
 
         return endpoints;
