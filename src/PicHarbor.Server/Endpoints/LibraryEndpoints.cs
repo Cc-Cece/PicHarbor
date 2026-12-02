@@ -397,7 +397,8 @@ public static class LibraryEndpoints
             string libraryId,
             UpdatePendingListRequest? request,
             LibraryRootRegistry registry,
-            ISearchCatalogReader catalogReader) =>
+            ISearchCatalogReader catalogReader,
+            ServerSettingsStore settingsStore) =>
         {
             if (!registry.TryGet(libraryId, out LibraryRoot? root))
             {
@@ -440,6 +441,7 @@ public static class LibraryEndpoints
                 }
             }
 
+            int autoCompletedCount = 0;
             if (request.Add is { Length: > 0 })
             {
                 string[] toAdd = request.Add
@@ -450,10 +452,18 @@ public static class LibraryEndpoints
                 if (toAdd.Length > 0)
                 {
                     journal.BatchAddGooglePhotosManualSelections(toAdd, isAutofilled: false);
+
+                    ServerPreferences prefs = settingsStore.Snapshot().Preferences ?? new ServerPreferences();
+                    string[] autofills = ResolveSmartBindingSiblings(root.RootPath, toAdd, prefs);
+                    if (autofills.Length > 0)
+                    {
+                        journal.BatchAddGooglePhotosManualSelections(autofills, isAutofilled: true);
+                        autoCompletedCount = autofills.Length;
+                    }
                 }
             }
 
-            return Results.Ok(BuildPendingListResponse(root, catalogReader));
+            return Results.Ok(BuildPendingListResponse(root, catalogReader, autoCompletedCount));
         });
 
         return endpoints;
@@ -714,7 +724,7 @@ public static class LibraryEndpoints
         }
     }
 
-    private static object BuildPendingListResponse(LibraryRoot root, ISearchCatalogReader catalogReader)
+    private static object BuildPendingListResponse(LibraryRoot root, ISearchCatalogReader catalogReader, int autoCompletedCount = 0)
     {
         Dictionary<string, bool> autofilledMap;
         if (!Directory.Exists(root.RootPath))
@@ -786,9 +796,74 @@ public static class LibraryEndpoints
         {
             libraryId = root.Id,
             count = keys.Count,
+            autoCompletedCount,
             keys,
             items
         };
+    }
+
+    private static readonly HashSet<string> LiveStillExts = new(StringComparer.OrdinalIgnoreCase) { ".heic", ".jpg", ".jpeg" };
+    private static readonly HashSet<string> RawExts = new(StringComparer.OrdinalIgnoreCase) { ".dng", ".cr2", ".cr3", ".nef", ".arw", ".raf", ".orf", ".rw2" };
+
+    private static string[] ResolveSmartBindingSiblings(string rootPath, string[] addedKeys, ServerPreferences prefs)
+    {
+        if (!prefs.AutoCompleteLivePair && !prefs.AutoCompleteAaeSidecar && !prefs.AutoCompleteRawJpg)
+        {
+            return [];
+        }
+
+        var existingSet = new HashSet<string>(addedKeys, StringComparer.OrdinalIgnoreCase);
+        var result = new List<string>();
+
+        foreach (string key in addedKeys)
+        {
+            // Relative path keys use '/' separators; skip opaque non-path keys.
+            if (key.StartsWith("mid:", StringComparison.OrdinalIgnoreCase)) continue;
+            string rel = key.Replace('/', Path.DirectorySeparatorChar);
+            string fullPath = Path.Combine(rootPath, rel);
+            string? dir = Path.GetDirectoryName(fullPath);
+            string stem = Path.GetFileNameWithoutExtension(fullPath);
+            string ext = Path.GetExtension(fullPath);
+            if (string.IsNullOrEmpty(dir) || string.IsNullOrEmpty(stem) || !Directory.Exists(dir)) continue;
+
+            var candidateExts = new List<string>();
+            if (prefs.AutoCompleteLivePair)
+            {
+                if (LiveStillExts.Contains(ext)) candidateExts.Add(".mov");
+                else if (ext.Equals(".mov", StringComparison.OrdinalIgnoreCase)) candidateExts.AddRange([".heic", ".jpg", ".jpeg"]);
+            }
+            if (prefs.AutoCompleteAaeSidecar && !ext.Equals(".aae", StringComparison.OrdinalIgnoreCase))
+            {
+                candidateExts.Add(".aae");
+            }
+            if (prefs.AutoCompleteRawJpg)
+            {
+                if (RawExts.Contains(ext)) candidateExts.AddRange([".jpg", ".jpeg", ".heic"]);
+                else if (LiveStillExts.Contains(ext)) candidateExts.AddRange(RawExts);
+            }
+
+            if (candidateExts.Count == 0) continue;
+
+            try
+            {
+                foreach (string siblingFull in Directory.EnumerateFiles(dir, stem + ".*"))
+                {
+                    string sibExt = Path.GetExtension(siblingFull);
+                    if (!candidateExts.Any(e => e.Equals(sibExt, StringComparison.OrdinalIgnoreCase))) continue;
+                    string sibRel = Path.GetRelativePath(rootPath, siblingFull).Replace('\\', '/');
+                    if (existingSet.Add(sibRel))
+                    {
+                        result.Add(sibRel);
+                    }
+                }
+            }
+            catch
+            {
+                // Ignore unreadable directory during sibling scan.
+            }
+        }
+
+        return result.ToArray();
     }
 
     public sealed record UpdatePendingListRequest(

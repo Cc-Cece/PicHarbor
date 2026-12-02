@@ -1,6 +1,7 @@
-import { libraryApi } from "../api.js";
-import { t } from "../i18n.js";
+import { fsApi, libraryApi } from "../api.js";
+import { t, tError } from "../i18n.js";
 import { store } from "../shell-store.js";
+import { showToast } from "./modal-stack.js";
 
 const HEIC_RE = /\.(heic|heif)$/i;
 const MUTED_STORAGE_KEY = "picharbor-preview-muted";
@@ -714,6 +715,18 @@ class LightboxController {
         e.preventDefault();
         this.#toggleMute();
       }
+    } else if (this.mode !== "video" && (e.key === "+" || e.key === "=")) {
+      e.preventDefault();
+      this.#zoomBy(1.25);
+    } else if (this.mode !== "video" && e.key === "-") {
+      e.preventDefault();
+      this.#zoomBy(0.8);
+    } else if (this.mode !== "video" && e.key === "0") {
+      e.preventDefault();
+      this.#fitToStage();
+    } else if (this.mode !== "video" && e.key === "1") {
+      e.preventDefault();
+      this.#zoomToActualPixels();
     }
   }
 }

@@ -1,8 +1,10 @@
-import { libraryApi, runCommand } from "../api.js";
+import { fsApi, libraryApi, runCommand } from "../api.js";
 import { applyDom, getLocale, t, tError } from "../i18n.js";
 import { store } from "../shell-store.js";
 import { bindVideoCompatFallback, openLightbox } from "../components/lightbox.js";
 import { openManualModal } from "../components/manual-modal.js";
+import { showToast } from "../components/modal-stack.js";
+import { getVaultStatus, openVaultUnlockOverlay } from "../components/vault-overlay.js";
 
 const PAGE_SIZE = 200;
 
@@ -124,6 +126,9 @@ export function initGalleryView() {
     fromDate: "",
     toDate: "",
     camera: "",
+    hasGps: false,
+    includeHeic: true,
+    selectedLibraryId: null,
     sort: "captured",
     desc: true,
     viewMode: "grid",
@@ -156,7 +161,11 @@ export function initGalleryView() {
     <button type="button" class="side-item" data-gallery-cat="screenshot" data-i18n="CatScreenshots"></button>
     <button type="button" class="side-item" data-gallery-cat="pending" id="galCatPendingBtn"></button>
     <div class="side-spacer"></div>
-    <div class="side-foot">
+    <div class="side-foot stack">
+      <div class="field-group hidden" id="galLibSwitcherWrap">
+        <label for="galLibSelect" data-i18n="GallerySwitchLibrary"></label>
+        <select class="field-select" id="galLibSelect"></select>
+      </div>
       <button type="button" class="tool-btn full-width" id="galOpenPendingModalBtn"></button>
     </div>
   `;
@@ -215,6 +224,14 @@ export function initGalleryView() {
               <option value="" data-i18n="CameraAllModels"></option>
             </select>
           </label>
+          <label class="gal-filter-item check-row">
+            <input type="checkbox" id="galHasGpsCheck" />
+            <span data-i18n="FilterHasGps"></span>
+          </label>
+          <label class="gal-filter-item check-row">
+            <input type="checkbox" id="galIncludeHeicCheck" checked />
+            <span data-i18n="FilterIncludeHeic"></span>
+          </label>
           <button type="button" class="tool-btn" id="galResetBtn" data-i18n="BtnResetFilters"></button>
         </div>
       </div>
@@ -262,6 +279,10 @@ export function initGalleryView() {
     fromDate: document.getElementById("galFromDate"),
     toDate: document.getElementById("galToDate"),
     cameraSelect: document.getElementById("galCameraSelect"),
+    hasGpsCheck: document.getElementById("galHasGpsCheck"),
+    includeHeicCheck: document.getElementById("galIncludeHeicCheck"),
+    libSwitcherWrap: document.getElementById("galLibSwitcherWrap"),
+    libSelect: document.getElementById("galLibSelect"),
     resetBtn: document.getElementById("galResetBtn"),
     archiveBanner: document.getElementById("galArchiveBanner"),
     status: document.getElementById("galStatus"),
@@ -281,14 +302,64 @@ export function initGalleryView() {
     return t("StatusItems", formatted);
   }
 
-  function renderArchiveBanner() {
-    if (!els.archiveBanner) return;
-    if (!archiveBannerKey) {
-      els.archiveBanner.classList.add("hidden");
-      els.archiveBanner.textContent = "";
+  function renderLibrarySwitcher() {
+    if (!els.libSwitcherWrap || !els.libSelect) return;
+    const roots = store.roots || [];
+    if (roots.length <= 1) {
+      els.libSwitcherWrap.classList.add("hidden");
       return;
     }
-    els.archiveBanner.textContent = t(archiveBannerKey);
+    els.libSwitcherWrap.classList.remove("hidden");
+    const activeId = state.selectedLibraryId || store.primaryRootId || roots[0]?.id || "";
+    els.libSelect.innerHTML = "";
+    for (const r of roots) {
+      const opt = document.createElement("option");
+      opt.value = r.id;
+      opt.textContent = r.name || r.rootPath;
+      opt.selected = r.id === activeId;
+      els.libSelect.appendChild(opt);
+    }
+  }
+
+  function renderArchiveBanner() {
+    if (!els.archiveBanner) return;
+    els.archiveBanner.innerHTML = "";
+    const caps = store.settings?.capabilities;
+    const missingDecoder = caps && (caps.libheif === false || caps.ffmpeg === false);
+
+    if (!archiveBannerKey && !missingDecoder) {
+      els.archiveBanner.classList.add("hidden");
+      return;
+    }
+
+    if (archiveBannerKey) {
+      const msg = document.createElement("span");
+      msg.textContent = t(archiveBannerKey);
+      els.archiveBanner.appendChild(msg);
+      const vs = getVaultStatus();
+      if (vs.supported && vs.serviceAvailable && vs.hasPassword && !vs.isUnlocked) {
+        const unlockBtn = document.createElement("button");
+        unlockBtn.type = "button";
+        unlockBtn.className = "tool-btn primary";
+        unlockBtn.style.marginLeft = "10px";
+        unlockBtn.textContent = t("VaultUnlockBtn");
+        unlockBtn.addEventListener("click", () => openVaultUnlockOverlay());
+        els.archiveBanner.appendChild(unlockBtn);
+      }
+    } else if (missingDecoder) {
+      const parts = [];
+      if (caps.libheif === false) parts.push(t("DecoderMissingLibHeif"));
+      if (caps.ffmpeg === false) parts.push(t("DecoderMissingFfmpeg"));
+      const msg = document.createElement("span");
+      msg.textContent = parts.join(" · ");
+      const setupBtn = document.createElement("button");
+      setupBtn.type = "button";
+      setupBtn.className = "tool-btn";
+      setupBtn.style.marginLeft = "10px";
+      setupBtn.textContent = t("BtnCodecSetup");
+      setupBtn.addEventListener("click", () => store.navigate("settings", "gallery"));
+      els.archiveBanner.append(msg, setupBtn);
+    }
     els.archiveBanner.classList.remove("hidden");
   }
 
@@ -302,6 +373,7 @@ export function initGalleryView() {
     els.summary.textContent = formatSummaryCount(state.totalCount);
     renderArchiveBanner();
     renderCameraOptions();
+    renderLibrarySwitcher();
   }
 
   function renderCameraOptions() {
@@ -423,7 +495,18 @@ export function initGalleryView() {
         id: "ctx-copy-path",
         label: t("BtnCopyPath"),
         onClick: () => navigator.clipboard?.writeText(item.relativePath).catch(() => {})
-      }
+      },
+      ...(store.settings?.localFsAvailable ? [{
+        id: "ctx-reveal",
+        label: t("BtnRevealInExplorer"),
+        onClick: () => {
+          const root = (store.roots || []).find((r) => r.id === state.libraryId) || store.getPrimaryRoot();
+          if (!root?.rootPath) return;
+          const sep = root.rootPath.includes("\\") ? "\\" : "/";
+          const full = `${root.rootPath.replace(/[\\/]+$/, "")}${sep}${item.relativePath.replace(/[\\/]/g, sep)}`;
+          fsApi.reveal(full).catch((err) => showToast(tError(err.code) || err.message, "err"));
+        }
+      }] : [])
     ];
   }
 
@@ -656,7 +739,7 @@ export function initGalleryView() {
   }
 
   async function executeQuery(reset = true) {
-    const libId = store.primaryRootId;
+    const libId = state.selectedLibraryId || store.primaryRootId;
     if (!libId) {
       state.items = [];
       state.totalCount = 0;
@@ -686,6 +769,8 @@ export function initGalleryView() {
         from,
         to,
         camera: state.camera,
+        hasGps: state.hasGps ? "true" : "",
+        includeHeic: state.includeHeic ? "" : "false",
         sort: state.sort,
         desc: state.desc,
         page: state.page,
@@ -789,6 +874,27 @@ export function initGalleryView() {
     executeQuery(true);
   });
 
+  if (els.hasGpsCheck) {
+    els.hasGpsCheck.addEventListener("change", () => {
+      state.hasGps = els.hasGpsCheck.checked;
+      executeQuery(true);
+    });
+  }
+
+  if (els.includeHeicCheck) {
+    els.includeHeicCheck.addEventListener("change", () => {
+      state.includeHeic = els.includeHeicCheck.checked;
+      executeQuery(true);
+    });
+  }
+
+  if (els.libSelect) {
+    els.libSelect.addEventListener("change", () => {
+      state.selectedLibraryId = els.libSelect.value || null;
+      executeQuery(true);
+    });
+  }
+
   els.sortSelect.addEventListener("change", () => {
     state.sort = els.sortSelect.value;
     executeQuery(true);
@@ -821,6 +927,8 @@ export function initGalleryView() {
     state.fromDate = "";
     state.toDate = "";
     state.camera = "";
+    state.hasGps = false;
+    state.includeHeic = true;
     els.searchInput.value = "";
     els.typeSelect.value = "";
     els.datePresetSelect.value = "all";
@@ -828,6 +936,8 @@ export function initGalleryView() {
     els.fromDate.value = "";
     els.toDate.value = "";
     els.cameraSelect.value = "";
+    if (els.hasGpsCheck) els.hasGpsCheck.checked = false;
+    if (els.includeHeicCheck) els.includeHeicCheck.checked = true;
     executeQuery(true);
   });
 
