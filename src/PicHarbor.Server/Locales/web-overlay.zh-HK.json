@@ -150,6 +150,7 @@
   "SyncFolderIgnoredDone": "已忽略該目錄",
   "SyncFolderMergedDone": "同步目錄已合併",
   "SyncFoldersEmpty": "未發現需要維護的 iPhone 同步目錄",
+  "SyncPreflightSummary": "偵測到缺失配對元件：Live Photo 影片 {0} 項、AAE 編輯側車 {1} 項、RAW+JPG 配對 {2} 項。",
   "TaskColStarted": "開始時間",
   "TaskKindAndroidBackup": "Android FTP 備份",
   "TaskKindAndroidSync": "同步到 Android",

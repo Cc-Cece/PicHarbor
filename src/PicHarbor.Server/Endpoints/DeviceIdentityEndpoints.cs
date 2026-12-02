@@ -2,6 +2,7 @@ using Microsoft.Data.Sqlite;
 using PicHarbor.Core.Android;
 using PicHarbor.Core.Device;
 using PicHarbor.Core.Journal;
+using PicHarbor.Core.Search;
 using PicHarbor.Core.Storage;
 using PicHarbor.Core.Util;
 using PicHarbor.Server.Storage;

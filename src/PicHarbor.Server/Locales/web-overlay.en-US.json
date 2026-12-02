@@ -150,6 +150,7 @@
   "SyncFolderIgnoredDone": "Folder ignored",
   "SyncFolderMergedDone": "Sync folder merged",
   "SyncFoldersEmpty": "No iPhone sync folders found",
+  "SyncPreflightSummary": "Missing companion files detected: {0} Live Photo video(s), {1} AAE sidecar(s), {2} RAW+JPG pair(s).",
   "TaskColStarted": "Started",
   "TaskKindAndroidBackup": "Android FTP Backup",
   "TaskKindAndroidSync": "Sync to Android",

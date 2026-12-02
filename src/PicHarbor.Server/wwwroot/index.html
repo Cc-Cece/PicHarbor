@@ -150,6 +150,7 @@
                 <input type="checkbox" id="prefWirelessReceiveEnabled" />
                 <span data-i18n="WirelessEnabledLabel"></span>
               </label>
+              <div class="muted small" data-i18n="WirelessEnabledHint"></div>
               <span class="inline-status hidden" id="settingsWirelessStatus"></span>
             </div>
           </div>
@@ -193,11 +194,12 @@
           </div>
 
           <details class="pcl-expander">
-            <summary><span data-i18n="SettingsAdvancedTitle"></span><svg class="pcl-icon sm pcl-chevron" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-chevron-down"></use></svg></summary>
+            <summary><span data-i18n="SettingsAdvancedTitle"></span><span class="muted small" style="margin-left:8px;font-weight:400;" data-i18n="SettingsAdvancedHint"></span><svg class="pcl-icon sm pcl-chevron" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-chevron-down"></use></svg></summary>
             <div class="expander-body stack">
               <div class="card">
                 <div class="card-head" data-i18n="WirelessIphoneCard"></div>
                 <div class="card-body stack">
+                  <div class="muted small" data-i18n="WirelessWriteHint"></div>
                   <div class="action-row">
                     <button type="button" class="tool-btn" id="settingsWriteIphoneIdentityBtn" data-i18n="WirelessWriteIphone"></button>
                   </div>
@@ -270,7 +272,7 @@
           </div>
 
           <details class="pcl-expander">
-            <summary><span data-i18n="SettingsAdvancedTitle"></span><svg class="pcl-icon sm pcl-chevron" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-chevron-down"></use></svg></summary>
+            <summary><span data-i18n="SettingsAdvancedTitle"></span><span class="muted small" style="margin-left:8px;font-weight:400;" data-i18n="SettingsAdvancedHint"></span><svg class="pcl-icon sm pcl-chevron" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-chevron-down"></use></svg></summary>
             <div class="expander-body stack">
               <div class="card">
                 <div class="card-head" data-i18n="SettingsCardSmartBinding"></div>
@@ -294,6 +296,7 @@
               <div class="card">
                 <div class="card-head" data-i18n="SettingsCardTimeCalibration"></div>
                 <div class="card-body stack">
+                  <div class="muted small" data-i18n="SettingsTimeCalibrationHint"></div>
                   <label class="check-row">
                     <input type="checkbox" id="prefSyncExifMtime" />
                     <span data-i18n="SettingsSyncLastWriteOption"></span>
@@ -313,6 +316,7 @@
           <div class="card">
             <div class="card-head" data-i18n="SettingsCardProxy"></div>
             <div class="card-body stack">
+              <div class="muted small" data-i18n="SettingsCardProxyDesc"></div>
               <form class="inline-form" id="settingsProxyForm">
                 <label for="prefGoogleProxy" data-i18n="SettingsProxyLabel"></label>
                 <input id="prefGoogleProxy" type="text" class="field-input mono grow" placeholder="socks5://127.0.0.1:7890" />
@@ -323,7 +327,7 @@
           </div>
 
           <details class="pcl-expander">
-            <summary><span data-i18n="SettingsAdvancedTitle"></span><svg class="pcl-icon sm pcl-chevron" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-chevron-down"></use></svg></summary>
+            <summary><span data-i18n="SettingsAdvancedTitle"></span><span class="muted small" style="margin-left:8px;font-weight:400;" data-i18n="SettingsAdvancedHint"></span><svg class="pcl-icon sm pcl-chevron" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-chevron-down"></use></svg></summary>
             <div class="expander-body stack">
               <div class="card">
                 <div class="card-head" data-i18n="SettingsCardGooglePhotosParams"></div>
@@ -345,6 +349,7 @@
                       <option value="appleReconcile" data-i18n="LiveStrategyAppleReconcile"></option>
                     </select>
                   </div>
+                  <div class="muted small" data-i18n="SettingsLiveStrategyHint"></div>
 
                   <label class="check-row">
                     <input type="checkbox" id="prefGpSkipExisting" />
@@ -396,6 +401,7 @@
           <div class="card">
             <div class="card-head" data-i18n="SettingsCardToolReorganize"></div>
             <div class="card-body stack">
+              <div class="muted small" data-i18n="SettingsReorgToolDesc"></div>
               <div class="form-row">
                 <span class="row-label" data-i18n="SettingsCurrentSchemeLabel"></span>
                 <span class="mono" id="toolReorgCurrentScheme">—</span>
@@ -440,6 +446,7 @@
           <div class="card">
             <div class="card-head" data-i18n="SettingsCardToolExifSync"></div>
             <div class="card-body stack">
+              <div class="muted small" data-i18n="SettingsExifToolDesc"></div>
               <label class="check-row">
                 <input type="checkbox" id="toolExifSyncMtime" checked />
                 <span data-i18n="SettingsExifSyncModifyTime"></span>
@@ -448,6 +455,7 @@
                 <input type="checkbox" id="toolExifSyncCtime" />
                 <span data-i18n="SettingsExifSyncCreateTime"></span>
               </label>
+              <div class="muted small" data-i18n="SettingsExifToolSafetyNotice"></div>
               <div class="action-row">
                 <button type="button" class="tool-btn primary" id="toolExifSyncBtn" data-i18n="SettingsBtnStartExifSync"></button>
               </div>
@@ -461,6 +469,7 @@
               <button type="button" class="tool-btn" id="toolDbMetricsRefreshBtn" data-i18n="PairRefresh"></button>
             </div>
             <div class="card-body stack">
+              <div class="muted small" data-i18n="SettingsDbToolDesc"></div>
               <table class="kv-table">
                 <tr><th data-i18n="SettingsDbPhysicalSize"></th><td class="mono" id="toolDbSize">—</td></tr>
                 <tr><th data-i18n="FieldWalSize"></th><td class="mono" id="toolDbWal">—</td></tr>
@@ -468,18 +477,30 @@
                 <tr><th data-i18n="FieldHistoryRecords"></th><td class="mono" id="toolDbHistory">—</td></tr>
                 <tr><th data-i18n="FieldBackupSessions"></th><td class="mono" id="toolDbSessions">—</td></tr>
               </table>
-              <div class="inline-form">
-                <select id="toolDbPruneDays" class="field-select">
-                  <option value="-1" selected data-i18n="RetentionKeepAll"></option>
-                  <option value="30" data-i18n="RetentionPrune30Days"></option>
-                  <option value="90" data-i18n="RetentionPrune90Days"></option>
-                  <option value="180" data-i18n="RetentionPrune180Days"></option>
-                  <option value="365" data-i18n="DbPruneDays365"></option>
-                  <option value="0" data-i18n="RetentionPruneAll"></option>
-                </select>
-                <button type="button" class="tool-btn" id="toolDbPruneBtn" data-i18n="SettingsBtnPruneAuditNow"></button>
-                <button type="button" class="tool-btn" id="toolDbRepairBtn" data-i18n="SettingsBtnStartRepairNow"></button>
-                <button type="button" class="tool-btn" id="toolReclaimWriterBtn" data-i18n="LibraryReclaimWriter"></button>
+              <div class="stack" style="gap:6px;padding-top:4px;">
+                <div style="font-weight:600;font-size:13px;" data-i18n="SettingsDbAuditPruneTitle"></div>
+                <div class="muted small" data-i18n="SettingsDbAuditPruneDesc"></div>
+                <div class="inline-form">
+                  <label for="toolDbPruneDays" class="small" data-i18n="SettingsDbRetentionPolicy"></label>
+                  <select id="toolDbPruneDays" class="field-select">
+                    <option value="-1" selected data-i18n="RetentionKeepAll"></option>
+                    <option value="30" data-i18n="RetentionPrune30Days"></option>
+                    <option value="90" data-i18n="RetentionPrune90Days"></option>
+                    <option value="180" data-i18n="RetentionPrune180Days"></option>
+                    <option value="365" data-i18n="DbPruneDays365"></option>
+                    <option value="0" data-i18n="RetentionPruneAll"></option>
+                  </select>
+                  <button type="button" class="tool-btn" id="toolDbPruneBtn" data-i18n="SettingsBtnPruneAuditNow"></button>
+                </div>
+              </div>
+              <div class="stack" style="gap:6px;padding-top:4px;">
+                <div style="font-weight:600;font-size:13px;" data-i18n="SettingsDbRepairTitle"></div>
+                <div class="muted small" data-i18n="SettingsDbRepairDesc"></div>
+                <div class="muted small" data-i18n="SettingsDbRepairNotice"></div>
+                <div class="action-row">
+                  <button type="button" class="tool-btn" id="toolDbRepairBtn" data-i18n="SettingsBtnStartRepairNow"></button>
+                  <button type="button" class="tool-btn" id="toolReclaimWriterBtn" data-i18n="LibraryReclaimWriter"></button>
+                </div>
               </div>
               <div class="inline-status hidden" id="toolDbStatus"></div>
             </div>
@@ -491,6 +512,7 @@
               <button type="button" class="tool-btn" id="toolSyncFoldersScanBtn" data-i18n="SettingsBtnSyncScan"></button>
             </div>
             <div class="card-body stack">
+              <div class="muted small" data-i18n="SettingsSyncFolderToolDesc"></div>
               <div class="inline-status hidden" id="toolSyncFoldersStatus"></div>
               <div id="toolSyncFoldersList" class="stack"></div>
             </div>
@@ -576,6 +598,12 @@
               <button type="button" class="tool-btn" id="aboutCheckLatestBtn" data-i18n="BtnCheckLatestVersion"></button>
             </div>
             <div class="card-body stack">
+              <div class="muted small" data-i18n="AboutVersionText"></div>
+              <ul class="muted small" style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:2px;">
+                <li data-i18n="AboutFeature1"></li>
+                <li data-i18n="AboutFeature2"></li>
+                <li data-i18n="AboutFeature3"></li>
+              </ul>
               <table class="kv-table">
                 <tr><th data-i18n="FieldVersion"></th><td class="mono" id="aboutVersion">—</td></tr>
                 <tr><th data-i18n="UpdateLatestVersion"></th><td class="mono" id="aboutLatestStatus">—</td></tr>
