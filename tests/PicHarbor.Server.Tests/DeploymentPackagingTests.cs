@@ -51,6 +51,17 @@ public sealed class DeploymentPackagingTests
         string workflowText = File.ReadAllText(workflowPath);
         workflowText.ShouldContain("/api/auth/status");
         workflowText.ShouldContain("<title>PicHarbor</title>");
+        workflowText.ShouldContain("package-macos-app.sh");
+        workflowText.ShouldContain(".app.tar.gz");
+        workflowText.ShouldContain("codesign --verify");
+
+        string macAppScript = Path.Combine(repoRoot, "scripts", "package-macos-app.sh");
+        File.Exists(macAppScript).ShouldBeTrue();
+        string macAppText = File.ReadAllText(macAppScript);
+        macAppText.ShouldContain("PicHarbor.app");
+        macAppText.ShouldContain("codesign --force --deep --sign -");
+        macAppText.ShouldContain("AppIcon.icns");
+        macAppText.ShouldContain("picharbor-launcher");
 
         string dockerfilePath = Path.Combine(repoRoot, "Dockerfile");
         File.Exists(dockerfilePath).ShouldBeTrue();

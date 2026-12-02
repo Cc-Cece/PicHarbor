@@ -1,23 +1,26 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Packages a published PicHarbor.Server macOS build (osx-arm64 or osx-x64)
-# into a launchable PicHarbor.app bundle with ad-hoc codesigning (codesign -s -).
+# Wraps a published PicHarbor.Server true single-file macOS binary into a
+# double-clickable PicHarbor.app bundle with ad-hoc codesigning (codesign -s -).
+# The single-file binary already embeds every companion component, so the
+# bundle only carries the binary, a small launcher, Info.plist, and the icon.
 #
 # Usage:
-#   ./scripts/package-macos-app.sh --rid osx-arm64 --version 1.0.0 \
-#     [--publish-dir artifacts/server/osx-arm64] [--output-dir artifacts/packages]
+#   ./scripts/package-macos-app.sh --rid osx-arm64 --version 2.8.0-alpha4 \
+#     --binary artifacts/release/PicHarbor.Server-osx-arm64 \
+#     [--output-dir artifacts/release]
 
 RID="osx-arm64"
-VERSION="1.0.0"
-PUBLISH_DIR=""
-OUTPUT_DIR="artifacts/packages"
+VERSION=""
+BINARY=""
+OUTPUT_DIR="artifacts/release"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --rid) RID="$2"; shift 2 ;;
     --version) VERSION="$2"; shift 2 ;;
-    --publish-dir) PUBLISH_DIR="$2"; shift 2 ;;
+    --binary) BINARY="$2"; shift 2 ;;
     --output-dir) OUTPUT_DIR="$2"; shift 2 ;;
     *) echo "Unknown argument: $1" >&2; exit 2 ;;
   esac
@@ -27,19 +30,19 @@ if [[ "$RID" != "osx-arm64" && "$RID" != "osx-x64" ]]; then
   echo "Error: --rid must be osx-arm64 or osx-x64 (got '$RID')." >&2
   exit 2
 fi
+if [[ -z "$VERSION" ]]; then
+  echo "Error: --version is required." >&2
+  exit 2
+fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-PUBLISH_DIR="${PUBLISH_DIR:-$REPO_ROOT/artifacts/server/$RID}"
+BINARY="${BINARY:-$REPO_ROOT/artifacts/release/PicHarbor.Server-$RID}"
 OUTPUT_DIR="$REPO_ROOT/$OUTPUT_DIR"
 
-if [[ ! -f "$PUBLISH_DIR/PicHarbor.Server" ]]; then
-  echo "Published binary not found at $PUBLISH_DIR/PicHarbor.Server — publishing now..."
-  dotnet publish "$REPO_ROOT/src/PicHarbor.Server/PicHarbor.Server.csproj" \
-    -c Release \
-    -p:PublishProfile="$RID" \
-    -p:RuntimeIdentifiers="$RID" \
-    -o "$PUBLISH_DIR"
+if [[ ! -f "$BINARY" ]]; then
+  echo "Error: single-file binary not found at $BINARY" >&2
+  exit 1
 fi
 
 STAGE_DIR="$OUTPUT_DIR/stage-$RID"
@@ -51,49 +54,51 @@ RESOURCES_DIR="$CONTENTS_DIR/Resources"
 rm -rf "$STAGE_DIR"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 
-cp -R "$PUBLISH_DIR"/. "$MACOS_DIR/"
+cp "$BINARY" "$MACOS_DIR/PicHarbor.Server"
 chmod +x "$MACOS_DIR/PicHarbor.Server"
 
-# Fetch & verify pinned native media libraries (libheif, libde265, ffmpeg) and standalone Python runtime.
-python3 "$REPO_ROOT/tools/fetch_native_deps.py" --rid "$RID" --output "$REPO_ROOT/native"
-python3 "$REPO_ROOT/tools/fetch_python_runtime.py" --rid "$RID" \
-  --manifest "$REPO_ROOT/python-runtime.manifest.json" \
-  --output "$REPO_ROOT/runtimes"
-
-mkdir -p "$MACOS_DIR/native/$RID"
-cp -R "$REPO_ROOT/native/$RID"/. "$MACOS_DIR/native/$RID/"
-chmod +x "$MACOS_DIR/native/$RID/ffmpeg"
-
-mkdir -p "$MACOS_DIR/runtimes/$RID"
-cp -R "$REPO_ROOT/runtimes/$RID"/. "$MACOS_DIR/runtimes/$RID/"
-chmod +x "$MACOS_DIR/runtimes/$RID/python/bin/python3"
-
-if [[ -f "$REPO_ROOT/THIRD_PARTY_NOTICES.md" ]]; then
-  cp "$REPO_ROOT/THIRD_PARTY_NOTICES.md" "$RESOURCES_DIR/THIRD_PARTY_NOTICES.md"
-fi
-
+# Launcher: if an instance is already running, just open the management page;
+# otherwise start the server (its headed detection opens the browser itself).
 cat > "$MACOS_DIR/picharbor-launcher" <<'EOF'
 #!/usr/bin/env bash
-set -euo pipefail
 APP_MACOS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SERVER="$APP_MACOS_DIR/PicHarbor.Server"
 PORT="${PICHARBOR_PORT:-5080}"
-export PicHarbor__BindMode="${PicHarbor__BindMode:-local}"
-export PicHarbor__Port="$PORT"
-
-"$APP_MACOS_DIR/PicHarbor.Server" &
-SERVER_PID=$!
-
-for _ in $(seq 1 40); do
-  if curl -fsS "http://127.0.0.1:${PORT}/api/health" >/dev/null 2>&1; then
-    open "http://127.0.0.1:${PORT}/" || true
-    break
-  fi
-  sleep 0.25
-done
-
-wait "$SERVER_PID"
+if "$SERVER" --status --port "$PORT" >/dev/null 2>&1; then
+  open "http://127.0.0.1:${PORT}/" || true
+  exit 0
+fi
+exec "$SERVER" --port "$PORT"
 EOF
 chmod +x "$MACOS_DIR/picharbor-launcher"
+
+# Icon: build AppIcon.icns from the largest PNG inside the Gui .ico.
+# iconutil/sips exist on macOS runners; elsewhere the bundle ships icon-less
+# (structure tests only) and the warning makes the gap visible.
+ICO_PATH="$REPO_ROOT/src/PicHarbor.Gui/Assets/PicHarbor.ico"
+if command -v iconutil >/dev/null 2>&1 && command -v sips >/dev/null 2>&1 && [[ -f "$ICO_PATH" ]]; then
+  ICONSET_DIR="$STAGE_DIR/AppIcon.iconset"
+  mkdir -p "$ICONSET_DIR"
+  python3 - "$ICO_PATH" "$STAGE_DIR/icon-256.png" <<'PYEOF'
+import struct, sys
+data = open(sys.argv[1], 'rb').read()
+count = struct.unpack('<H', data[4:6])[0]
+best = None
+for i in range(count):
+    w, h, _, _, _, _, size, off = struct.unpack('<BBBBHHII', data[6 + i * 16:22 + i * 16])
+    if best is None or size > best[0]:
+        best = (size, off)
+open(sys.argv[2], 'wb').write(data[best[1]:best[1] + best[0]])
+PYEOF
+  for size in 16 32 64 128 256 512; do
+    sips -z "$size" "$size" "$STAGE_DIR/icon-256.png" --out "$ICONSET_DIR/icon_${size}x${size}.png" >/dev/null
+  done
+  sips -z 512 512 "$STAGE_DIR/icon-256.png" --out "$ICONSET_DIR/icon_256x256@2x.png" >/dev/null
+  iconutil -c icns "$ICONSET_DIR" -o "$RESOURCES_DIR/AppIcon.icns"
+  rm -rf "$ICONSET_DIR" "$STAGE_DIR/icon-256.png"
+else
+  echo "Warning: iconutil/sips or PicHarbor.ico unavailable; bundling without an icon." >&2
+fi
 
 cat > "$CONTENTS_DIR/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -106,6 +111,8 @@ cat > "$CONTENTS_DIR/Info.plist" <<EOF
   <string>PicHarbor</string>
   <key>CFBundleExecutable</key>
   <string>picharbor-launcher</string>
+  <key>CFBundleIconFile</key>
+  <string>AppIcon</string>
   <key>CFBundleIdentifier</key>
   <string>app.picharbor.desktop</string>
   <key>CFBundleInfoDictionaryVersion</key>
@@ -134,6 +141,12 @@ else
 fi
 
 mkdir -p "$OUTPUT_DIR"
-ARCHIVE_PATH="$OUTPUT_DIR/PicHarbor-${VERSION}-${RID}.tar.gz"
+ARCHIVE_PATH="$OUTPUT_DIR/PicHarbor-${VERSION}-${RID}.app.tar.gz"
 tar -C "$STAGE_DIR" -czf "$ARCHIVE_PATH" "PicHarbor.app"
+if command -v shasum >/dev/null 2>&1; then
+  (cd "$OUTPUT_DIR" && shasum -a 256 "$(basename "$ARCHIVE_PATH")" > "$(basename "$ARCHIVE_PATH").sha256")
+else
+  (cd "$OUTPUT_DIR" && sha256sum "$(basename "$ARCHIVE_PATH")" > "$(basename "$ARCHIVE_PATH").sha256")
+fi
+rm -rf "$STAGE_DIR"
 echo "Created $ARCHIVE_PATH"

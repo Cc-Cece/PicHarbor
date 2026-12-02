@@ -220,12 +220,38 @@ jobs:
           }
           exit 0
 
+      - name: Package macOS .app bundle
+        if: startsWith(matrix.rid, 'osx-')
+        shell: bash
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [[ "$GITHUB_REF" != refs/tags/* ]]; then VERSION="dev"; fi
+          bash scripts/package-macos-app.sh --rid "${{ matrix.rid }}" --version "$VERSION" --binary "artifacts/release/PicHarbor.Server-${{ matrix.rid }}" --output-dir artifacts/release
+          APP_TAR="artifacts/release/PicHarbor-${VERSION}-${{ matrix.rid }}.app.tar.gz"
+          test -f "$APP_TAR"
+          test -f "$APP_TAR.sha256"
+          mkdir -p /tmp/app-smoke && tar -xzf "$APP_TAR" -C /tmp/app-smoke
+          plutil -lint /tmp/app-smoke/PicHarbor.app/Contents/Info.plist
+          test -f /tmp/app-smoke/PicHarbor.app/Contents/Resources/AppIcon.icns
+          codesign --verify --deep --strict /tmp/app-smoke/PicHarbor.app
+          set +e
+          /tmp/app-smoke/PicHarbor.app/Contents/MacOS/PicHarbor.Server --status --data-dir /tmp/app-smoke-data
+          code=$?
+          set -e
+          if [[ "$code" != "0" && "$code" != "1" ]]; then
+            echo "Unexpected --status exit code from .app binary: $code" >&2
+            exit 1
+          fi
+          echo ".app bundle smoke PASSED for ${{ matrix.rid }}"
+
       - uses: actions/upload-artifact@v4
         with:
           name: server-${{ matrix.rid }}
           path: |
             artifacts/release/PicHarbor.Server-${{ matrix.rid }}${{ matrix.ext }}
             artifacts/release/PicHarbor.Server-${{ matrix.rid }}${{ matrix.ext }}.sha256
+            artifacts/release/PicHarbor-*.app.tar.gz
+            artifacts/release/PicHarbor-*.app.tar.gz.sha256
 
   # 3. Publish all 5 Server single-file artifacts + SHA256SUMS to GitHub Releases on tag push
   publish-release:
@@ -252,10 +278,10 @@ jobs:
             PRERELEASE_FLAG=(--prerelease)
           fi
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" PicHarbor.Server-* --clobber
+            gh release upload "$TAG" PicHarbor.Server-* PicHarbor-*.app.tar.gz PicHarbor-*.app.tar.gz.sha256 --clobber
             if [[ "$TAG" == *-* ]]; then
               gh release edit "$TAG" --prerelease
             fi
           else
-            gh release create "$TAG" PicHarbor.Server-* --title "$TAG" --notes "PicHarbor Server 5-platform true single-file binaries for $TAG." --verify-tag "${PRERELEASE_FLAG[@]}"
+            gh release create "$TAG" PicHarbor.Server-* PicHarbor-*.app.tar.gz PicHarbor-*.app.tar.gz.sha256 --title "$TAG" --notes "PicHarbor Server 5-platform true single-file binaries for $TAG, plus double-clickable macOS .app bundles (ad-hoc signed; first launch needs Open Anyway in Privacy & Security)." --verify-tag "${PRERELEASE_FLAG[@]}"
           fi
