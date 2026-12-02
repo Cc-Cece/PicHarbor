@@ -132,8 +132,15 @@ jobs:
           New-Item -ItemType Directory -Force -Path $tmpData | Out-Null
           if (-not $IsWindows) { chmod +x $bin }
           # --status exits 1 when not running (proves single-file self-extract & CLI runtime work)
+          $prevEap = $ErrorActionPreference
+          $ErrorActionPreference = "Continue"
+          $PSNativeCommandUseErrorActionPreference = $false
           & $bin --status --data-dir $tmpData
-          if ($LASTEXITCODE -notin @(0, 1)) { throw "Unexpected --status exit code: $LASTEXITCODE" }
+          $exitCode = $LASTEXITCODE
+          $ErrorActionPreference = $prevEap
+          Write-Host "Smoke test --status exited with code: $exitCode"
+          if ($exitCode -notin @(0, 1)) { throw "Unexpected --status exit code: $exitCode" }
+          exit 0
 
       - uses: actions/upload-artifact@v4
         with:
@@ -157,6 +164,7 @@ jobs:
       - name: Aggregate SHA256SUMS and attach to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           cd dist-server
           cat *.sha256 > PicHarbor.Server-SHA256SUMS.txt

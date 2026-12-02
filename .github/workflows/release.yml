@@ -112,6 +112,7 @@ jobs:
       - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           cd release-assets
           cat *.sha256 > PicHarbor-Desktop-CLI-SHA256SUMS.txt
