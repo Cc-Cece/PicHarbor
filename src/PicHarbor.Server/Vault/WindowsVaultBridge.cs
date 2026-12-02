@@ -71,6 +71,18 @@ public sealed class WindowsVaultBridge(ServerSettingsStore settingsStore) : IVau
             return new VaultCommandResult(false, "VAULT_UNSUPPORTED_PLATFORM", "Vault is only supported on Windows.", 0, null);
         }
 
+        // Reuse already-running Vault service; only extract & register via UAC if service is not yet running.
+        PipeVaultResponse? probe = await SendAsync(new PipeVaultRequest { Command = "QueryStatus" }, ConnectTimeoutMs, ct);
+        if (probe is not { Ok: true })
+        {
+            string dataDir = Path.GetDirectoryName(settingsStore.SettingsPath) ?? "";
+            string? vaultExe = Runtime.EmbeddedBundleExtractor.EnsureVaultExecutableExtracted(dataDir);
+            if (!string.IsNullOrWhiteSpace(vaultExe))
+            {
+                Runtime.EmbeddedBundleExtractor.TryRegisterAndStartVaultServiceElevated(vaultExe);
+            }
+        }
+
         PipeVaultResponse? resp = await SendAsync(
             new PipeVaultRequest { Command = "Unlock", Password = password, SupportsProgress = true },
             PermissionTimeoutMs,

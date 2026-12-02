@@ -8,6 +8,7 @@ using PicHarbor.Server.Configuration;
 using PicHarbor.Server.Endpoints;
 using PicHarbor.Server.GooglePhotos;
 using PicHarbor.Server.Media;
+using PicHarbor.Server.Runtime;
 using PicHarbor.Server.Storage;
 using PicHarbor.Server.Tasks;
 using PicHarbor.Server.Vault;
@@ -30,6 +31,7 @@ public static class PicHarborServerApp
         configureOptions?.Invoke(options);
 
         ValidateOptions(options);
+        EmbeddedBundleExtractor.EnsureExtracted(options.ResolveDataDir());
 
         string[] urls = overrideUrls is { Length: > 0 }
             ? overrideUrls

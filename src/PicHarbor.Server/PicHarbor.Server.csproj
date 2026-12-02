@@ -4,6 +4,9 @@
     <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>PicHarbor.Server</RootNamespace>
     <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">win-x64</RuntimeIdentifier>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <IncludeAllContentForSelfExtract Condition="'$(PublishSingleFile)' == 'true'">true</IncludeAllContentForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
   </PropertyGroup>
 
   <ItemGroup>
@@ -92,5 +95,10 @@
           SkipUnchangedFiles="true"
           Condition="'@(_LoginHelperFiles)' != ''" />
   </Target>
+
+  <ItemGroup Condition="'$(BundleStageDir)' != '' and Exists('$(BundleStageDir)')">
+    <EmbeddedResource Include="$(BundleStageDir)\*.zip"
+                      LogicalName="PicHarbor.Server.Bundles.%(Filename)%(Extension)" />
+  </ItemGroup>
 
 </Project>

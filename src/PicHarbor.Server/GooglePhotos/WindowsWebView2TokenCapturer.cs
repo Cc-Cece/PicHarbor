@@ -148,12 +148,15 @@ public sealed class WindowsWebView2TokenCapturer : IGoogleBrowserTokenCapturer
         string[] candidates =
         [
             Path.Combine(baseDir, HostExecutableName),
-            Path.Combine(baseDir, "webview2-host", HostExecutableName)
+            Path.Combine(baseDir, "webview2-host", HostExecutableName),
+            string.IsNullOrWhiteSpace(Runtime.EmbeddedBundleExtractor.WebView2HostDir)
+                ? ""
+                : Path.Combine(Runtime.EmbeddedBundleExtractor.WebView2HostDir, HostExecutableName)
         ];
 
         foreach (string path in candidates)
         {
-            if (File.Exists(path))
+            if (!string.IsNullOrWhiteSpace(path) && File.Exists(path))
             {
                 return path;
             }

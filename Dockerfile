@@ -1,5 +1,8 @@
-# Multi-stage build for PicHarbor.Server (net10.0, linux-x64)
+# Multi-stage, multi-arch (linux/amd64 + linux/arm64) build for PicHarbor.Server (net10.0)
+# Build & push multi-arch with buildx:
+#   docker buildx build --platform linux/amd64,linux/arm64 -t ghcr.io/<org>/picharbor-server:latest --push .
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+ARG TARGETARCH
 WORKDIR /src
 
 # Copy solution/build props and project files first for layer caching.
@@ -8,7 +11,8 @@ COPY src/PicHarbor.Core/PicHarbor.Core.csproj src/PicHarbor.Core/
 COPY src/PicHarbor.AppServices/PicHarbor.AppServices.csproj src/PicHarbor.AppServices/
 COPY src/PicHarbor.Server/PicHarbor.Server.csproj src/PicHarbor.Server/
 
-RUN dotnet restore src/PicHarbor.Server/PicHarbor.Server.csproj -r linux-x64
+RUN RID="linux-$([ "$TARGETARCH" = "arm64" ] && echo arm64 || echo x64)" && \
+    dotnet restore src/PicHarbor.Server/PicHarbor.Server.csproj -r "$RID"
 
 # Copy source and shared gallery assets.
 COPY src/PicHarbor.Core/ src/PicHarbor.Core/
@@ -17,20 +21,22 @@ COPY src/PicHarbor.Server/ src/PicHarbor.Server/
 COPY src/PicHarbor.Gui/WebAssets/gallery/ src/PicHarbor.Gui/WebAssets/gallery/
 COPY python-runtime.manifest.json tools/fetch_python_runtime.py ./
 
-RUN dotnet publish src/PicHarbor.Server/PicHarbor.Server.csproj \
-    -c Release \
-    -r linux-x64 \
-    --self-contained false \
-    -o /app/publish
+RUN RID="linux-$([ "$TARGETARCH" = "arm64" ] && echo arm64 || echo x64)" && \
+    dotnet publish src/PicHarbor.Server/PicHarbor.Server.csproj \
+      -c Release \
+      -r "$RID" \
+      --self-contained false \
+      -p:SkipNativeDepsCopy=true \
+      -o /app/publish
 
-# Optional build-time fetch of the pinned linux-x64 python-build-standalone runtime
-# (requires verified SHA-256 in python-runtime.manifest.json):
-#   docker build --build-arg FETCH_PYTHON_RUNTIME=true -t picharbor-server .
+# Optional build-time fetch of the pinned python-build-standalone runtime for TARGETARCH:
+#   docker buildx build --platform linux/amd64,linux/arm64 --build-arg FETCH_PYTHON_RUNTIME=true -t picharbor-server .
 ARG FETCH_PYTHON_RUNTIME=false
-RUN mkdir -p /app/runtimes && \
+RUN RID="linux-$([ "$TARGETARCH" = "arm64" ] && echo arm64 || echo x64)" && \
+    mkdir -p /app/runtimes && \
     if [ "$FETCH_PYTHON_RUNTIME" = "true" ]; then \
         apt-get update && apt-get install -y --no-install-recommends python3 && rm -rf /var/lib/apt/lists/* && \
-        python3 tools/fetch_python_runtime.py --rid linux-x64 --manifest python-runtime.manifest.json --output /app/runtimes; \
+        python3 tools/fetch_python_runtime.py --rid "$RID" --manifest python-runtime.manifest.json --output /app/runtimes; \
     fi
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
@@ -64,4 +70,4 @@ USER app
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD curl -fsS http://127.0.0.1:5080/api/health || exit 1
 
-ENTRYPOINT ["dotnet", "PicHarbor.Server.dll"]
+ENTRYPOINT ["dotnet", "PicHarbor.Server.dll", "--console", "--no-browser"]

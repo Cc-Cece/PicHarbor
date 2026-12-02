@@ -372,6 +372,15 @@ public static class GooglePhotosEndpoints
             return (fileName, bundled, fallbackUrl);
         }
 
+        if (!string.IsNullOrWhiteSpace(Runtime.EmbeddedBundleExtractor.LoginHelperDir))
+        {
+            string cached = Path.Combine(Runtime.EmbeddedBundleExtractor.LoginHelperDir, fileName);
+            if (File.Exists(cached))
+            {
+                return (fileName, cached, fallbackUrl);
+            }
+        }
+
         string devCandidate = Path.GetFullPath(Path.Combine(
             AppContext.BaseDirectory, "..", "..", "..", "..", "..", "tools", "login-helper", platform, "dist", fileName));
         if (File.Exists(devCandidate))

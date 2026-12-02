@@ -161,11 +161,21 @@ public sealed class LibHeifNativeDecoder : IRgbaHeicDecoder
             return IntPtr.Zero;
         }
 
-        // 1. Bundled native/<rid>/ directory alongside the server executable.
-        string rid = RuntimeInformation.RuntimeIdentifier;
-        string nativeDir = Path.Combine(AppContext.BaseDirectory, "native", rid);
-        if (Directory.Exists(nativeDir))
+        // 1. Bundled native/<rid>/ directory alongside the server executable (debug fallback),
+        //    then single-file extracted cache under <DataDir>/runtime-cache/native/<rid>/.
+        string rid = Runtime.EmbeddedBundleExtractor.ResolveCurrentRid();
+        string[] candidateDirs =
+        [
+            Path.Combine(AppContext.BaseDirectory, "native", rid),
+            Runtime.EmbeddedBundleExtractor.NativeDir ?? ""
+        ];
+        foreach (string nativeDir in candidateDirs)
         {
+            if (string.IsNullOrWhiteSpace(nativeDir) || !Directory.Exists(nativeDir))
+            {
+                continue;
+            }
+
             PreloadBundledDependencies(nativeDir);
             foreach (string candidate in GetBundledHeifNames())
             {

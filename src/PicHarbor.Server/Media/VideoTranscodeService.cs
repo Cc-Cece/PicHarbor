@@ -183,10 +183,20 @@ public static class FfmpegLocator
     public static string? ResolveExecutable()
     {
         string exeName = OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg";
-        string bundled = Path.Combine(AppContext.BaseDirectory, "native", RuntimeInformation.RuntimeIdentifier, exeName);
+        string rid = Runtime.EmbeddedBundleExtractor.ResolveCurrentRid();
+        string bundled = Path.Combine(AppContext.BaseDirectory, "native", rid, exeName);
         if (File.Exists(bundled))
         {
             return bundled;
+        }
+
+        if (!string.IsNullOrWhiteSpace(Runtime.EmbeddedBundleExtractor.NativeDir))
+        {
+            string cached = Path.Combine(Runtime.EmbeddedBundleExtractor.NativeDir, exeName);
+            if (File.Exists(cached))
+            {
+                return cached;
+            }
         }
 
         string? pathEnv = Environment.GetEnvironmentVariable("PATH");

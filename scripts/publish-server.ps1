@@ -1,27 +1,49 @@
 ﻿<#
 .SYNOPSIS
-    Publishes self-contained single-file PicHarbor.Server binaries for all target RIDs
-    into artifacts/release and emits artifacts/release/manifest.json with file sizes and SHA-256 hashes.
+    Publishes true single-file self-contained PicHarbor.Server binaries for all 5 target RIDs
+    (win-x64, linux-x64, linux-arm64, osx-x64, osx-arm64). All companion components
+    (native libheif/libde265/ffmpeg, mac/linux Python runtime, Windows WebView2 host + Vault service,
+    and 3-platform login helpers) are embedded inside the single executable and extracted on first run
+    into <DataDir>/runtime-cache/ with SHA-256 marker reuse.
 #>
 [CmdletBinding()]
 param(
-    [string[]]$Rids = @("win-x64", "osx-arm64", "osx-x64", "linux-x64"),
+    [string[]]$Rids = @("win-x64", "linux-x64", "linux-arm64", "osx-x64", "osx-arm64"),
     [string]$OutputRoot = "artifacts/release",
-    [string]$LoginHelperDir = ""
+    [string]$LoginHelperDir = "",
+    [switch]$DebugSidecar
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+
+function New-ZipFromDirectory {
+    param([string]$SourceDir, [string]$ZipPath)
+    if (Test-Path $ZipPath) { Remove-Item -Force $ZipPath }
+    [System.IO.Compression.ZipFile]::CreateFromDirectory($SourceDir, $ZipPath, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+}
+
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $projectPath = Join-Path $repoRoot "src/PicHarbor.Server/PicHarbor.Server.csproj"
 $webView2HostProject = Join-Path $repoRoot "src/PicHarbor.WebView2LoginHost/PicHarbor.WebView2LoginHost.csproj"
+$vaultProject = Join-Path $repoRoot "src/PicHarbor.Vault/PicHarbor.Vault.csproj"
 $fetchNativeScript = Join-Path $repoRoot "tools/fetch_native_deps.py"
 $fetchPythonScript = Join-Path $repoRoot "tools/fetch_python_runtime.py"
 $releaseRoot = Join-Path $repoRoot $OutputRoot
 New-Item -ItemType Directory -Force -Path $releaseRoot | Out-Null
 
-$pythonCmd = if (Get-Command python3 -ErrorAction SilentlyContinue) { "python3" } elseif (Get-Command python -ErrorAction SilentlyContinue) { "python" } else { $null }
+$pythonCmd = $null
+foreach ($candidate in @("python", "python3")) {
+    if (Get-Command $candidate -ErrorAction SilentlyContinue) {
+        & $candidate --version *> $null
+        if ($LASTEXITCODE -eq 0) {
+            $pythonCmd = $candidate
+            break
+        }
+    }
+}
 if (-not $pythonCmd) {
     throw "Python 3 is required to fetch pinned native dependencies and standalone Python runtimes."
 }
@@ -30,61 +52,65 @@ $entries = @()
 
 foreach ($rid in $Rids) {
     $ridDir = Join-Path $releaseRoot $rid
+    if (Test-Path $ridDir) { Remove-Item -Recurse -Force $ridDir }
+    New-Item -ItemType Directory -Force -Path $ridDir | Out-Null
 
-    # 1. Fetch & SHA-256 verify pinned native media libraries (libheif, libde265, ffmpeg) — fail loudly on error.
+    $stageRoot = Join-Path $repoRoot "artifacts/bundle-stage/$rid"
+    if (Test-Path $stageRoot) { Remove-Item -Recurse -Force $stageRoot }
+    $bundleDir = Join-Path $stageRoot "zips"
+    New-Item -ItemType Directory -Force -Path $bundleDir | Out-Null
+
+    # 1. Fetch & SHA-256 verify pinned native media libraries (libheif, libde265, ffmpeg full)
     Write-Host "Provisioning native dependencies for $rid ..."
     & $pythonCmd $fetchNativeScript --rid $rid --output (Join-Path $repoRoot "native")
     if ($LASTEXITCODE -ne 0) {
         throw "fetch_native_deps.py failed for RID '$rid' with exit code $LASTEXITCODE."
     }
+    $nativeSrc = Join-Path $repoRoot "native/$rid"
+    if (-not (Test-Path (Join-Path $nativeSrc ".native_deps_verified.json"))) {
+        throw "Verified native dependencies missing at $nativeSrc"
+    }
+    New-ZipFromDirectory -SourceDir $nativeSrc -ZipPath (Join-Path $bundleDir "bundle-native.zip")
 
-    # 2. For macOS/Linux, fetch & SHA-256 verify pinned standalone Python runtime so Google Photos sync works out of the box.
+    # 2. Windows: publish WebView2 login host + Vault service executable and pack into embedded bundles
+    if ($rid.StartsWith("win-")) {
+        if (Test-Path $webView2HostProject) {
+            $wv2Stage = Join-Path $stageRoot "webview2-host"
+            Write-Host "Publishing PicHarbor.WebView2LoginHost for $rid ..."
+            dotnet publish $webView2HostProject -c Release -r $rid --self-contained true -p:DebugType=none -p:DebugSymbols=false -o $wv2Stage
+            if ($LASTEXITCODE -ne 0) {
+                throw "dotnet publish failed for PicHarbor.WebView2LoginHost ($rid) with exit code $LASTEXITCODE."
+            }
+            New-ZipFromDirectory -SourceDir $wv2Stage -ZipPath (Join-Path $bundleDir "bundle-webview2-host.zip")
+        }
+
+        if (Test-Path $vaultProject) {
+            $vaultStage = Join-Path $stageRoot "vault-service"
+            Write-Host "Publishing PicHarbor.Vault for $rid ..."
+            dotnet publish $vaultProject -c Release -r $rid --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -p:DebugSymbols=false -o $vaultStage
+            if ($LASTEXITCODE -ne 0) {
+                throw "dotnet publish failed for PicHarbor.Vault ($rid) with exit code $LASTEXITCODE."
+            }
+            New-ZipFromDirectory -SourceDir $vaultStage -ZipPath (Join-Path $bundleDir "bundle-vault.zip")
+        }
+    }
+
+    # 3. macOS / Linux: fetch & verify standalone Python runtime and pack into embedded bundle
     if (-not $rid.StartsWith("win-")) {
         Write-Host "Provisioning standalone Python runtime for $rid ..."
         & $pythonCmd $fetchPythonScript --rid $rid --manifest (Join-Path $repoRoot "python-runtime.manifest.json") --output (Join-Path $repoRoot "runtimes")
         if ($LASTEXITCODE -ne 0) {
             throw "fetch_python_runtime.py failed for RID '$rid' with exit code $LASTEXITCODE."
         }
-    }
-
-    Write-Host "Publishing PicHarbor.Server for $rid -> $ridDir"
-    dotnet publish $projectPath -p:PublishProfile=$rid -p:PublishDir="$ridDir/" -p:SkipNativeDepsCopy=true -p:SkipWebView2LoginHost=true
-    if ($LASTEXITCODE -ne 0) {
-        throw "dotnet publish failed for RID '$rid' with exit code $LASTEXITCODE."
-    }
-
-    # 3. Copy verified native media libraries into <ridDir>/native/<rid>/
-    $nativeSrc = Join-Path $repoRoot "native/$rid"
-    if (-not (Test-Path (Join-Path $nativeSrc ".native_deps_verified.json"))) {
-        throw "Verified native dependencies missing at $nativeSrc"
-    }
-    $nativeDst = Join-Path $ridDir "native/$rid"
-    New-Item -ItemType Directory -Force -Path $nativeDst | Out-Null
-    Copy-Item -Path (Join-Path $nativeSrc "*") -Destination $nativeDst -Recurse -Force
-
-    # 4. Bundle Windows-only WebView2 login host for win-* RIDs
-    if ($rid.StartsWith("win-") -and (Test-Path $webView2HostProject)) {
-        $wv2Dir = Join-Path $ridDir "webview2-host"
-        Write-Host "Publishing PicHarbor.WebView2LoginHost for $rid -> $wv2Dir"
-        dotnet publish $webView2HostProject -c Release -r $rid --self-contained true -o $wv2Dir
-        if ($LASTEXITCODE -ne 0) {
-            throw "dotnet publish failed for PicHarbor.WebView2LoginHost ($rid) with exit code $LASTEXITCODE."
-        }
-    }
-
-    # 5. Bundle verified standalone Python runtime for non-Windows RIDs
-    if (-not $rid.StartsWith("win-")) {
         $pySrc = Join-Path $repoRoot "runtimes/$rid"
         if (-not (Test-Path (Join-Path $pySrc "python/bin/python3"))) {
             throw "Verified Python runtime missing at $pySrc"
         }
-        $pyDst = Join-Path $ridDir "runtimes/$rid"
-        New-Item -ItemType Directory -Force -Path $pyDst | Out-Null
-        Copy-Item -Path (Join-Path $pySrc "*") -Destination $pyDst -Recurse -Force
+        New-ZipFromDirectory -SourceDir $pySrc -ZipPath (Join-Path $bundleDir "bundle-python.zip")
     }
 
-    # 6. Bundle headless login-helper binaries (Windows/macOS/Linux) when available
-    $helperDst = Join-Path $ridDir "login-helper"
+    # 4. Pack 3-platform headless login helpers if present
+    $helperStage = Join-Path $stageRoot "login-helper"
     $helperCandidates = @(
         (Join-Path $repoRoot "tools/login-helper/windows/dist/picharbor-login-helper.exe"),
         (Join-Path $repoRoot "tools/login-helper/macos/dist/PicHarborLoginHelper-macos.zip"),
@@ -97,16 +123,30 @@ foreach ($rid in $Rids) {
             (Join-Path $LoginHelperDir "picharbor-login-helper")
         )
     }
+    $foundHelper = $false
     foreach ($helperFile in $helperCandidates) {
         if (Test-Path $helperFile) {
-            New-Item -ItemType Directory -Force -Path $helperDst | Out-Null
-            Copy-Item -Path $helperFile -Destination (Join-Path $helperDst (Split-Path -Leaf $helperFile)) -Force
+            New-Item -ItemType Directory -Force -Path $helperStage | Out-Null
+            Copy-Item -Path $helperFile -Destination (Join-Path $helperStage (Split-Path -Leaf $helperFile)) -Force
+            $foundHelper = $true
         }
     }
+    if ($foundHelper) {
+        New-ZipFromDirectory -SourceDir $helperStage -ZipPath (Join-Path $bundleDir "bundle-login-helper.zip")
+    }
 
-    $noticesPath = Join-Path $repoRoot "THIRD_PARTY_NOTICES.md"
-    if (Test-Path $noticesPath) {
-        Copy-Item -Path $noticesPath -Destination (Join-Path $ridDir "THIRD_PARTY_NOTICES.md") -Force
+    # 5. Publish true single-file PicHarbor.Server with all bundles embedded
+    Write-Host "Publishing true single-file PicHarbor.Server for $rid -> $ridDir"
+    $publishOutBase = Join-Path $stageRoot "bin\"
+    dotnet publish $projectPath `
+        -p:PublishProfile=$rid `
+        -p:PublishDir="$ridDir/" `
+        -p:BaseOutputPath="$publishOutBase" `
+        -p:BundleStageDir="$bundleDir" `
+        -p:SkipNativeDepsCopy=true `
+        -p:SkipWebView2LoginHost=true
+    if ($LASTEXITCODE -ne 0) {
+        throw "dotnet publish failed for RID '$rid' with exit code $LASTEXITCODE."
     }
 
     $exeName = if ($rid.StartsWith("win-")) { "PicHarbor.Server.exe" } else { "PicHarbor.Server" }
@@ -115,18 +155,29 @@ foreach ($rid in $Rids) {
         throw "Expected published binary not found: $binaryPath"
     }
 
+    # Keep output strictly single-file unless -DebugSidecar is explicitly requested.
+    if (-not $DebugSidecar) {
+        Get-ChildItem -Path $ridDir | Where-Object { $_.Name -ne $exeName } | Remove-Item -Recurse -Force
+    } else {
+        $nativeDst = Join-Path $ridDir "native/$rid"
+        New-Item -ItemType Directory -Force -Path $nativeDst | Out-Null
+        Copy-Item -Path (Join-Path $nativeSrc "*") -Destination $nativeDst -Recurse -Force
+    }
+
     $info = Get-Item $binaryPath
     $sha256 = (Get-FileHash -Path $binaryPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    "$sha256  $exeName" | Set-Content -Path "$binaryPath.sha256" -Encoding ascii
     $entries += [ordered]@{
-        rid      = $rid
-        fileName = "$rid/$exeName"
+        rid       = $rid
+        fileName  = "$rid/$exeName"
         sizeBytes = $info.Length
-        sha256   = $sha256
+        sha256    = $sha256
     }
 }
 
 $manifest = [ordered]@{
     generatedAtUtc = (Get-Date).ToUniversalTime().ToString("o")
+    singleFile     = (-not $DebugSidecar)
     artifacts      = $entries
 }
 
