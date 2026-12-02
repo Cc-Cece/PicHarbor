@@ -1,9 +1,11 @@
-import { deviceApi, libraryApi, runCommand, taskApi, wirelessApi } from "../api.js";
+import { deviceApi, deviceIdentityApi, libraryApi, runCommand, taskApi, wirelessApi } from "../api.js";
 import { t, tError } from "../i18n.js";
 import { store } from "../shell-store.js";
 import { openTaskDetailModal, setDrawerOpen } from "../components/task-dock.js";
 import { taskRegistry } from "../task-registry.js";
 import { getVaultStatus, openVaultUnlockOverlay } from "../components/vault-overlay.js";
+import { verifyOrBindDeviceIdentity } from "../components/device-identity-modal.js";
+import { pushModal, showToast } from "../components/modal-stack.js";
 
 const IPHONE_POLL_MS = 3000;
 const WIRELESS_POLL_MS = 3000;
@@ -217,6 +219,14 @@ function renderHero() {
 
     const miniRow = document.createElement("div");
     miniRow.className = "hero-mini-row";
+    if (iphoneProbe.connected && iphoneProbe.udid) {
+      const renameBtn = document.createElement("button");
+      renameBtn.type = "button";
+      renameBtn.className = "tool-btn";
+      renameBtn.textContent = t("BtnRenameDevice");
+      renameBtn.addEventListener("click", () => openRenameDeviceModal(iphoneProbe.udid, iphoneProbe.deviceName || "iPhone"));
+      miniRow.appendChild(renameBtn);
+    }
     const refreshBtn = document.createElement("button");
     refreshBtn.type = "button";
     refreshBtn.className = "tool-btn";
@@ -352,7 +362,26 @@ function renderHero() {
       );
     });
 
-    miniRow.append(paramsBtn, scanBtn);
+    const bindBtn = document.createElement("button");
+    bindBtn.type = "button";
+    bindBtn.className = "tool-btn";
+    bindBtn.textContent = t("BtnBindDeviceIdentity");
+    bindBtn.addEventListener("click", async () => {
+      await verifyOrBindDeviceIdentity({
+        libraryId: store.primaryRootId,
+        platform: "android",
+        model: androidState.deviceModel || "Android",
+        host: androidState.host.trim(),
+        port: Number(androidState.port) || 2121,
+        username: androidState.username || "anonymous",
+        password: androidState.password || "",
+        writeToFtp: Boolean(androidState.host.trim()),
+        forceBindModal: true
+      });
+      loadStats();
+    });
+
+    miniRow.append(paramsBtn, scanBtn, bindBtn);
     body.appendChild(miniRow);
 
     const foot = document.createElement("div");
@@ -384,6 +413,19 @@ function renderHero() {
         runCommand(
           startBtn,
           async () => {
+            const identity = await verifyOrBindDeviceIdentity({
+              libraryId: store.primaryRootId,
+              platform: "android",
+              model: androidState.deviceModel || "Android",
+              host: androidState.host.trim(),
+              port: Number(androidState.port) || 2121,
+              username: androidState.username || "anonymous",
+              password: androidState.password || "",
+              writeToFtp: true
+            });
+            if (!identity?.ok) {
+              return;
+            }
             const payload = {
               libraryId: store.primaryRootId,
               host: androidState.host.trim(),
@@ -1123,65 +1165,211 @@ function openAndroidScopeModal() {
   });
 }
 
-function openDeviceSessionsModal(dev) {
-  openHostModal("device-sessions", (host, close) => {
-    const card = document.createElement("div");
-    card.className = "modal-card";
+function openRenameDeviceModal(udid, currentName) {
+  const wrap = document.createElement("div");
+  wrap.className = "stack";
+  const fg = document.createElement("div");
+  fg.className = "field-group";
+  const lbl = document.createElement("label");
+  lbl.textContent = t("FieldDeviceName");
+  const inp = document.createElement("input");
+  inp.type = "text";
+  inp.className = "field-input";
+  inp.value = currentName || "";
+  fg.append(lbl, inp);
+  const errEl = document.createElement("div");
+  errEl.className = "inline-status err hidden";
+  wrap.append(fg, errEl);
 
-    const head = document.createElement("div");
-    head.className = "modal-head";
-    const title = document.createElement("span");
-    title.className = "modal-title";
-    title.textContent = `${dev.name || dev.udid}`;
-    const closeBtn = document.createElement("button");
-    closeBtn.type = "button";
-    closeBtn.className = "tool-btn";
-    closeBtn.textContent = t("CloseBtn");
-    closeBtn.addEventListener("click", close);
-    head.append(title, closeBtn);
+  const cancelBtn = document.createElement("button");
+  cancelBtn.type = "button";
+  cancelBtn.className = "tool-btn";
+  cancelBtn.textContent = t("BtnCancel");
 
-    const body = document.createElement("div");
-    body.className = "modal-body";
-    const sessions = Array.isArray(dev.recentSessions) ? dev.recentSessions : [];
-    if (sessions.length === 0) {
-      const empty = document.createElement("div");
-      empty.className = "empty-state";
-      empty.textContent = "—";
-      body.appendChild(empty);
-    } else {
-      const wrap = document.createElement("div");
-      wrap.className = "table-wrap";
-      const table = document.createElement("table");
-      table.className = "data-table";
-      table.innerHTML = `
-        <thead>
-          <tr>
-            <th>${escapeHtml(t("TaskColStarted"))}</th>
-            <th class="num">${escapeHtml(t("StatTotalFiles"))}</th>
-            <th class="num">${escapeHtml(t("PropSize"))}</th>
-            <th>${escapeHtml(t("PropStatus"))}</th>
-          </tr>
-        </thead>
-        <tbody></tbody>
-      `;
-      const tbody = table.querySelector("tbody");
-      for (const s of sessions) {
-        const tr = document.createElement("tr");
-        tr.innerHTML = `
-          <td class="mono">${escapeHtml(formatDateTime(s.startedAt))}</td>
-          <td class="num mono">${formatNumber(s.filesCount)}</td>
-          <td class="num mono">${escapeHtml(s.totalSizeText || "0 B")}</td>
-          <td>${escapeHtml(s.status || "—")}</td>
-        `;
-        tbody.appendChild(tr);
+  const saveBtn = document.createElement("button");
+  saveBtn.type = "button";
+  saveBtn.className = "tool-btn primary";
+  saveBtn.textContent = t("BtnSave");
+
+  const modal = pushModal({
+    id: "rename-device",
+    title: t("BtnRenameDevice"),
+    body: wrap,
+    footer: [cancelBtn, saveBtn]
+  });
+
+  cancelBtn.addEventListener("click", () => modal.close());
+  saveBtn.addEventListener("click", () => {
+    const next = inp.value.trim();
+    if (!next) return;
+    runCommand(
+      saveBtn,
+      async () => {
+        await deviceIdentityApi.renameDevice(store.primaryRootId, udid, next);
+        modal.close();
+        showToast(t("DeviceRenamedToast"), "ok");
+        await loadStats();
+      },
+      (err) => {
+        errEl.className = "inline-status err";
+        errEl.textContent = err.message || tError(err.code);
       }
-      wrap.appendChild(table);
-      body.appendChild(wrap);
+    );
+  });
+  setTimeout(() => inp.focus(), 30);
+}
+
+function openDeviceSessionsModal(dev) {
+  const isTemp = String(dev.udid || "").toLowerCase().startsWith("temp:");
+  const wrap = document.createElement("div");
+  wrap.className = "stack";
+
+  const topActions = document.createElement("div");
+  topActions.className = "action-row";
+  if (isTemp) {
+    const badge = document.createElement("span");
+    badge.className = "hero-status-pill warn";
+    badge.textContent = t("DeviceIdentityTempBadge");
+    topActions.appendChild(badge);
+  }
+
+  const renameBtn = document.createElement("button");
+  renameBtn.type = "button";
+  renameBtn.className = "tool-btn";
+  renameBtn.textContent = t("BtnRenameDevice");
+  renameBtn.addEventListener("click", () => openRenameDeviceModal(dev.udid, dev.name || dev.udid));
+
+  const bindBtn = document.createElement("button");
+  bindBtn.type = "button";
+  bindBtn.className = isTemp ? "tool-btn primary" : "tool-btn";
+  bindBtn.textContent = t("BtnBindDeviceIdentity");
+  bindBtn.addEventListener("click", async () => {
+    const res = await verifyOrBindDeviceIdentity({
+      libraryId: store.primaryRootId,
+      platform: (dev.deviceType || "android").toLowerCase().includes("iphone") ? "iphone" : "android",
+      model: dev.model || dev.name || "UNKNOWN",
+      forceBindModal: true,
+      tempUdid: isTemp ? dev.udid : "",
+      legacyUdid: isTemp ? "" : dev.udid,
+      legacyPhCode: dev.hardwareSerial || ""
+    });
+    if (res?.ok) {
+      modal.close();
+      await loadStats();
+    }
+  });
+
+  topActions.append(renameBtn, bindBtn);
+  wrap.appendChild(topActions);
+
+  const sessions = Array.isArray(dev.recentSessions) ? dev.recentSessions : [];
+  if (sessions.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "empty-state";
+    empty.textContent = "—";
+    wrap.appendChild(empty);
+  } else {
+    const split = document.createElement("div");
+    split.className = "grid-2";
+
+    const leftPane = document.createElement("div");
+    leftPane.className = "table-wrap";
+    const table = document.createElement("table");
+    table.className = "data-table";
+    table.innerHTML = `
+      <thead>
+        <tr>
+          <th>${escapeHtml(t("TaskColStarted"))}</th>
+          <th class="num">${escapeHtml(t("StatTotalFiles"))}</th>
+          <th class="num">${escapeHtml(t("PropSize"))}</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    `;
+    const tbody = table.querySelector("tbody");
+
+    const rightPane = document.createElement("div");
+    rightPane.className = "stack";
+    const searchInput = document.createElement("input");
+    searchInput.type = "search";
+    searchInput.className = "field-input";
+    searchInput.placeholder = t("SearchPlaceholder");
+    const filesHost = document.createElement("div");
+    filesHost.className = "table-wrap";
+    filesHost.style.maxHeight = "300px";
+    rightPane.append(searchInput, filesHost);
+
+    let selectedSessionId = sessions[0]?.sessionId || sessions[0]?.id || "";
+
+    async function loadSessionFiles() {
+      if (!selectedSessionId) {
+        filesHost.innerHTML = `<div class="muted">—</div>`;
+        return;
+      }
+      filesHost.innerHTML = `<div class="muted">${escapeHtml(t("Loading"))}</div>`;
+      try {
+        const res = await deviceIdentityApi.sessionFiles(store.primaryRootId, dev.udid, selectedSessionId, searchInput.value.trim());
+        const items = Array.isArray(res?.items) ? res.items : [];
+        if (items.length === 0) {
+          filesHost.innerHTML = `<div class="muted">—</div>`;
+          return;
+        }
+        const ft = document.createElement("table");
+        ft.className = "data-table";
+        ft.innerHTML = `<thead><tr><th>${escapeHtml(t("PropFileName"))}</th><th class="num">${escapeHtml(t("PropSize"))}</th></tr></thead><tbody></tbody>`;
+        const ftb = ft.querySelector("tbody");
+        for (const it of items) {
+          const r = document.createElement("tr");
+          r.innerHTML = `<td class="mono" title="${escapeAttr(it.relativePath)}">${escapeHtml(it.fileName)}</td><td class="num mono">${escapeHtml(it.sizeText || "—")}</td>`;
+          r.addEventListener("click", () => {
+            navigator.clipboard?.writeText(it.relativePath).catch(() => {});
+            showToast(t("CopiedToast"), "ok", 1800);
+          });
+          ftb.appendChild(r);
+        }
+        filesHost.innerHTML = "";
+        filesHost.appendChild(ft);
+      } catch (err) {
+        filesHost.innerHTML = `<div class="inline-status err">${escapeHtml(err.message || tError(err.code))}</div>`;
+      }
     }
 
-    card.append(head, body);
-    host.appendChild(card);
+    searchInput.addEventListener("input", () => loadSessionFiles());
+
+    for (const s of sessions) {
+      const sid = s.sessionId || s.id || "";
+      const tr = document.createElement("tr");
+      tr.style.cursor = "pointer";
+      tr.innerHTML = `
+        <td class="mono">${escapeHtml(formatDateTime(s.startedAt))}</td>
+        <td class="num mono">${formatNumber(s.filesCount)}</td>
+        <td class="num mono">${escapeHtml(s.totalSizeText || "0 B")}</td>
+      `;
+      tr.addEventListener("click", () => {
+        selectedSessionId = sid;
+        loadSessionFiles();
+      });
+      tbody.appendChild(tr);
+    }
+    leftPane.appendChild(table);
+    split.append(leftPane, rightPane);
+    wrap.appendChild(split);
+    loadSessionFiles();
+  }
+
+  const closeBtn = document.createElement("button");
+  closeBtn.type = "button";
+  closeBtn.className = "tool-btn";
+  closeBtn.textContent = t("CloseBtn");
+
+  const modal = pushModal({
+    id: "device-sessions",
+    title: `${dev.name || dev.udid}`,
+    body: wrap,
+    footer: [closeBtn],
+    wide: true
   });
+  closeBtn.addEventListener("click", () => modal.close());
 }
 
 function escapeHtml(str) {

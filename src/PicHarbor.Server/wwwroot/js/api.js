@@ -211,3 +211,28 @@ export const vaultApi = {
   setIdleTimeout: (minutes) =>
     apiFetch("/api/vault/idle-timeout", { method: "PUT", body: { minutes } })
 };
+
+export const deviceIdentityApi = {
+  list: (libraryId) => apiFetch(`/api/libraries/${encodeURIComponent(libraryId)}/devices/identities`),
+  verify: (payload) => apiFetch("/api/devices/identity/verify", { method: "POST", body: payload }),
+  bind: (payload) => apiFetch("/api/devices/identity/bind", { method: "POST", body: payload }),
+  useTemporary: (payload) => apiFetch("/api/devices/identity/temporary", { method: "POST", body: payload }),
+  renameDevice: (libraryId, udid, name) =>
+    apiFetch(`/api/libraries/${encodeURIComponent(libraryId)}/devices/${encodeURIComponent(udid)}`, {
+      method: "PUT",
+      body: { name }
+    }),
+  sessionFiles: (libraryId, udid, sessionId, q = "") => {
+    const qs = q ? `?q=${encodeURIComponent(q)}` : "";
+    return apiFetch(
+      `/api/libraries/${encodeURIComponent(libraryId)}/devices/${encodeURIComponent(udid)}/sessions/${encodeURIComponent(sessionId)}/files${qs}`
+    );
+  },
+  checkArchiveFolder: (libraryId, folder, excludeUdid = "") => {
+    const params = new URLSearchParams();
+    if (libraryId) params.set("libraryId", libraryId);
+    if (folder) params.set("folder", folder);
+    if (excludeUdid) params.set("excludeUdid", excludeUdid);
+    return apiFetch(`/api/devices/iphone/archive-folder-check?${params.toString()}`);
+  }
+};
