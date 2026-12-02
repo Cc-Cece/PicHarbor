@@ -238,6 +238,7 @@ function renderOverlay(noticeText = "") {
           configureIdleMonitor();
           notifyListeners();
           await store.loadSettings();
+          store.emit("root", store.primaryRoot);
           await store.loadPending().catch(() => {});
           showToast(t("VaultUnlockedToast"), "ok");
         },
@@ -369,6 +370,7 @@ export async function lockVaultNow() {
   configureIdleMonitor();
   notifyListeners();
   await store.loadSettings();
+  store.emit("root", store.primaryRoot);
   openVaultUnlockOverlay();
   showToast(t("VaultLockedToast"), "info");
 }
