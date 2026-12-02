@@ -743,7 +743,7 @@ export function initGalleryView() {
     const prevScroll = album.scroller ? album.scroller.scrollTop : 0;
     let anchor = null;
     if (!resetScroll && prevScroll > 0 && Array.isArray(album.layout?.tiles)) {
-      const topTile = album.layout.tiles.find((tile) => tile.y + tile.h > prevScroll);
+      const topTile = album.layout.tiles.find((tile) => tile.y + (tile.height ?? tile.h ?? 0) > prevScroll);
       if (topTile) {
         anchor = { key: topTile.key, offset: prevScroll - topTile.y };
       }
@@ -770,6 +770,18 @@ export function initGalleryView() {
       state.savedGridScroll = album.scroller.scrollTop;
       if (typeof album.paint === "function") album.paint();
     }
+  }
+
+  function appendToAlbum(newItems) {
+    if (!album || !Array.isArray(newItems) || newItems.length === 0) return;
+    if (typeof album.appendData === "function") {
+      album.appendData(newItems);
+      if (album.scroller) {
+        state.savedGridScroll = album.scroller.scrollTop;
+      }
+      return;
+    }
+    syncAlbum(false);
   }
 
   function findItemByTile(tileEl) {
@@ -895,6 +907,7 @@ export function initGalleryView() {
     renderSummary();
 
     let pagesSinceGridFlush = 0;
+    const pendingGridItems = [];
     try {
       while (state.hasMore && seq === state.querySeq && !controller.signal.aborted) {
         await yieldToMain();
@@ -911,6 +924,7 @@ export function initGalleryView() {
         state.page = nextPage;
         if (mapped.length > 0) {
           state.items = state.items.concat(mapped);
+          pendingGridItems.push(...mapped);
         }
         state.totalCount = data.totalCount ?? state.items.length;
         state.bgLoadedCount = state.items.length;
@@ -924,10 +938,12 @@ export function initGalleryView() {
         // Keep UI smooth on huge libraries: flush grid every page up to 2,000 items, then every 3 pages, and always on completion.
         const flushEvery = state.items.length <= 2000 ? 1 : 3;
         const shouldFlushGrid = !state.hasMore || pagesSinceGridFlush >= flushEvery;
-        if (shouldFlushGrid && mapped.length > 0) {
+        if (shouldFlushGrid && pendingGridItems.length > 0) {
           pagesSinceGridFlush = 0;
           if (state.viewMode === "grid") {
-            await syncAlbum(false);
+            appendToAlbum(pendingGridItems.splice(0, pendingGridItems.length));
+          } else {
+            pendingGridItems.length = 0;
           }
         }
         if (state.viewMode === "table" && mapped.length > 0) {
@@ -935,8 +951,8 @@ export function initGalleryView() {
         }
       }
       if (seq === state.querySeq) {
-        if (pagesSinceGridFlush > 0 && state.viewMode === "grid" && state.items.length > 0) {
-          await syncAlbum(false);
+        if (pendingGridItems.length > 0 && state.viewMode === "grid") {
+          appendToAlbum(pendingGridItems.splice(0, pendingGridItems.length));
         }
         state.bgLoading = false;
         state.bgLoadedCount = 0;
@@ -948,8 +964,8 @@ export function initGalleryView() {
     } catch (err) {
       if (err?.name === "AbortError" || seq !== state.querySeq || controller.signal.aborted) return;
       // Preserve all already-loaded items and offer non-blocking retry.
-      if (pagesSinceGridFlush > 0 && state.viewMode === "grid" && state.items.length > 0) {
-        await syncAlbum(false);
+      if (pendingGridItems.length > 0 && state.viewMode === "grid") {
+        appendToAlbum(pendingGridItems.splice(0, pendingGridItems.length));
       }
       state.bgLoading = false;
       state.bgError = tError(err?.code);
