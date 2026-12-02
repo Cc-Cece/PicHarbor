@@ -119,6 +119,7 @@ public static class PicHarborServerApp
         app.MapTaskEndpoints();
         app.MapWirelessEndpoints();
         app.MapToolsEndpoints();
+        app.MapFsEndpoints();
         app.MapWebSocketEndpoints();
 
         return app;

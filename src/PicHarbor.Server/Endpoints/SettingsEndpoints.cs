@@ -1,4 +1,5 @@
 using System.Reflection;
+using PicHarbor.Server.Auth;
 using PicHarbor.Server.Configuration;
 using PicHarbor.Server.Media;
 using PicHarbor.Server.Storage;
@@ -46,12 +47,15 @@ public static class SettingsEndpoints
     public static IEndpointRouteBuilder MapSettingsEndpoints(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapGet("/api/settings", (
+            HttpContext httpContext,
+            ISetupOriginChecker originChecker,
             LibraryRootRegistry registry,
             ServerOptions options,
             IVideoMediaProcessor videoProcessor) =>
         {
             registry.Refresh();
-            return Results.Ok(BuildSettingsPayload(registry, options, videoProcessor));
+            bool localFs = !options.IsWideBind && originChecker.IsLoopback(httpContext);
+            return Results.Ok(BuildSettingsPayload(registry, options, videoProcessor, localFs));
         });
 
         endpoints.MapGet("/api/settings/preferences", (ServerSettingsStore store) =>
@@ -240,7 +244,8 @@ public static class SettingsEndpoints
     private static object BuildSettingsPayload(
         LibraryRootRegistry registry,
         ServerOptions options,
-        IVideoMediaProcessor videoProcessor)
+        IVideoMediaProcessor videoProcessor,
+        bool localFsAvailable = false)
     {
         string version = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.0.0";
         string platform = OperatingSystem.IsWindows()
@@ -255,6 +260,7 @@ public static class SettingsEndpoints
             port = options.Port,
             version,
             platform,
+            localFsAvailable,
             capabilities = new
             {
                 libheif = LibHeifNativeDecoder.IsNativeLibraryAvailable(),

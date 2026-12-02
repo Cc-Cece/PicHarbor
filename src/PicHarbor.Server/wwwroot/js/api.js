@@ -193,3 +193,11 @@ export const toolsApi = {
   restoreRecycled: (libraryId, operationId) =>
     apiFetch("/api/tools/maintenance/restore", { method: "POST", body: { libraryId, operationId } })
 };
+
+export const fsApi = {
+  browse: (path = "") => {
+    const qs = path ? `?path=${encodeURIComponent(path)}` : "";
+    return apiFetch(`/api/fs/browse${qs}`);
+  },
+  reveal: (path) => apiFetch("/api/fs/reveal", { method: "POST", body: { path } })
+};

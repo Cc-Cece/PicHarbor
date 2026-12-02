@@ -945,7 +945,9 @@ function renderAndroidSyncTab(canvas) {
       discoverBtn,
       async () => {
         const res = await deviceApi.discoverAndroid(Number(androidState.port) || 2121);
-        androidState.discoveredHosts = Array.isArray(res?.hosts) ? res.hosts : [];
+        androidState.discoveredHosts = Array.isArray(res?.devices)
+          ? res.devices
+          : (Array.isArray(res?.hosts) ? res.hosts : []);
         if (androidState.discoveredHosts.length > 0) {
           androidState.host = androidState.discoveredHosts[0].host || androidState.discoveredHosts[0];
         } else {
@@ -1092,11 +1094,12 @@ function renderAndroidSyncTab(canvas) {
     });
     actionRow.appendChild(stopBtn);
   } else {
+    const primaryRoot = store.getPrimaryRoot();
     const startBtn = document.createElement("button");
     startBtn.type = "button";
     startBtn.className = "tool-btn primary";
     startBtn.id = "androidSyncStartBtn";
-    startBtn.disabled = !store.primaryRootId || !androidState.host.trim()
+    startBtn.disabled = !store.primaryRootId || primaryRoot?.isInaccessible || !androidState.host.trim()
       || (androidState.scopeMode === "manual" && pendingCount === 0);
     startBtn.textContent = t("BtnStartSync");
     startBtn.addEventListener("click", () => {

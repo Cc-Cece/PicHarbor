@@ -207,6 +207,14 @@
   "GoogleEstimateWithFilesFormat": "预计同步：{0} 项（共 {1} 个文件）· {2}",
   "ShowPassword": "显示密码",
   "HidePassword": "隐藏密码",
+  "VaultLockNow": "立即锁定",
+  "BtnBrowse": "浏览...",
+  "FolderBrowserTitle": "选择目录",
+  "FolderBrowserUp": "上一级",
+  "FolderBrowserRoot": "磁盘 / 根目录",
+  "FolderBrowserGo": "前往",
+  "FolderBrowserSelect": "选择此目录",
+  "FolderBrowserEmpty": "此目录下没有子文件夹",
   "errors": {
     "ARCHIVE_INACCESSIBLE": "归档目录无权访问（可能已被应用锁锁定），请先在 PicHarbor 桌面端 (WPF) 中解锁",
     "BROWSER_LOGIN_BLOCKED_BY_GOOGLE": "Google 拦截了此登录会话，请使用下方手动粘贴 oauth_token",
@@ -261,6 +269,11 @@
     "REORGANIZE_BLOCKED": "当前图库无法执行目录重排",
     "RECYCLED_COPY_NOT_FOUND": "未找到可恢复的重复副本",
     "RECYCLED_COPY_CORRUPT": "回收副本校验失败，无法恢复",
+    "LOCAL_ONLY": "仅在本地模式本机访问时可用",
+    "PATH_NOT_FOUND": "指定路径不存在",
+    "ACCESS_DENIED": "无权访问该目录",
+    "IO_ERROR": "文件系统读写错误",
+    "REVEAL_FAILED": "无法打开系统文件管理器",
     "UNKNOWN": "请求失败"
   }
 }

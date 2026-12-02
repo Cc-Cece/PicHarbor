@@ -207,6 +207,14 @@
   "GoogleEstimateWithFilesFormat": "預計同步：{0} 項（共 {1} 個檔案）· {2}",
   "ShowPassword": "顯示密碼",
   "HidePassword": "隱藏密碼",
+  "VaultLockNow": "立即鎖定",
+  "BtnBrowse": "瀏覽...",
+  "FolderBrowserTitle": "選擇目錄",
+  "FolderBrowserUp": "上一級",
+  "FolderBrowserRoot": "磁碟 / 根目錄",
+  "FolderBrowserGo": "前往",
+  "FolderBrowserSelect": "選擇此目錄",
+  "FolderBrowserEmpty": "此目錄下沒有子資料夾",
   "errors": {
     "ARCHIVE_INACCESSIBLE": "歸檔目錄無權存取（可能已被應用鎖鎖定），請先喺 PicHarbor 桌面端 (WPF) 解鎖",
     "BROWSER_LOGIN_BLOCKED_BY_GOOGLE": "Google 攔截咗此登入階段，請喺下方手動貼上 oauth_token",
@@ -261,6 +269,11 @@
     "REORGANIZE_BLOCKED": "目前圖庫無法執行目錄重排",
     "RECYCLED_COPY_NOT_FOUND": "搵唔到可恢復嘅重複副本",
     "RECYCLED_COPY_CORRUPT": "回收副本校驗失敗，無法恢復",
+    "LOCAL_ONLY": "僅在本地模式本機存取時可用",
+    "PATH_NOT_FOUND": "指定路徑不存在",
+    "ACCESS_DENIED": "無權存取該目錄",
+    "IO_ERROR": "檔案系統讀寫錯誤",
+    "REVEAL_FAILED": "無法開啟系統檔案管理員",
     "UNKNOWN": "請求失敗"
   }
 }

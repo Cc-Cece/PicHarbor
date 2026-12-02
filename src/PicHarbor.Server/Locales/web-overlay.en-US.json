@@ -207,6 +207,14 @@
   "GoogleEstimateWithFilesFormat": "Estimated: {0} items ({1} files) · {2}",
   "ShowPassword": "Show password",
   "HidePassword": "Hide password",
+  "VaultLockNow": "Lock Now",
+  "BtnBrowse": "Browse...",
+  "FolderBrowserTitle": "Select Folder",
+  "FolderBrowserUp": "Up",
+  "FolderBrowserRoot": "Drives / Root",
+  "FolderBrowserGo": "Go",
+  "FolderBrowserSelect": "Select Folder",
+  "FolderBrowserEmpty": "No subfolders in this directory",
   "errors": {
     "ARCHIVE_INACCESSIBLE": "Archive directory is inaccessible (possibly locked by Vault); unlock it in PicHarbor Desktop (WPF)",
     "BROWSER_LOGIN_BLOCKED_BY_GOOGLE": "Google rejected this sign-in session; paste oauth_token manually below",
@@ -261,6 +269,11 @@
     "REORGANIZE_BLOCKED": "Directory reorganization is blocked for this library",
     "RECYCLED_COPY_NOT_FOUND": "Recycled copy not found",
     "RECYCLED_COPY_CORRUPT": "Recycled copy failed integrity verification",
+    "LOCAL_ONLY": "Only available in local mode from localhost",
+    "PATH_NOT_FOUND": "Target path does not exist",
+    "ACCESS_DENIED": "Access denied to this directory",
+    "IO_ERROR": "Filesystem I/O error",
+    "REVEAL_FAILED": "Failed to open system file manager",
     "UNKNOWN": "Request failed"
   }
 }
