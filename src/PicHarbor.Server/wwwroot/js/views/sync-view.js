@@ -1,5 +1,6 @@
 import { deviceApi, fsApi, googleApi, runCommand, taskApi } from "../api.js";
 import { openFolderBrowserModal } from "../components/folder-browser-modal.js";
+import { icon } from "../components/icons.js";
 import { openManualModal } from "../components/manual-modal.js";
 import { showToast } from "../components/modal-stack.js";
 import { renderScopeTree } from "../components/scope-tree.js";
@@ -93,14 +94,6 @@ function escapeHtml(str) {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
-}
-
-function buildBookmarkletHref() {
-  const copiedMsg = JSON.stringify(t("BookmarkletCopied"));
-  const promptMsg = JSON.stringify(t("BookmarkletPrompt"));
-  const httpOnlyMsg = JSON.stringify(t("BookmarkletHttpOnly"));
-  const code = `(function(){var m=document.cookie.match(/(?:^|;\\s*)oauth_token=([^;]+)/);if(m&&m[1]){var v=decodeURIComponent(m[1]);if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(v).then(function(){alert(${copiedMsg});},function(){prompt(${promptMsg},v);});}else{prompt(${promptMsg},v);}}else{alert(${httpOnlyMsg});}})();`;
-  return `javascript:${encodeURIComponent(code)}`;
 }
 
 function syncAndroidPrefs() {
@@ -268,26 +261,26 @@ async function probeIPhoneForSync() {
 function buildManualFallbackBlock() {
   const wrap = document.createElement("div");
   wrap.className = "stack";
+  wrap.id = "loginHelperDownloadSection";
 
-  const linkRow = document.createElement("div");
-  linkRow.className = "action-row";
+  const helperRow = document.createElement("div");
+  helperRow.className = "action-row";
+  for (const item of [
+    { platform: "windows", label: "Windows" },
+    { platform: "macos", label: "macOS" },
+    { platform: "linux", label: "Linux" }
+  ]) {
+    const a = document.createElement("a");
+    a.className = "tool-btn";
+    a.href = `/api/google-photos/login-helper/${item.platform}`;
+    a.innerHTML = `${icon("download", "sm")}<span>${escapeHtml(item.label)}</span>`;
+    helperRow.appendChild(a);
+  }
 
-  const openLink = document.createElement("a");
-  openLink.className = "tool-btn";
-  openLink.href = authStatus.authUrl || "https://accounts.google.com/EmbeddedSetup";
-  openLink.target = "_blank";
-  openLink.rel = "noopener noreferrer";
-  openLink.textContent = t("BtnOpenGoogleAuth");
-
-  const bmLink = document.createElement("a");
-  bmLink.className = "tool-btn";
-  bmLink.href = buildBookmarkletHref();
-  bmLink.textContent = t("BtnBookmarklet");
-  bmLink.addEventListener("click", (e) => {
-    e.preventDefault();
-  });
-
-  linkRow.append(openLink, bmLink);
+  const stepsEl = document.createElement("div");
+  stepsEl.className = "muted-text";
+  stepsEl.style.fontSize = "12.5px";
+  stepsEl.textContent = t("WebLoginHelperSteps");
 
   const form = document.createElement("form");
   form.className = "inline-form";
@@ -331,13 +324,81 @@ function buildManualFallbackBlock() {
   });
 
   form.append(input, saveBtn);
-  wrap.append(linkRow, form);
+  wrap.append(helperRow, stepsEl, form);
   return wrap;
+}
+
+function applyDatePresetToState(stateObj, preset) {
+  const now = new Date();
+  const fmt = (d) => d.toISOString().slice(0, 10);
+  const to = fmt(now);
+  if (preset === "30d") {
+    const d = new Date(now);
+    d.setDate(d.getDate() - 30);
+    stateObj.dateFrom = fmt(d);
+    stateObj.dateTo = to;
+  } else if (preset === "90d") {
+    const d = new Date(now);
+    d.setDate(d.getDate() - 90);
+    stateObj.dateFrom = fmt(d);
+    stateObj.dateTo = to;
+  } else if (preset === "1y") {
+    const d = new Date(now);
+    d.setFullYear(d.getFullYear() - 1);
+    stateObj.dateFrom = fmt(d);
+    stateObj.dateTo = to;
+  } else if (preset === "thisYear") {
+    stateObj.dateFrom = `${now.getFullYear()}-01-01`;
+    stateObj.dateTo = to;
+  } else {
+    stateObj.dateFrom = "";
+    stateObj.dateTo = "";
+  }
 }
 
 function buildOverlayFilterBlock(stateObj, onChanged) {
   const wrap = document.createElement("div");
   wrap.className = "stack";
+
+  const secTitle = document.createElement("div");
+  secTitle.className = "muted-text";
+  secTitle.style.fontWeight = "600";
+  secTitle.style.fontSize = "12.5px";
+  secTitle.textContent = t("LabelFilterSection");
+  wrap.appendChild(secTitle);
+
+  // Collapsible subfolder filter (default collapsed, matching WPF Expander IsExpanded=False)
+  const subDetails = document.createElement("details");
+  subDetails.className = "pcl-expander";
+  if (stateObj.selectedSubfolders?.size > 0) subDetails.open = true;
+  const subSum = document.createElement("summary");
+  subSum.innerHTML = `<span>${escapeHtml(t("LabelSubfolderFilter"))}</span>${icon("chevron-down", "sm pcl-chevron")}`;
+  const subBody = document.createElement("div");
+  subBody.className = "expander-body stack";
+  if (subfolders.length > 0) {
+    const treeWrap = document.createElement("div");
+    treeWrap.className = "scope-tree-box";
+    renderScopeTree(treeWrap, subfolders, stateObj.selectedSubfolders, onChanged);
+    subBody.appendChild(treeWrap);
+  }
+  if (!stateObj.selectedSubfolders || stateObj.selectedSubfolders.size === 0) {
+    const hint = document.createElement("div");
+    hint.className = "muted-text";
+    hint.style.fontSize = "12px";
+    hint.textContent = t("ScopeSubfolderFilterOffHint");
+    subBody.appendChild(hint);
+  }
+  subDetails.append(subSum, subBody);
+  wrap.appendChild(subDetails);
+
+  // Collapsible date range filter (default collapsed, matching WPF Expander IsExpanded=False)
+  const dateDetails = document.createElement("details");
+  dateDetails.className = "pcl-expander";
+  if (stateObj.dateFrom || stateObj.dateTo) dateDetails.open = true;
+  const dateSum = document.createElement("summary");
+  dateSum.innerHTML = `<span>${escapeHtml(t("LabelDateRangeFilter"))}</span>${icon("chevron-down", "sm pcl-chevron")}`;
+  const dateBody = document.createElement("div");
+  dateBody.className = "expander-body stack";
 
   const dateRow = document.createElement("div");
   dateRow.className = "grid-2";
@@ -345,7 +406,7 @@ function buildOverlayFilterBlock(stateObj, onChanged) {
   const fromGroup = document.createElement("div");
   fromGroup.className = "field-group";
   const fromLabel = document.createElement("label");
-  fromLabel.textContent = t("FieldDateFrom");
+  fromLabel.textContent = t("LabelDateFrom");
   const fromInput = document.createElement("input");
   fromInput.type = "date";
   fromInput.className = "field-input mono";
@@ -359,7 +420,7 @@ function buildOverlayFilterBlock(stateObj, onChanged) {
   const toGroup = document.createElement("div");
   toGroup.className = "field-group";
   const toLabel = document.createElement("label");
-  toLabel.textContent = t("FieldDateTo");
+  toLabel.textContent = t("LabelDateTo");
   const toInput = document.createElement("input");
   toInput.type = "date";
   toInput.className = "field-input mono";
@@ -371,14 +432,32 @@ function buildOverlayFilterBlock(stateObj, onChanged) {
   toGroup.append(toLabel, toInput);
 
   dateRow.append(fromGroup, toGroup);
-  wrap.appendChild(dateRow);
 
-  if (subfolders.length > 0) {
-    const treeWrap = document.createElement("div");
-    treeWrap.className = "scope-tree-box";
-    renderScopeTree(treeWrap, subfolders, stateObj.selectedSubfolders, onChanged);
-    wrap.appendChild(treeWrap);
+  const presetRow = document.createElement("div");
+  presetRow.className = "action-row";
+  for (const p of [
+    { key: "30d", label: t("BtnPresetLast30Days") },
+    { key: "90d", label: t("BtnPresetLast90Days") },
+    { key: "1y", label: t("BtnPresetLast1Year") },
+    { key: "thisYear", label: t("BtnPresetThisYear") },
+    { key: "clear", label: t("BtnClear") }
+  ]) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "tool-btn";
+    btn.textContent = p.label;
+    btn.addEventListener("click", () => {
+      applyDatePresetToState(stateObj, p.key);
+      fromInput.value = stateObj.dateFrom;
+      toInput.value = stateObj.dateTo;
+      onChanged();
+    });
+    presetRow.appendChild(btn);
   }
+
+  dateBody.append(dateRow, presetRow);
+  dateDetails.append(dateSum, dateBody);
+  wrap.appendChild(dateDetails);
 
   return wrap;
 }
@@ -584,48 +663,57 @@ function renderGoogleTab(canvas) {
     optBody.appendChild(buildOverlayFilterBlock(gpState, scheduleEstimate));
   }
 
-  // Album mode
-  const albumRow = document.createElement("div");
-  albumRow.className = "form-row";
-  const albumLabel = document.createElement("label");
-  albumLabel.textContent = t("GoogleAlbumModeTitle");
-  const albumSelect = document.createElement("select");
-  albumSelect.className = "field-select";
+  // Stage 2 Estimate line (always below filters, matching WPF)
+  const estLine = document.createElement("div");
+  estLine.className = "mono muted-text";
+  estLine.id = "gpEstimateText";
+  optBody.appendChild(estLine);
+
+  // Stage 3: Google Photos Archive Mode (3 radios matching WPF AlbumModeNone/Auto/Custom)
+  const albumTitle = document.createElement("div");
+  albumTitle.className = "muted-text";
+  albumTitle.style.fontWeight = "600";
+  albumTitle.style.fontSize = "12.5px";
+  albumTitle.textContent = t("LabelGoogleAlbumMode");
+  optBody.appendChild(albumTitle);
+
+  const albumStack = document.createElement("div");
+  albumStack.className = "radio-stack";
   for (const opt of [
-    { val: "none", label: t("GoogleAlbumLibrary") },
-    { val: "yearMonth", label: t("GoogleAlbumYearMonth") },
-    { val: "custom", label: t("GoogleAlbumCustom") }
+    { val: "none", label: t("AlbumModeNone") },
+    { val: "yearMonth", label: t("AlbumModeAuto") },
+    { val: "custom", label: t("AlbumModeCustom") }
   ]) {
-    const o = document.createElement("option");
-    o.value = opt.val;
-    o.textContent = opt.label;
-    o.selected = gpState.albumMode === opt.val;
-    albumSelect.appendChild(o);
+    const row = document.createElement("label");
+    row.className = "check-row";
+    const radio = document.createElement("input");
+    radio.type = "radio";
+    radio.name = "gpAlbumMode";
+    radio.value = opt.val;
+    radio.checked = gpState.albumMode === opt.val;
+    radio.addEventListener("change", () => {
+      if (!radio.checked) return;
+      gpState.albumMode = opt.val;
+      render();
+    });
+    const span = document.createElement("span");
+    span.textContent = opt.label;
+    row.append(radio, span);
+    albumStack.appendChild(row);
   }
-  albumSelect.addEventListener("change", () => {
-    gpState.albumMode = albumSelect.value;
-    render();
-  });
-  albumRow.append(albumLabel, albumSelect);
-  optBody.appendChild(albumRow);
+  optBody.appendChild(albumStack);
 
   if (gpState.albumMode === "custom") {
     const albumNameInput = document.createElement("input");
     albumNameInput.type = "text";
     albumNameInput.className = "field-input";
-    albumNameInput.placeholder = t("FieldCustomAlbumName");
+    albumNameInput.placeholder = t("LabelTargetAlbumName");
     albumNameInput.value = gpState.customAlbumName;
     albumNameInput.addEventListener("input", () => {
       gpState.customAlbumName = albumNameInput.value;
     });
     optBody.appendChild(albumNameInput);
   }
-
-  // Estimate + Actions
-  const estLine = document.createElement("div");
-  estLine.className = "mono muted-text";
-  estLine.id = "gpEstimateText";
-  optBody.appendChild(estLine);
 
   const actionRow = document.createElement("div");
   actionRow.className = "action-row";
@@ -755,59 +843,104 @@ function renderIPhoneSyncTab(canvas) {
   const latestTask = taskRegistry.getLatestByKind("IPhoneSync");
   const pendingCount = (store.pendingItems || []).length;
 
-  const card = document.createElement("div");
-  card.className = "card";
-  const head = document.createElement("div");
-  head.className = "card-head";
-  head.textContent = t("SubSyncToIPhone");
+  // Top green guide banner (WPF BannerIPhoneSyncGuide)
+  const guideBanner = document.createElement("div");
+  guideBanner.className = "inline-status ok";
+  guideBanner.textContent = t("BannerIPhoneSyncGuide");
+  canvas.appendChild(guideBanner);
 
+  // Card 1: Restore Media Scope (WPF CardIPhoneRestoreScope)
+  const scopeCard = document.createElement("div");
+  scopeCard.className = "card";
+  const scopeHead = document.createElement("div");
+  scopeHead.className = "card-head";
+  scopeHead.textContent = t("CardIPhoneRestoreScope");
+  const scopeBody = document.createElement("div");
+  scopeBody.className = "card-body stack";
+
+  const baseTitle = document.createElement("div");
+  baseTitle.className = "muted-text";
+  baseTitle.style.fontWeight = "600";
+  baseTitle.style.fontSize = "12.5px";
+  baseTitle.textContent = t("LabelBaseScope");
+  scopeBody.appendChild(baseTitle);
+
+  const scopeStack = document.createElement("div");
+  scopeStack.className = "radio-stack";
+  for (const def of [
+    { val: "all", label: t("ScopeRestoreAll") },
+    { val: "manual", label: `${t("ScopeRestoreManual")} (${pendingCount})` }
+  ]) {
+    const row = document.createElement("label");
+    row.className = "check-row";
+    const radio = document.createElement("input");
+    radio.type = "radio";
+    radio.name = "iphoneScopeMode";
+    radio.value = def.val;
+    radio.checked = iphoneState.scopeMode === def.val;
+    radio.addEventListener("change", () => {
+      if (!radio.checked) return;
+      iphoneState.scopeMode = def.val;
+      render();
+    });
+    const span = document.createElement("span");
+    span.textContent = def.label;
+    row.append(radio, span);
+    if (def.val === "manual") {
+      const viewBtn = document.createElement("button");
+      viewBtn.type = "button";
+      viewBtn.className = "tool-btn";
+      viewBtn.textContent = t("BtnViewEditPendingList");
+      viewBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        openManualModal();
+      });
+      row.appendChild(viewBtn);
+    }
+    scopeStack.appendChild(row);
+  }
+  scopeBody.appendChild(scopeStack);
+  scopeBody.appendChild(buildOverlayFilterBlock(iphoneState, () => {}));
+  scopeCard.append(scopeHead, scopeBody);
+  canvas.appendChild(scopeCard);
+
+  // Card 2: Target Album & Restore Options (WPF CardIPhoneTargetAlbum)
+  const targetCard = document.createElement("div");
+  targetCard.className = "card";
+  const targetHead = document.createElement("div");
+  targetHead.className = "card-head";
+  targetHead.textContent = t("CardIPhoneTargetAlbum");
   const body = document.createElement("div");
   body.className = "card-body stack";
 
-  const grid = document.createElement("div");
-  grid.className = "grid-2";
-
-  const modelGroup = document.createElement("div");
-  modelGroup.className = "field-group";
-  const modelLabel = document.createElement("label");
-  modelLabel.textContent = t("FieldDeviceModel");
-  const modelInput = document.createElement("input");
-  modelInput.type = "text";
-  modelInput.className = "field-input";
-  modelInput.value = iphoneState.deviceModel;
-  modelInput.addEventListener("input", () => {
-    iphoneState.deviceModel = modelInput.value;
-  });
-  modelGroup.append(modelLabel, modelInput);
-
-  const albumGroup = document.createElement("div");
-  albumGroup.className = "field-group";
-  const albumLabel = document.createElement("label");
-  albumLabel.textContent = t("IPhoneAlbumModeLabel");
-  const albumSelect = document.createElement("select");
-  albumSelect.className = "field-select";
+  const folderModeStack = document.createElement("div");
+  folderModeStack.className = "radio-stack";
   for (const opt of [
-    { val: "yearMonth", label: t("IPhoneAlbumYearMonth") },
-    { val: "flat", label: t("IPhoneAlbumFlat") }
+    { val: "yearMonth", label: t("FolderModeYearMonth") },
+    { val: "flat", label: t("FolderModeFlat") }
   ]) {
-    const o = document.createElement("option");
-    o.value = opt.val;
-    o.textContent = opt.label;
-    o.selected = iphoneState.albumMode === opt.val;
-    albumSelect.appendChild(o);
+    const row = document.createElement("label");
+    row.className = "check-row";
+    const radio = document.createElement("input");
+    radio.type = "radio";
+    radio.name = "iphoneAlbumMode";
+    radio.value = opt.val;
+    radio.checked = iphoneState.albumMode === opt.val;
+    radio.addEventListener("change", () => {
+      if (!radio.checked) return;
+      iphoneState.albumMode = opt.val;
+    });
+    const span = document.createElement("span");
+    span.textContent = opt.label;
+    row.append(radio, span);
+    folderModeStack.appendChild(row);
   }
-  albumSelect.addEventListener("change", () => {
-    iphoneState.albumMode = albumSelect.value;
-  });
-  albumGroup.append(albumLabel, albumSelect);
-
-  grid.append(modelGroup, albumGroup);
-  body.appendChild(grid);
+  body.appendChild(folderModeStack);
 
   const folderGroup = document.createElement("div");
   folderGroup.className = "field-group";
   const folderLabel = document.createElement("label");
-  folderLabel.textContent = t("FieldCustomSyncFolder");
+  folderLabel.textContent = t("LabelAppleDevicesDir");
   const folderRow = document.createElement("div");
   folderRow.className = "folder-browser-bar";
   const folderInput = document.createElement("input");
@@ -822,11 +955,11 @@ function renderIPhoneSyncTab(canvas) {
     const browseBtn = document.createElement("button");
     browseBtn.type = "button";
     browseBtn.className = "tool-btn";
-    browseBtn.textContent = t("BtnBrowse");
+    browseBtn.textContent = t("BtnBrowseDir");
     browseBtn.addEventListener("click", () => {
       openFolderBrowserModal({
         initialPath: iphoneState.customSyncFolder || "",
-        title: t("FieldCustomSyncFolder"),
+        title: t("LabelAppleDevicesDir"),
         onSelect: (chosen) => {
           const prev = iphoneState.customSyncFolder.trim();
           if (prev && prev.toLowerCase() !== chosen.toLowerCase()) {
@@ -850,43 +983,6 @@ function renderIPhoneSyncTab(canvas) {
   folderGroup.append(folderLabel, folderRow);
   body.appendChild(folderGroup);
 
-  const scopeStack = document.createElement("div");
-  scopeStack.className = "radio-stack";
-  for (const def of [
-    { val: "all", label: t("GoogleStrategyAll") },
-    { val: "manual", label: `${t("GoogleStrategyManual")} (${pendingCount})` }
-  ]) {
-    const row = document.createElement("label");
-    row.className = "check-row";
-    const radio = document.createElement("input");
-    radio.type = "radio";
-    radio.name = "iphoneScopeMode";
-    radio.value = def.val;
-    radio.checked = iphoneState.scopeMode === def.val;
-    radio.addEventListener("change", () => {
-      if (!radio.checked) return;
-      iphoneState.scopeMode = def.val;
-      render();
-    });
-    const span = document.createElement("span");
-    span.textContent = def.label;
-    row.append(radio, span);
-    if (def.val === "manual") {
-      const viewBtn = document.createElement("button");
-      viewBtn.type = "button";
-      viewBtn.className = "tool-btn";
-      viewBtn.textContent = t("ManualModalTitle");
-      viewBtn.addEventListener("click", (e) => {
-        e.preventDefault();
-        openManualModal();
-      });
-      row.appendChild(viewBtn);
-    }
-    scopeStack.appendChild(row);
-  }
-  body.appendChild(scopeStack);
-  body.appendChild(buildOverlayFilterBlock(iphoneState, () => {}));
-
   const actionRow = document.createElement("div");
   actionRow.className = "action-row";
 
@@ -894,7 +990,7 @@ function renderIPhoneSyncTab(canvas) {
     const stopBtn = document.createElement("button");
     stopBtn.type = "button";
     stopBtn.className = "tool-btn danger";
-    stopBtn.textContent = t("BtnStop");
+    stopBtn.textContent = t("BtnStopIPhoneSync");
     stopBtn.addEventListener("click", () => {
       runCommand(stopBtn, async () => {
         const updated = await taskApi.cancel(activeTask.taskId);
@@ -908,7 +1004,7 @@ function renderIPhoneSyncTab(canvas) {
     startBtn.className = "tool-btn primary";
     startBtn.id = "iphoneSyncStartBtn";
     startBtn.disabled = !store.primaryRootId || Boolean(store.primaryRoot?.isInaccessible) || !iphoneState.connected || (iphoneState.scopeMode === "manual" && pendingCount === 0);
-    startBtn.textContent = t("BtnStartSync");
+    startBtn.textContent = t("BtnStartIPhoneSync");
     startBtn.addEventListener("click", () => {
       iphoneState.actionError = "";
       runCommand(
@@ -968,7 +1064,7 @@ function renderIPhoneSyncTab(canvas) {
     const step2 = document.createElement("div");
     step2.className = "inline-status ok";
     const step2Text = document.createElement("span");
-    step2Text.textContent = t("IPhoneSyncStep2Guide");
+    step2Text.textContent = t("IPhoneStep2ReadyBanner");
     step2.appendChild(step2Text);
     const folderToOpen = iphoneState.customSyncFolder.trim();
     if (folderToOpen && store.settings?.localFsAvailable) {
@@ -976,7 +1072,7 @@ function renderIPhoneSyncTab(canvas) {
       openBtn.type = "button";
       openBtn.className = "tool-btn";
       openBtn.style.marginLeft = "10px";
-      openBtn.textContent = t("BtnRevealInExplorer");
+      openBtn.textContent = t("IPhoneStep2OpenFolder");
       openBtn.addEventListener("click", () => {
         fsApi.reveal(folderToOpen).catch((err) => showToast(tError(err.code) || err.message, "err"));
       });
@@ -985,8 +1081,8 @@ function renderIPhoneSyncTab(canvas) {
     body.appendChild(step2);
   }
 
-  card.append(head, body);
-  canvas.appendChild(card);
+  targetCard.append(targetHead, body);
+  canvas.appendChild(targetCard);
 }
 
 function renderAndroidSyncTab(canvas) {
@@ -995,12 +1091,19 @@ function renderAndroidSyncTab(canvas) {
   const latestTask = taskRegistry.getLatestByKind("AndroidSync");
   const pendingCount = (store.pendingItems || []).length;
 
-  const card = document.createElement("div");
-  card.className = "card";
+  // Top green guide banner (WPF BannerAndroidSyncGuide)
+  const guideBanner = document.createElement("div");
+  guideBanner.className = "inline-status ok";
+  guideBanner.textContent = t("BannerAndroidSyncGuide");
+  canvas.appendChild(guideBanner);
+
+  // Card 1: Android Device FTP Connection Parameters (WPF CardAndroidFtpConn)
+  const ftpCard = document.createElement("div");
+  ftpCard.className = "card";
   const head = document.createElement("div");
   head.className = "card-head card-head-row";
   const title = document.createElement("span");
-  title.textContent = t("SubSyncToAndroid");
+  title.textContent = t("CardAndroidFtpConn");
   const discoverBtn = document.createElement("button");
   discoverBtn.type = "button";
   discoverBtn.className = "tool-btn";
@@ -1029,17 +1132,17 @@ function renderAndroidSyncTab(canvas) {
   });
   head.append(title, discoverBtn);
 
-  const body = document.createElement("div");
-  body.className = "card-body stack";
+  const ftpBody = document.createElement("div");
+  ftpBody.className = "card-body stack";
 
   const grid = document.createElement("div");
   grid.className = "grid-2";
 
   const fields = [
-    { label: t("FieldHost"), type: "text", cls: "field-input mono", val: androidState.host, onInput: (v) => { androidState.host = v; } },
-    { label: t("FieldPort"), type: "number", cls: "field-input mono", val: String(androidState.port), onInput: (v) => { androidState.port = Number(v) || 2121; } },
-    { label: t("FieldUsername"), type: "text", cls: "field-input", val: androidState.username, onInput: (v) => { androidState.username = v; } },
-    { label: t("FieldPassword"), type: "password", cls: "field-input", val: androidState.password, placeholder: store.preferences.androidFtpHasPassword ? t("PasswordSavedPlaceholder") : "", onInput: (v) => { androidState.password = v; } }
+    { label: t("LabelPhoneIp"), type: "text", cls: "field-input mono", val: androidState.host, onInput: (v) => { androidState.host = v; } },
+    { label: t("LabelFtpPort"), type: "number", cls: "field-input mono", val: String(androidState.port), onInput: (v) => { androidState.port = Number(v) || 2121; } },
+    { label: t("LabelFtpUsername"), type: "text", cls: "field-input", val: androidState.username, onInput: (v) => { androidState.username = v; } },
+    { label: t("LabelFtpPassword"), type: "password", cls: "field-input", val: androidState.password, placeholder: store.preferences.androidFtpHasPassword ? t("PasswordSavedPlaceholder") : "", onInput: (v) => { androidState.password = v; } }
   ];
   for (const f of fields) {
     const fg = document.createElement("div");
@@ -1055,63 +1158,70 @@ function renderAndroidSyncTab(canvas) {
     fg.append(lbl, inp);
     grid.appendChild(fg);
   }
-  body.appendChild(grid);
+  ftpBody.appendChild(grid);
 
-  const modeGrid = document.createElement("div");
-  modeGrid.className = "grid-2";
-
-  const dirGroup = document.createElement("div");
-  dirGroup.className = "field-group";
+  const dirRow = document.createElement("div");
+  dirRow.className = "action-row";
   const dirLabel = document.createElement("label");
-  dirLabel.textContent = t("FieldTargetDir");
+  dirLabel.textContent = t("AndroidTargetDirLabel");
   const dirInput = document.createElement("input");
   dirInput.type = "text";
-  dirInput.className = "field-input mono";
-  dirInput.value = androidState.remoteTargetDir;
+  dirInput.className = "field-input mono grow";
+  dirInput.value = androidState.remoteTargetDir || "/DCIM/PicHarbor/";
   dirInput.readOnly = true;
-  dirGroup.append(dirLabel, dirInput);
-
-  const rmGroup = document.createElement("div");
-  rmGroup.className = "field-group";
-  const rmLabel = document.createElement("label");
-  rmLabel.textContent = t("AndroidRestoreModeLabel");
-  const rmSelect = document.createElement("select");
-  rmSelect.className = "field-select";
-  for (const opt of [
-    { val: "default", label: t("AndroidRestoreDefault") },
-    { val: "historical", label: t("AndroidRestoreHistorical") }
-  ]) {
-    const o = document.createElement("option");
-    o.value = opt.val;
-    o.textContent = opt.label;
-    o.selected = androidState.restoreMode === opt.val;
-    rmSelect.appendChild(o);
-  }
-  rmSelect.addEventListener("change", () => {
-    androidState.restoreMode = rmSelect.value;
+  const testConnBtn = document.createElement("button");
+  testConnBtn.type = "button";
+  testConnBtn.className = "tool-btn";
+  testConnBtn.textContent = t("BtnTestConnection");
+  const testStatusEl = document.createElement("span");
+  testStatusEl.className = "inline-status hidden";
+  testConnBtn.addEventListener("click", () => {
+    runCommand(
+      testConnBtn,
+      async () => {
+        testStatusEl.className = "inline-status";
+        testStatusEl.textContent = t("AndroidFtpTestRunning");
+        await deviceApi.listAndroidAlbums({
+          host: androidState.host.trim(),
+          port: Number(androidState.port) || 2121,
+          username: androidState.username.trim() || "anonymous",
+          password: androidState.password || null
+        });
+        testStatusEl.className = "inline-status ok";
+        testStatusEl.textContent = t("AndroidFtpTestOk");
+      },
+      (err) => {
+        testStatusEl.className = "inline-status err";
+        testStatusEl.textContent = err.message || tError(err.code) || t("AndroidFtpTestFailPlain");
+      }
+    );
   });
-  rmGroup.append(rmLabel, rmSelect);
-  modeGrid.append(dirGroup, rmGroup);
-  body.appendChild(modeGrid);
+  dirRow.append(dirLabel, dirInput, testConnBtn);
+  ftpBody.append(dirRow, testStatusEl);
+  ftpCard.append(head, ftpBody);
+  canvas.appendChild(ftpCard);
 
-  const confirmRow = document.createElement("label");
-  confirmRow.className = "check-row";
-  const confirmCb = document.createElement("input");
-  confirmCb.type = "checkbox";
-  confirmCb.checked = androidState.confirmIdentityMismatch;
-  confirmCb.addEventListener("change", () => {
-    androidState.confirmIdentityMismatch = confirmCb.checked;
-  });
-  const confirmSpan = document.createElement("span");
-  confirmSpan.textContent = t("ConfirmIdentityMismatchOption");
-  confirmRow.append(confirmCb, confirmSpan);
-  body.appendChild(confirmRow);
+  // Card 2: Restore Scope & Filtering (WPF CardAndroidRestoreScope)
+  const card = document.createElement("div");
+  card.className = "card";
+  const scopeHead = document.createElement("div");
+  scopeHead.className = "card-head";
+  scopeHead.textContent = t("CardAndroidRestoreScope");
+  const body = document.createElement("div");
+  body.className = "card-body stack";
+
+  const baseTitle = document.createElement("div");
+  baseTitle.className = "muted-text";
+  baseTitle.style.fontWeight = "600";
+  baseTitle.style.fontSize = "12.5px";
+  baseTitle.textContent = t("LabelBaseScope");
+  body.appendChild(baseTitle);
 
   const scopeStack = document.createElement("div");
   scopeStack.className = "radio-stack";
   for (const def of [
-    { val: "all", label: t("GoogleStrategyAll") },
-    { val: "manual", label: `${t("GoogleStrategyManual")} (${pendingCount})` }
+    { val: "all", label: t("ScopeAndroidRestoreAll") },
+    { val: "manual", label: `${t("ScopeAndroidRestoreManual")} (${pendingCount})` }
   ]) {
     const row = document.createElement("label");
     row.className = "check-row";
@@ -1132,7 +1242,7 @@ function renderAndroidSyncTab(canvas) {
       const viewBtn = document.createElement("button");
       viewBtn.type = "button";
       viewBtn.className = "tool-btn";
-      viewBtn.textContent = t("ManualModalTitle");
+      viewBtn.textContent = t("BtnViewEditPendingList");
       viewBtn.addEventListener("click", (e) => {
         e.preventDefault();
         openManualModal();
@@ -1151,7 +1261,7 @@ function renderAndroidSyncTab(canvas) {
     const stopBtn = document.createElement("button");
     stopBtn.type = "button";
     stopBtn.className = "tool-btn danger";
-    stopBtn.textContent = t("BtnStop");
+    stopBtn.textContent = t("BtnStopAndroidSync");
     stopBtn.addEventListener("click", () => {
       runCommand(stopBtn, async () => {
         const updated = await taskApi.cancel(activeTask.taskId);
@@ -1167,7 +1277,7 @@ function renderAndroidSyncTab(canvas) {
     startBtn.id = "androidSyncStartBtn";
     startBtn.disabled = !store.primaryRootId || primaryRoot?.isInaccessible || !androidState.host.trim()
       || (androidState.scopeMode === "manual" && pendingCount === 0);
-    startBtn.textContent = t("BtnStartSync");
+    startBtn.textContent = t("BtnStartAndroidSync");
     startBtn.addEventListener("click", () => {
       androidState.actionError = "";
       runCommand(
@@ -1226,7 +1336,7 @@ function renderAndroidSyncTab(canvas) {
     body.appendChild(errEl);
   }
 
-  card.append(head, body);
+  card.append(scopeHead, body);
   canvas.appendChild(card);
 }
 
