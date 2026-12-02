@@ -40,7 +40,9 @@ public static class PicHarborServerApp
         builder.Services.AddSingleton<IVolumeDiscoveryProvider, SystemVolumeDiscoveryProvider>();
         builder.Services.AddSingleton<ISetupOriginChecker, DefaultSetupOriginChecker>();
         builder.Services.AddSingleton(sp => new ServerPasswordStore(options, sp.GetRequiredService<ServerSettingsStore>()));
-        builder.Services.AddSingleton(new SessionStore(TimeSpan.FromHours(options.SessionTtlHours)));
+        builder.Services.AddSingleton(new SessionStore(
+            TimeSpan.FromHours(options.SessionTtlHours),
+            persistencePath: Path.Combine(options.ResolveDataDir(), SessionStore.FileName)));
         builder.Services.AddSingleton(sp => new LibraryRootRegistry(
             options.Libraries,
             sp.GetRequiredService<ServerSettingsStore>(),

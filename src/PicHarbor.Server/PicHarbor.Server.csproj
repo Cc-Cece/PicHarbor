@@ -74,4 +74,23 @@
           Condition="'@(_NativeDepFiles)' != ''" />
   </Target>
 
+  <!-- Conditionally bundle any prebuilt headless login helper binaries (Windows/macOS/Linux) into login-helper/. -->
+  <Target Name="CopyLoginHelpers" AfterTargets="Build">
+    <PropertyGroup>
+      <_RepoRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..'))</_RepoRoot>
+    </PropertyGroup>
+    <ItemGroup>
+      <_LoginHelperFiles Include="$(_RepoRoot)\tools\login-helper\windows\dist\picharbor-login-helper.exe"
+                         Condition="Exists('$(_RepoRoot)\tools\login-helper\windows\dist\picharbor-login-helper.exe')" />
+      <_LoginHelperFiles Include="$(_RepoRoot)\tools\login-helper\macos\dist\PicHarborLoginHelper-macos.zip"
+                         Condition="Exists('$(_RepoRoot)\tools\login-helper\macos\dist\PicHarborLoginHelper-macos.zip')" />
+      <_LoginHelperFiles Include="$(_RepoRoot)\tools\login-helper\linux\dist\picharbor-login-helper"
+                         Condition="Exists('$(_RepoRoot)\tools\login-helper\linux\dist\picharbor-login-helper')" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_LoginHelperFiles)"
+          DestinationFolder="$(OutDir)login-helper"
+          SkipUnchangedFiles="true"
+          Condition="'@(_LoginHelperFiles)' != ''" />
+  </Target>
+
 </Project>

@@ -168,7 +168,8 @@ export const googleApi = {
     const qs = libraryId ? `?libraryId=${encodeURIComponent(libraryId)}` : "";
     return apiFetch(`/api/google-photos/subfolders${qs}`);
   },
-  estimate: (payload) => apiFetch("/api/google-photos/estimate", { method: "POST", body: payload })
+  estimate: (payload) => apiFetch("/api/google-photos/estimate", { method: "POST", body: payload }),
+  loginHelperInfo: () => apiFetch("/api/google-photos/login-helper")
 };
 
 export const wirelessApi = {

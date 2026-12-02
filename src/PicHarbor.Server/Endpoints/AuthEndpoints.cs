@@ -141,7 +141,9 @@ public static class AuthEndpoints
 
         endpoints.MapPost("/api/auth/change-password", (
             ChangePasswordRequest? body,
-            ServerPasswordStore passwordStore) =>
+            ServerPasswordStore passwordStore,
+            SessionStore sessions,
+            HttpContext context) =>
         {
             if (body is null || string.IsNullOrEmpty(body.CurrentPassword) || string.IsNullOrEmpty(body.NewPassword))
             {
@@ -159,7 +161,10 @@ public static class AuthEndpoints
                 return ApiError.Result(status, errorCode ?? "INVALID_REQUEST", "Could not change password.");
             }
 
-            return Results.Ok(new { changed = true });
+            // Q1: Revoke all existing sessions and immediately re-issue a fresh cookie for this browser.
+            sessions.RevokeAll();
+            SessionInfo renewed = IssueSessionCookie(sessions, context);
+            return Results.Ok(new { changed = true, expiresAt = renewed.ExpiresAt });
         });
 
         return endpoints;

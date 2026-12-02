@@ -312,7 +312,74 @@ public static class GooglePhotosEndpoints
             });
         });
 
+        endpoints.MapGet("/api/google-photos/login-helper", () =>
+        {
+            var platforms = new[] { "windows", "macos", "linux" }
+                .Select(p =>
+                {
+                    (string fileName, string? localPath, string fallbackUrl) = ResolveLoginHelper(p);
+                    long? sizeBytes = localPath is not null && File.Exists(localPath)
+                        ? new FileInfo(localPath).Length
+                        : null;
+                    return new
+                    {
+                        platform = p,
+                        fileName,
+                        bundled = localPath is not null,
+                        sizeBytes,
+                        downloadUrl = $"/api/google-photos/login-helper/{p}",
+                        fallbackReleaseUrl = fallbackUrl
+                    };
+                })
+                .ToList();
+            return Results.Ok(new { platforms });
+        });
+
+        endpoints.MapGet("/api/google-photos/login-helper/{platform}", (string platform) =>
+        {
+            string normalized = platform.Trim().ToLowerInvariant();
+            if (normalized is not ("windows" or "macos" or "linux"))
+            {
+                return ApiError.Result(StatusCodes.Status404NotFound, "HELPER_PLATFORM_UNKNOWN", "Unsupported login helper platform.");
+            }
+
+            (string fileName, string? localPath, string fallbackUrl) = ResolveLoginHelper(normalized);
+            if (localPath is not null && File.Exists(localPath))
+            {
+                return Results.File(localPath, "application/octet-stream", fileName);
+            }
+
+            return Results.Redirect(fallbackUrl, permanent: false);
+        });
+
         return endpoints;
+    }
+
+    internal static (string FileName, string? LocalPath, string FallbackUrl) ResolveLoginHelper(string platform)
+    {
+        string fileName = platform switch
+        {
+            "windows" => "picharbor-login-helper.exe",
+            "macos" => "PicHarborLoginHelper-macos.zip",
+            "linux" => "picharbor-login-helper",
+            _ => throw new ArgumentOutOfRangeException(nameof(platform))
+        };
+
+        string fallbackUrl = $"https://github.com/Cc-Cece/PicHarbor/releases/latest/download/{fileName}";
+        string bundled = Path.Combine(AppContext.BaseDirectory, "login-helper", fileName);
+        if (File.Exists(bundled))
+        {
+            return (fileName, bundled, fallbackUrl);
+        }
+
+        string devCandidate = Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory, "..", "..", "..", "..", "..", "tools", "login-helper", platform, "dist", fileName));
+        if (File.Exists(devCandidate))
+        {
+            return (fileName, devCandidate, fallbackUrl);
+        }
+
+        return (fileName, null, fallbackUrl);
     }
 
     internal static GooglePhotosScopeMode ParseScopeMode(

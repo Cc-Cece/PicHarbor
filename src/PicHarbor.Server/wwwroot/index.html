@@ -76,24 +76,20 @@
     <div class="tb-left">
       <button type="button" class="tb-ctrl sidebar-toggle-btn" id="sidebarToggleBtn" aria-label="Menu">☰</button>
       <div class="tb-logo" aria-hidden="true">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
-          <rect x="3" y="5" width="18" height="14" rx="2.5" />
-          <circle cx="9" cy="10.5" r="1.5" />
-          <path d="M21 16l-5.2-5.2a1.5 1.5 0 0 0-2.1 0L6 19" />
-        </svg>
+        <svg class="pcl-icon md"><use href="/icons/pcl-icons.svg#pcl-gallery"></use></svg>
       </div>
       <span class="tb-title" data-i18n="AppTitle"></span>
     </div>
 
     <nav class="tb-tabs" aria-label="Primary">
-      <button type="button" class="nav-tab" data-tab="backup" data-i18n="TabBackup"></button>
-      <button type="button" class="nav-tab" data-tab="gallery" data-i18n="TabGallery"></button>
-      <button type="button" class="nav-tab" data-tab="sync" data-i18n="TabSync"></button>
-      <button type="button" class="nav-tab" data-tab="settings" data-i18n="TabSettings"></button>
+      <button type="button" class="nav-tab" data-tab="backup"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-launch"></use></svg><span data-i18n="TabBackup"></span></button>
+      <button type="button" class="nav-tab" data-tab="gallery"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-gallery"></use></svg><span data-i18n="TabGallery"></span></button>
+      <button type="button" class="nav-tab" data-tab="sync"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-cloud"></use></svg><span data-i18n="TabSync"></span></button>
+      <button type="button" class="nav-tab" data-tab="settings"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-settings"></use></svg><span data-i18n="TabSettings"></span></button>
     </nav>
 
     <div class="tb-right">
-      <button type="button" class="tb-ctrl hidden" id="vaultLockBtn" data-i18n-title="VaultLockNow">🔒</button>
+      <button type="button" class="tb-ctrl hidden" id="vaultLockBtn" data-i18n-title="VaultLockNow"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-lock"></use></svg></button>
       <button type="button" class="tb-ctrl" id="themeToggleBtn" data-i18n-title="ThemeToggle">◐</button>
       <button type="button" class="tb-ctrl" id="logoutBtn" data-i18n-title="SignOut" data-i18n="SignOut"></button>
     </div>
@@ -105,9 +101,9 @@
     <section class="screen two-col hero-layout hidden" id="screen-backup" data-screen="backup">
       <aside class="sidebar hero-pane" id="backupHeroPane">
         <div class="seg-group">
-          <button type="button" class="seg-btn active" data-device-mode="iphone" data-i18n="SubBackupIPhone"></button>
-          <button type="button" class="seg-btn" data-device-mode="android" data-i18n="BackupFtp"></button>
-          <button type="button" class="seg-btn" data-device-mode="pairing" data-i18n="PairingTab"></button>
+          <button type="button" class="seg-btn active" data-device-mode="iphone"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-phone"></use></svg><span data-i18n="DeviceIPhone"></span></button>
+          <button type="button" class="seg-btn" data-device-mode="android"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-android"></use></svg><span data-i18n="BackupFtp"></span></button>
+          <button type="button" class="seg-btn" data-device-mode="pairing"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-pairing"></use></svg><span data-i18n="PairingTab"></span></button>
         </div>
         <div class="pane-slot" id="backupHeroSlot"></div>
       </aside>
@@ -123,10 +119,10 @@
     <!-- TAB 2: CLOUD SYNC & RESTORE (204px sub-nav left + canvas right) -->
     <section class="screen two-col hidden" id="screen-sync" data-screen="sync">
       <aside class="sidebar" id="syncSidebar">
-        <div class="side-head" data-i18n="TabSync"></div>
-        <button type="button" class="side-item active" data-sync-sub="google" data-i18n="NavGooglePhotosPill"></button>
-        <button type="button" class="side-item" data-sync-sub="iphone" data-i18n="NavIPhoneSyncPill"></button>
-        <button type="button" class="side-item" data-sync-sub="android" data-i18n="NavAndroidSyncPill"></button>
+        <div class="side-head" data-i18n="SyncEngineHeader"></div>
+        <button type="button" class="side-item active" data-sync-sub="google"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-cloud"></use></svg><span data-i18n="NavGooglePhotosPill"></span></button>
+        <button type="button" class="side-item" data-sync-sub="iphone"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-phone"></use></svg><span data-i18n="NavIPhoneSyncPill"></span></button>
+        <button type="button" class="side-item" data-sync-sub="android"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-android"></use></svg><span data-i18n="NavAndroidSyncPill"></span></button>
       </aside>
       <div class="canvas-pane" id="syncCanvas"></div>
     </section>
@@ -135,13 +131,13 @@
     <section class="screen two-col hidden" id="screen-settings" data-screen="settings">
       <aside class="sidebar" id="settingsSidebar">
         <div class="side-head" data-i18n="SettingsSystemHeader"></div>
-        <button type="button" class="side-item active" data-settings-sub="backup" data-i18n="TabBackup"></button>
-        <button type="button" class="side-item" data-settings-sub="gallery" data-i18n="SettingsNavGallery"></button>
-        <button type="button" class="side-item" data-settings-sub="sync" data-i18n="TabSync"></button>
-        <button type="button" class="side-item" data-settings-sub="tools" data-i18n="SettingsNavTools"></button>
-        <button type="button" class="side-item" data-settings-sub="security" data-i18n="SettingsNavSecurity"></button>
-        <button type="button" class="side-item" data-settings-sub="other" data-i18n="SettingsNavOther"></button>
-        <button type="button" class="side-item" data-settings-sub="more" data-i18n="SettingsNavMore"></button>
+        <button type="button" class="side-item active" data-settings-sub="backup"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-storage"></use></svg><span data-i18n="TabBackup"></span></button>
+        <button type="button" class="side-item" data-settings-sub="gallery"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-gallery"></use></svg><span data-i18n="SettingsNavGallery"></span></button>
+        <button type="button" class="side-item" data-settings-sub="sync"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-cloud"></use></svg><span data-i18n="TabSync"></span></button>
+        <button type="button" class="side-item" data-settings-sub="tools"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-setup"></use></svg><span data-i18n="SettingsNavTools"></span></button>
+        <button type="button" class="side-item" data-settings-sub="security"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-lock"></use></svg><span data-i18n="SettingsNavSecurity"></span></button>
+        <button type="button" class="side-item" data-settings-sub="other"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-settings"></use></svg><span data-i18n="SettingsNavOther"></span></button>
+        <button type="button" class="side-item" data-settings-sub="more"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-setup"></use></svg><span data-i18n="SettingsNavMore"></span></button>
       </aside>
 
       <div class="canvas-pane">

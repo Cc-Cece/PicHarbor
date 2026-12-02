@@ -6,7 +6,8 @@
 [CmdletBinding()]
 param(
     [string[]]$Rids = @("win-x64", "osx-arm64", "osx-x64", "linux-x64"),
-    [string]$OutputRoot = "artifacts/release"
+    [string]$OutputRoot = "artifacts/release",
+    [string]$LoginHelperDir = ""
 )
 
 Set-StrictMode -Version Latest
@@ -80,6 +81,27 @@ foreach ($rid in $Rids) {
         $pyDst = Join-Path $ridDir "runtimes/$rid"
         New-Item -ItemType Directory -Force -Path $pyDst | Out-Null
         Copy-Item -Path (Join-Path $pySrc "*") -Destination $pyDst -Recurse -Force
+    }
+
+    # 6. Bundle headless login-helper binaries (Windows/macOS/Linux) when available
+    $helperDst = Join-Path $ridDir "login-helper"
+    $helperCandidates = @(
+        (Join-Path $repoRoot "tools/login-helper/windows/dist/picharbor-login-helper.exe"),
+        (Join-Path $repoRoot "tools/login-helper/macos/dist/PicHarborLoginHelper-macos.zip"),
+        (Join-Path $repoRoot "tools/login-helper/linux/dist/picharbor-login-helper")
+    )
+    if ($LoginHelperDir -and (Test-Path $LoginHelperDir)) {
+        $helperCandidates += @(
+            (Join-Path $LoginHelperDir "picharbor-login-helper.exe"),
+            (Join-Path $LoginHelperDir "PicHarborLoginHelper-macos.zip"),
+            (Join-Path $LoginHelperDir "picharbor-login-helper")
+        )
+    }
+    foreach ($helperFile in $helperCandidates) {
+        if (Test-Path $helperFile) {
+            New-Item -ItemType Directory -Force -Path $helperDst | Out-Null
+            Copy-Item -Path $helperFile -Destination (Join-Path $helperDst (Split-Path -Leaf $helperFile)) -Force
+        }
     }
 
     $noticesPath = Join-Path $repoRoot "THIRD_PARTY_NOTICES.md"

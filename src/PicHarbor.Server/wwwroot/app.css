@@ -73,7 +73,14 @@
   --text-1: var(--text);
   --titlebar-h: 42px;
   --sidebar-w: 204px;
-  --hero-w: 260px;
+  --hero-w: 290px;
+  --ease-weak: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  --ease-middle: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-strong: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-extra-strong: cubic-bezier(0.12, 1, 0.25, 1);
+  --ease-scroll: cubic-bezier(0.08, 1, 0.2, 1);
+  --ease-back: cubic-bezier(0.34, 1.32, 0.64, 1);
+  --ease-back-strong: cubic-bezier(0.34, 1.52, 0.64, 1);
   --font-ui: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", sans-serif;
   --font-mono: Consolas, "Cascadia Mono", ui-monospace, Menlo, monospace;
 }
@@ -2237,4 +2244,272 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 .folder-browser-item:hover {
   background: var(--control-hover-bg);
   border-color: var(--border);
+}
+
+/* ===== PCL2 Vector Icons & Motion System (PclAnimation Parity) ===== */
+.pcl-icon {
+  display: inline-block;
+  width: 15px;
+  height: 15px;
+  vertical-align: -0.18em;
+  fill: currentColor;
+  flex-shrink: 0;
+}
+.pcl-icon.sm { width: 13px; height: 13px; }
+.pcl-icon.md { width: 16px; height: 16px; }
+.pcl-icon.lg { width: 20px; height: 20px; }
+.pcl-icon.hero-art { width: 28px; height: 28px; }
+
+.nav-tab, .side-item, .seg-btn, .tool-btn, .hero-btn, .tb-ctrl {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.side-item {
+  justify-content: flex-start;
+  position: relative;
+  transition: background 120ms var(--ease-middle), color 120ms var(--ease-middle);
+}
+.side-item::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 50%;
+  width: 3px;
+  height: 0;
+  border-radius: 2px;
+  background: var(--blue);
+  transform: translateY(-50%);
+  opacity: 0;
+  transition: height 150ms var(--ease-middle), opacity 150ms var(--ease-middle);
+}
+.side-item.active::before {
+  height: 18px;
+  opacity: 1;
+}
+
+.nav-tab {
+  transition: background 120ms var(--ease-middle), color 120ms var(--ease-middle);
+}
+.nav-tab:hover:not(.active) {
+  transition-duration: 90ms;
+}
+
+.card {
+  transition: box-shadow 90ms var(--ease-middle), border-color 90ms var(--ease-middle);
+}
+.card:hover {
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.11);
+}
+
+.tool-btn, .hero-btn, .seg-btn {
+  transition: background 100ms var(--ease-middle), border-color 100ms var(--ease-middle),
+              color 100ms var(--ease-middle), transform 300ms var(--ease-middle);
+}
+.tool-btn:active:not(:disabled), .hero-btn:active:not(:disabled) {
+  transform: scale(0.955);
+  transition: transform 80ms var(--ease-extra-strong);
+}
+
+.icon-btn {
+  transition: background 120ms var(--ease-middle), transform 250ms var(--ease-back);
+}
+.icon-btn:active:not(:disabled) {
+  transform: scale(0.8);
+  transition: transform 120ms var(--ease-strong);
+}
+
+.task-ball {
+  transition: transform 150ms var(--ease-middle), box-shadow 150ms var(--ease-middle);
+}
+.task-ball:hover {
+  transform: scale(1.1);
+  transition: transform 120ms var(--ease-middle);
+}
+.task-ball:active {
+  transform: scale(0.9);
+  transition: transform 60ms var(--ease-extra-strong);
+}
+
+.task-drawer {
+  transition: opacity 220ms var(--ease-weak), transform 260ms var(--ease-strong);
+}
+.task-drawer.hidden {
+  opacity: 0;
+  transform: translateY(24px);
+  transition: opacity 160ms var(--ease-middle), transform 160ms var(--ease-middle);
+}
+
+.modal-stack-layer {
+  animation: pclBackdropIn 180ms var(--ease-weak) both;
+}
+.modal-stack-layer .modal-card {
+  animation: pclModalIn 240ms var(--ease-back) both;
+}
+@keyframes pclBackdropIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes pclModalIn {
+  from { opacity: 0; transform: scale(0.93); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+/* Hero Hover Menu (160ms enter Power(2), 140ms leave Power(3)) */
+.hero-hover-menu {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 0;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+  transition: max-height 140ms var(--ease-middle), opacity 140ms var(--ease-middle), margin 140ms var(--ease-middle);
+}
+.hero-pane:hover .hero-hover-menu,
+.hero-pane:focus-within .hero-hover-menu,
+.hero-hover-menu.always-visible {
+  max-height: 36px;
+  opacity: 1;
+  margin-top: 8px;
+  pointer-events: auto;
+  transition: max-height 160ms var(--ease-weak), opacity 160ms var(--ease-weak), margin 160ms var(--ease-weak);
+}
+.hero-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--control-bg);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 100ms var(--ease-middle), border-color 100ms var(--ease-middle), transform 250ms var(--ease-middle);
+}
+.hero-mini-btn:hover {
+  background: var(--control-hover-bg);
+  border-color: var(--blue-light);
+  color: var(--accent-text);
+}
+.hero-mini-btn:active {
+  transform: scale(0.955);
+  transition: transform 80ms var(--ease-extra-strong);
+}
+
+/* Collapsible sections / WPF Advanced Divider */
+.pcl-adv-divider {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px dashed var(--border);
+  background: var(--panel-header-bg);
+}
+.pcl-adv-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pcl-adv-badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--blue-tint-2);
+  color: var(--accent-text);
+}
+.pcl-adv-body {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition: grid-template-rows 180ms var(--ease-extra-strong), opacity 150ms var(--ease-middle);
+}
+.pcl-adv-body.collapsed {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  pointer-events: none;
+  transition: grid-template-rows 150ms var(--ease-extra-strong), opacity 120ms var(--ease-middle);
+}
+.pcl-adv-body > .pcl-adv-inner {
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Collapsible filter expander in Sync views */
+details.pcl-expander {
+  border: 1px solid var(--border-soft);
+  border-radius: 6px;
+  padding: 6px 10px;
+  background: var(--panel-header-bg);
+}
+details.pcl-expander > summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+details.pcl-expander > summary::-webkit-details-marker { display: none; }
+details.pcl-expander > summary .pcl-chevron {
+  transition: transform 250ms var(--ease-extra-strong);
+}
+details.pcl-expander[open] > summary .pcl-chevron {
+  transform: rotate(180deg);
+}
+details.pcl-expander > .expander-body {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-soft);
+}
+
+/* Fixed-height scrollable recycled copies card body */
+.recycled-scroll-box {
+  max-height: 280px;
+  overflow-y: auto;
+  border: 1px solid var(--border-soft);
+  border-radius: 6px;
+  padding: 8px;
+  background: var(--toolbar-bg);
+}
+
+/* Loading spinner (800ms linear, matching WPF) */
+.pcl-spinner {
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  border: 2.2px solid var(--border);
+  border-top-color: var(--blue);
+  border-radius: 50%;
+  animation: pclSpin 800ms linear infinite;
+}
+@keyframes pclSpin {
+  to { transform: rotate(360deg); }
+}
+
+/* Programmatic smooth scroll */
+.canvas-pane, .gallery-stage {
+  scroll-behavior: smooth;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
