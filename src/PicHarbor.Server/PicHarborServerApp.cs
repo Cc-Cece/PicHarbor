@@ -78,6 +78,7 @@ public static class PicHarborServerApp
         builder.Services.AddSingleton<IIPhoneSyncRunner, CoreIPhoneSyncRunner>();
         builder.Services.AddSingleton<IAndroidSyncRunner, CoreAndroidSyncRunner>();
         builder.Services.AddSingleton<ServerWirelessLinkService>();
+        builder.Services.AddSingleton<IRemoteMoreRuntime, CoreRemoteMoreRuntime>();
         builder.Services.AddSingleton<TaskProgressHub>();
         builder.Services.AddSingleton<ServerTaskManager>();
 
@@ -125,6 +126,7 @@ public static class PicHarborServerApp
         app.MapToolsEndpoints();
         app.MapFsEndpoints();
         app.MapVaultEndpoints();
+        app.MapRemoteMoreEndpoints();
         app.MapWebSocketEndpoints();
 
         app.Lifetime.ApplicationStarted.Register(() =>
