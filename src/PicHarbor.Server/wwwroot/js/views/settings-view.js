@@ -5,6 +5,7 @@ import { taskRegistry } from "../task-registry.js";
 import { openFolderBrowserModal } from "../components/folder-browser-modal.js";
 import { showToast } from "../components/modal-stack.js";
 import { createRemoteMoreController } from "../components/remote-more.js";
+import { initServerSettingsPanel } from "./server-settings-panel.js";
 import {
   getVaultStatus,
   lockVaultNow,
@@ -95,6 +96,7 @@ export function initSettingsView() {
   if (aboutAckLink) aboutAckLink.href = "https://github.com/Cc-Cece/PicHarbor#acknowledgements";
 
   const moreController = createRemoteMoreController(document.getElementById("settingsMoreContainer"));
+  const serverPanel = initServerSettingsPanel();
 
   // Gallery prefs
   const prefLivePair = document.getElementById("prefAutoCompleteLivePair");
@@ -1125,6 +1127,9 @@ export function initSettingsView() {
     }
     if (store.authenticated && store.tab === "settings" && store.settingsSubTab === "more") {
       moreController.ensureLoaded();
+    }
+    if (store.authenticated && store.tab === "settings" && store.settingsSubTab === "server") {
+      serverPanel.reload();
     }
   });
   onVaultStatusChange(renderVaultSecurityCard);

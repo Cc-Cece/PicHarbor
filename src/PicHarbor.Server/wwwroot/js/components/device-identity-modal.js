@@ -184,12 +184,25 @@ export async function verifyOrBindDeviceIdentity({
       runCommand(
         bindBtn,
         async () => {
+          const targetModel = modelInput.value.trim() || resolvedModel;
+          if (isLegacyUpdate && !isIPhone) {
+            const prev = await deviceIdentityApi.preview({
+              platform,
+              model: targetModel,
+              phoneNumber: val
+            });
+            const confirmed = await openLegacyConfirmModal(prev.normalizedModel || targetModel, prev.phoneLast4 || "", prev.deviceCode || "");
+            if (!confirmed) {
+              return;
+            }
+          }
+
           stepsBox.className = "inline-status";
           stepsBox.textContent = t("DeviceIdentityBindingProgress");
           const res = await deviceIdentityApi.bind({
             libraryId,
             platform,
-            model: modelInput.value.trim() || resolvedModel,
+            model: targetModel,
             phoneNumber: isIPhone ? null : val,
             appleSerial: isIPhone ? val : null,
             confirmNewOnSameModel: confirmSameModelCheck.checked,
@@ -231,5 +244,47 @@ export async function verifyOrBindDeviceIdentity({
     });
 
     setTimeout(() => secretInput.focus(), 30);
+  });
+}
+
+function openLegacyConfirmModal(model, phoneLast4, deviceCode) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (v) => {
+      if (settled) return;
+      settled = true;
+      resolve(v);
+    };
+
+    const body = document.createElement("div");
+    body.className = "stack";
+    const text = document.createElement("div");
+    text.style.whiteSpace = "pre-line";
+    text.textContent = t("FmtDeviceIdentityConfirmUpdateBody", model, phoneLast4, deviceCode);
+    body.appendChild(text);
+
+    const cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.className = "tool-btn";
+    cancelBtn.textContent = t("BtnCancel");
+
+    const okBtn = document.createElement("button");
+    okBtn.type = "button";
+    okBtn.className = "tool-btn primary";
+    okBtn.textContent = t("BtnConfirmWriteCode");
+
+    const modal = pushModal({
+      id: "device-identity-confirm-update",
+      title: t("DeviceIdentityConfirmUpdateTitle"),
+      body,
+      footer: [cancelBtn, okBtn],
+      onClose: () => finish(false)
+    });
+
+    cancelBtn.addEventListener("click", () => modal.close());
+    okBtn.addEventListener("click", () => {
+      finish(true);
+      modal.close();
+    });
   });
 }

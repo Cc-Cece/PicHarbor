@@ -14,6 +14,9 @@
       } catch (_) {}
     })();
   </script>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <meta name="theme-color" content="#2563eb" />
+  <link rel="apple-touch-icon" href="/icons/pwa-192.png" />
   <link rel="stylesheet" href="/app.css" />
 </head>
 <body>
@@ -95,6 +98,10 @@
     </div>
   </header>
 
+  <!-- MOBILE SLIDE-OUT DRAWER (<=768px) -->
+  <div class="mobile-drawer-backdrop hidden" id="mobileDrawerBackdrop"></div>
+  <aside class="mobile-drawer hidden" id="mobileNavDrawer" aria-label="Mobile Navigation"></aside>
+
   <!-- 4 PERMANENTLY MOUNTED PRIMARY SCREENS -->
   <main class="shell-main">
     <!-- TAB 0: BACKUP (260px Hero left + canvas right) -->
@@ -136,6 +143,7 @@
         <button type="button" class="side-item" data-settings-sub="sync"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-cloud"></use></svg><span data-i18n="TabSync"></span></button>
         <button type="button" class="side-item" data-settings-sub="tools"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-setup"></use></svg><span data-i18n="SettingsNavTools"></span></button>
         <button type="button" class="side-item" data-settings-sub="security"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-lock"></use></svg><span data-i18n="SettingsNavSecurity"></span></button>
+        <button type="button" class="side-item" data-settings-sub="server"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-cloud"></use></svg><span data-i18n="SettingsNavServer"></span></button>
         <button type="button" class="side-item" data-settings-sub="other"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-settings"></use></svg><span data-i18n="SettingsNavOther"></span></button>
         <button type="button" class="side-item" data-settings-sub="more"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-setup"></use></svg><span data-i18n="SettingsNavMore"></span></button>
       </aside>
@@ -599,7 +607,7 @@
             </div>
             <div class="card-body stack">
               <div class="muted small" data-i18n="AboutVersionText"></div>
-              <ul class="muted small" style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:2px;">
+              <ul class="muted small" style="margin:0;padding-left:0;list-style:none;display:flex;flex-direction:column;gap:2px;">
                 <li data-i18n="AboutFeature1"></li>
                 <li data-i18n="AboutFeature2"></li>
                 <li data-i18n="AboutFeature3"></li>
@@ -621,6 +629,11 @@
               </table>
             </div>
           </div>
+        </div>
+
+        <!-- SETTINGS 5: SERVER-ONLY FEATURES -->
+        <div class="settings-section hidden" id="settings-sec-server">
+          <div id="settingsServerContainer" class="stack"></div>
         </div>
 
         <!-- SETTINGS 6: MORE (REMOTE DYNAMIC PAGE) -->

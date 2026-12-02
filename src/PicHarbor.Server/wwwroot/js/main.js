@@ -3,6 +3,7 @@ import { detectDefaultLocale, getLocale, loadLocale, onLocaleChange, t, tError }
 import { store } from "./shell-store.js";
 import { taskRegistry } from "./task-registry.js";
 import { initTaskDock } from "./components/task-dock.js";
+import { initPwaInstallGuide } from "./components/pwa-install.js";
 import { hideVaultUnlockOverlay, initVaultController, refreshVaultStatus } from "./components/vault-overlay.js";
 import { initBackupView } from "./views/backup-view.js";
 import { initGalleryView } from "./views/gallery-view.js";
@@ -222,6 +223,8 @@ async function boot() {
   initSettingsView();
   initTaskDock();
   initVaultController();
+  initPwaInstallGuide();
+  initMobileNavDrawer();
 
   store.on("nav", renderShellNav);
   store.on("theme", renderThemeButton);
@@ -256,6 +259,128 @@ async function boot() {
   if (status.authenticated) {
     await bootstrapAuthenticatedData();
   }
+}
+
+function initMobileNavDrawer() {
+  const toggleBtn = document.getElementById("sidebarToggleBtn");
+  const drawer = document.getElementById("mobileNavDrawer");
+  const backdrop = document.getElementById("mobileDrawerBackdrop");
+  if (!toggleBtn || !drawer || !backdrop) return;
+
+  const closeDrawer = () => {
+    drawer.classList.add("hidden");
+    backdrop.classList.add("hidden");
+  };
+
+  const renderDrawer = () => {
+    const { tab } = store.navState();
+    drawer.innerHTML = "";
+
+    const primaryTabs = [
+      { id: "backup", label: t("TabBackup"), subs: [
+        { label: t("DeviceIPhone"), onClick: () => store.setDeviceMode("iphone") },
+        { label: t("BackupFtp"), onClick: () => store.setDeviceMode("android") },
+        { label: t("PairingTab"), onClick: () => store.setDeviceMode("pairing") }
+      ]},
+      { id: "gallery", label: t("TabGallery"), subs: [
+        { label: t("CatAll"), clickSel: '[data-gallery-cat="all"]' },
+        { label: t("CatPhotos"), clickSel: '[data-gallery-cat="photo"]' },
+        { label: t("CatVideos"), clickSel: '[data-gallery-cat="video"]' },
+        { label: t("CatLivePhotos"), clickSel: '[data-gallery-cat="live"]' },
+        { label: t("CatScreenshots"), clickSel: '[data-gallery-cat="screenshot"]' },
+        { label: t("CatWatchFolder"), clickSel: '[data-gallery-cat="inbox"]' },
+        { label: t("PendingList"), clickSel: '[data-gallery-cat="pending"]' }
+      ]},
+      { id: "sync", label: t("TabSync"), subs: [
+        { label: t("NavGooglePhotosPill"), onClick: () => store.setSyncSubTab("google") },
+        { label: t("NavIPhoneSyncPill"), onClick: () => store.setSyncSubTab("iphone") },
+        { label: t("NavAndroidSyncPill"), onClick: () => store.setSyncSubTab("android") }
+      ]},
+      { id: "settings", label: t("TabSettings"), subs: [
+        { label: t("TabBackup"), onClick: () => store.setSettingsSubTab("backup") },
+        { label: t("SettingsNavGallery"), onClick: () => store.setSettingsSubTab("gallery") },
+        { label: t("TabSync"), onClick: () => store.setSettingsSubTab("sync") },
+        { label: t("SettingsNavTools"), onClick: () => store.setSettingsSubTab("tools") },
+        { label: t("SettingsNavSecurity"), onClick: () => store.setSettingsSubTab("security") },
+        { label: t("SettingsNavServer"), onClick: () => store.setSettingsSubTab("server") },
+        { label: t("SettingsNavOther"), onClick: () => store.setSettingsSubTab("other") },
+        { label: t("SettingsNavMore"), onClick: () => store.setSettingsSubTab("more") }
+      ]}
+    ];
+
+    for (const pt of primaryTabs) {
+      const grp = document.createElement("div");
+      grp.className = "mobile-drawer-group";
+      const mainBtn = document.createElement("button");
+      mainBtn.type = "button";
+      mainBtn.className = `side-item${tab === pt.id ? " active" : ""}`;
+      mainBtn.textContent = pt.label;
+      mainBtn.addEventListener("click", () => {
+        store.setTab(pt.id);
+        renderDrawer();
+      });
+      grp.appendChild(mainBtn);
+
+      if (tab === pt.id) {
+        const subBox = document.createElement("div");
+        subBox.className = "mobile-drawer-sub";
+        for (const s of pt.subs) {
+          const sb = document.createElement("button");
+          sb.type = "button";
+          sb.className = "side-item";
+          sb.textContent = s.label;
+          sb.addEventListener("click", () => {
+            if (s.onClick) s.onClick();
+            else if (s.clickSel) document.querySelector(s.clickSel)?.click();
+            closeDrawer();
+          });
+          subBox.appendChild(sb);
+        }
+        grp.appendChild(subBox);
+      }
+      drawer.appendChild(grp);
+    }
+
+    const foot = document.createElement("div");
+    foot.className = "stack";
+    foot.style.marginTop = "auto";
+    foot.style.paddingTop = "10px";
+    foot.style.borderTop = "1px solid var(--border-soft)";
+
+    const themeBtn = document.createElement("button");
+    themeBtn.type = "button";
+    themeBtn.className = "tool-btn full-width";
+    themeBtn.textContent = t("ThemeToggle");
+    themeBtn.addEventListener("click", () => {
+      document.getElementById("themeToggleBtn")?.click();
+      closeDrawer();
+    });
+
+    const outBtn = document.createElement("button");
+    outBtn.type = "button";
+    outBtn.className = "tool-btn danger full-width";
+    outBtn.textContent = t("SignOut");
+    outBtn.addEventListener("click", () => {
+      closeDrawer();
+      document.getElementById("logoutBtn")?.click();
+    });
+
+    foot.append(themeBtn, outBtn);
+    drawer.appendChild(foot);
+  };
+
+  toggleBtn.addEventListener("click", () => {
+    if (window.innerWidth > 768) return;
+    const isHidden = drawer.classList.contains("hidden");
+    if (isHidden) {
+      renderDrawer();
+      drawer.classList.remove("hidden");
+      backdrop.classList.remove("hidden");
+    } else {
+      closeDrawer();
+    }
+  });
+  backdrop.addEventListener("click", closeDrawer);
 }
 
 boot();

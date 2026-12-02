@@ -90,6 +90,33 @@ public static class DeviceIdentityEndpoints
             });
         });
 
+        app.MapPost("/api/devices/identity/preview", (PreviewDeviceIdentityRequest? body) =>
+        {
+            if (body is null || string.IsNullOrWhiteSpace(body.Platform))
+            {
+                return ApiError.Result(StatusCodes.Status400BadRequest, "INVALID_REQUEST", "Platform is required.");
+            }
+
+            string platform = body.Platform.Trim().ToLowerInvariant();
+            string model = string.IsNullOrWhiteSpace(body.Model) ? "UNKNOWN" : body.Model.Trim();
+            try
+            {
+                DeviceCodeDerivation derivation = platform == "iphone"
+                    ? DeviceCodeIdentity.DeriveIPhoneCode(body.AppleSerial ?? "")
+                    : DeviceCodeIdentity.DeriveAndroidCode(model, body.PhoneNumber ?? "");
+                return Results.Ok(new
+                {
+                    deviceCode = derivation.DeviceCode,
+                    normalizedModel = DeviceCodeIdentity.NormalizeModelCode(model),
+                    phoneLast4 = platform == "iphone" ? "" : DeviceCodeIdentity.GetPhoneLastFour(body.PhoneNumber)
+                });
+            }
+            catch (ArgumentException ex)
+            {
+                return ApiError.Result(StatusCodes.Status400BadRequest, "INVALID_IDENTITY_INPUT", ex.Message);
+            }
+        });
+
         app.MapPost("/api/devices/identity/bind", async (
             BindDeviceIdentityRequest? body,
             LibraryRootRegistry registry,
@@ -453,6 +480,12 @@ public static class DeviceIdentityEndpoints
         int Port = 2121,
         string? Username = null,
         string? Password = null);
+
+    public sealed record PreviewDeviceIdentityRequest(
+        string Platform,
+        string? Model = null,
+        string? PhoneNumber = null,
+        string? AppleSerial = null);
 
     public sealed record TemporaryDeviceRequest(string? LibraryId, string Platform, string? Model = null);
     public sealed record RenameDeviceRequest(string? Name);

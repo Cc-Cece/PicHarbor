@@ -11,6 +11,7 @@ using PicHarbor.Server.Media;
 using PicHarbor.Server.Storage;
 using PicHarbor.Server.Tasks;
 using PicHarbor.Server.Vault;
+using PicHarbor.Server.WatchFolder;
 
 namespace PicHarbor.Server;
 
@@ -37,6 +38,12 @@ public static class PicHarborServerApp
 
         builder.Services.AddSingleton(options);
         builder.Services.AddSingleton<ServerSettingsStore>();
+        builder.Services.AddSingleton<ApiTokenService>();
+        builder.Services.AddSingleton<UnlockSessionLeaseStore>();
+        builder.Services.AddHostedService<VaultLeaseReaperService>();
+        builder.Services.AddHostedService<WatchFolderBackgroundService>();
+        builder.Services.AddSingleton<AutomationBackgroundService>();
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<AutomationBackgroundService>());
         builder.Services.AddSingleton<IVolumeDiscoveryProvider, SystemVolumeDiscoveryProvider>();
         builder.Services.AddSingleton<ISetupOriginChecker, DefaultSetupOriginChecker>();
         builder.Services.AddSingleton(sp => new ServerPasswordStore(options, sp.GetRequiredService<ServerSettingsStore>()));
@@ -128,6 +135,7 @@ public static class PicHarborServerApp
         app.MapToolsEndpoints();
         app.MapFsEndpoints();
         app.MapVaultEndpoints();
+        app.MapServerFeaturesEndpoints();
         app.MapRemoteMoreEndpoints();
         app.MapWebSocketEndpoints();
 

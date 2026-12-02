@@ -163,9 +163,11 @@ export function initGalleryView() {
   sidebar.innerHTML = `
     <div class="side-head" data-i18n="GalleryNavHeader"></div>
     <button type="button" class="side-item active" data-gallery-cat="all">${icon("gallery", "sm")}<span data-i18n="CatAll"></span></button>
+    <button type="button" class="side-item" data-gallery-cat="photo">${icon("gallery", "sm")}<span data-i18n="CatPhotos"></span></button>
     <button type="button" class="side-item" data-gallery-cat="video">${icon("video", "sm")}<span data-i18n="CatVideos"></span></button>
-    <button type="button" class="side-item" data-gallery-cat="photo">${icon("gallery", "sm")}<span data-i18n="CatPhotosLive"></span></button>
+    <button type="button" class="side-item" data-gallery-cat="live">${icon("play", "sm")}<span data-i18n="CatLivePhotos"></span></button>
     <button type="button" class="side-item" data-gallery-cat="screenshot">${icon("phone", "sm")}<span data-i18n="CatScreenshots"></span></button>
+    <button type="button" class="side-item" data-gallery-cat="inbox">${icon("folder", "sm")}<span data-i18n="CatWatchFolder"></span></button>
     <button type="button" class="side-item" data-gallery-cat="pending" id="galCatPendingBtn"></button>
     <div class="side-spacer"></div>
     <div class="side-foot stack">
@@ -199,16 +201,6 @@ export function initGalleryView() {
           <button type="button" class="tool-btn" id="galRefreshBtn" data-i18n="PairRefresh"></button>
         </div>
         <div class="gal-row gal-filters">
-          <label class="gal-filter-item">
-            <span data-i18n="FilterTypeLabelShort"></span>
-            <select class="field-select" id="galTypeSelect">
-              <option value="" data-i18n="FilterAllTypes"></option>
-              <option value="Photo" data-i18n="FilterPhotos"></option>
-              <option value="Video" data-i18n="FilterVideos"></option>
-              <option value="Live" data-i18n="FilterLivePhotos"></option>
-              <option value="Screenshot" data-i18n="FilterScreenshots"></option>
-            </select>
-          </label>
           <label class="gal-filter-item">
             <span data-i18n="FilterDateLabelShort"></span>
             <select class="field-select" id="galDatePresetSelect">
@@ -280,7 +272,6 @@ export function initGalleryView() {
     sortSelect: document.getElementById("galSortSelect"),
     sortDirBtn: document.getElementById("galSortDirBtn"),
     refreshBtn: document.getElementById("galRefreshBtn"),
-    typeSelect: document.getElementById("galTypeSelect"),
     datePresetSelect: document.getElementById("galDatePresetSelect"),
     customDates: document.getElementById("galCustomDates"),
     fromDate: document.getElementById("galFromDate"),
@@ -303,9 +294,10 @@ export function initGalleryView() {
   function formatSummaryCount(count) {
     if (!count || count <= 0) return "";
     const formatted = Number(count).toLocaleString();
-    if (state.category === "video" || state.type === "Video") return t("StatusVideos", formatted);
-    if (state.category === "screenshot" || state.type === "Screenshot") return t("StatusScreenshots", formatted);
-    if (state.category === "photo" || state.type === "Photo" || state.type === "Live") return t("StatusPhotos", formatted);
+    if (state.category === "video") return t("StatusVideos", formatted);
+    if (state.category === "screenshot") return t("StatusScreenshots", formatted);
+    if (state.category === "live") return t("StatusLivePhotos", formatted);
+    if (state.category === "photo") return t("StatusPhotos", formatted);
     return t("StatusItems", formatted);
   }
 
@@ -808,7 +800,6 @@ export function initGalleryView() {
       const data = await libraryApi.search(libId, {
         q: state.q.trim(),
         category: state.category,
-        type: state.type,
         from,
         to,
         camera: state.camera,
@@ -892,11 +883,6 @@ export function initGalleryView() {
     searchTimer = setTimeout(() => executeQuery(true), 250);
   });
 
-  els.typeSelect.addEventListener("change", () => {
-    state.type = els.typeSelect.value;
-    executeQuery(true);
-  });
-
   els.datePresetSelect.addEventListener("change", () => {
     state.datePreset = els.datePresetSelect.value;
     els.customDates.classList.toggle("hidden", state.datePreset !== "custom");
@@ -966,7 +952,6 @@ export function initGalleryView() {
 
   els.resetBtn.addEventListener("click", () => {
     state.q = "";
-    state.type = "";
     state.datePreset = "all";
     state.fromDate = "";
     state.toDate = "";
@@ -974,7 +959,6 @@ export function initGalleryView() {
     state.hasGps = false;
     state.includeHeic = true;
     els.searchInput.value = "";
-    els.typeSelect.value = "";
     els.datePresetSelect.value = "all";
     els.customDates.classList.add("hidden");
     els.fromDate.value = "";

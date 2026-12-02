@@ -258,6 +258,52 @@ class LightboxController {
       if (!item?.relativePath) return;
       navigator.clipboard?.writeText(item.relativePath).catch(() => {});
     });
+
+    // Touch gestures: swipe left/right to navigate + 2-finger pinch to zoom
+    let touchStartX = 0;
+    let touchStartY = 0;
+    let pinchStartDist = 0;
+    let pinchStartScale = 1;
+    this.els.stage.addEventListener("touchstart", (e) => {
+      if (e.touches.length === 2) {
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        pinchStartDist = Math.hypot(dx, dy);
+        pinchStartScale = this.scale || 1;
+      } else if (e.touches.length === 1) {
+        touchStartX = e.touches[0].clientX;
+        touchStartY = e.touches[0].clientY;
+        pinchStartDist = 0;
+      }
+    }, { passive: true });
+
+    this.els.stage.addEventListener("touchmove", (e) => {
+      if (e.touches.length === 2 && pinchStartDist > 0) {
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 0) {
+          this.scale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, pinchStartScale * (dist / pinchStartDist)));
+          if (typeof this.applyTransform === "function") {
+            this.applyTransform();
+          }
+        }
+      }
+    }, { passive: true });
+
+    this.els.stage.addEventListener("touchend", (e) => {
+      if (pinchStartDist > 0) {
+        if (e.touches.length < 2) pinchStartDist = 0;
+        return;
+      }
+      if (e.changedTouches.length === 1 && (this.scale || 1) <= 1.05) {
+        const dx = e.changedTouches[0].clientX - touchStartX;
+        const dy = e.changedTouches[0].clientY - touchStartY;
+        if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+          this.go(dx < 0 ? 1 : -1);
+        }
+      }
+    }, { passive: true });
     this.els.propsToggle.addEventListener("click", () => {
       this.propsOpen = !this.propsOpen;
       this.els.propsPanel.classList.toggle("hidden", !this.propsOpen);

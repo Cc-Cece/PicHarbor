@@ -195,6 +195,48 @@ function renderOverlay(noticeText = "") {
     pwdInput.required = true;
     fg.append(lbl, pwdInput);
 
+    const durGroup = document.createElement("div");
+    durGroup.className = "field-group";
+    const durLbl = document.createElement("label");
+    durLbl.textContent = t("UnlockDurationLabel");
+    const durSelect = document.createElement("select");
+    durSelect.className = "field-select";
+    const presets = [
+      ["5", t("UnlockDuration5m")],
+      ["10", t("UnlockDuration10m")],
+      ["30", t("UnlockDuration30m")],
+      ["60", t("UnlockDuration1h")],
+      ["120", t("UnlockDuration2h")],
+      ["360", t("UnlockDuration6h")],
+      ["custom", t("UnlockDurationCustom")],
+      ["0", t("UnlockDurationUnlimited")]
+    ];
+    for (const [val, label] of presets) {
+      const opt = document.createElement("option");
+      opt.value = val;
+      opt.textContent = label;
+      durSelect.appendChild(opt);
+    }
+    const defMin = Number(vaultStatus.defaultUnlockDurationMinutes ?? 30);
+    const customInput = document.createElement("input");
+    customInput.type = "number";
+    customInput.min = "1";
+    customInput.max = "525600";
+    customInput.className = "field-input mono hidden";
+    customInput.placeholder = t("UnlockDurationCustomPlaceholder");
+    if (presets.some(([v]) => v === String(defMin))) {
+      durSelect.value = String(defMin);
+    } else {
+      durSelect.value = "custom";
+      customInput.value = String(defMin > 0 ? defMin : 45);
+      customInput.classList.remove("hidden");
+    }
+    durSelect.addEventListener("change", () => {
+      customInput.classList.toggle("hidden", durSelect.value !== "custom");
+      if (durSelect.value === "custom" && !customInput.value) customInput.value = "45";
+    });
+    durGroup.append(durLbl, durSelect, customInput);
+
     const errEl = document.createElement("div");
     errEl.className = "login-error";
 
@@ -203,7 +245,7 @@ function renderOverlay(noticeText = "") {
     submitBtn.className = "tool-btn primary full-width";
     submitBtn.textContent = t("AppLockBtnUnlock");
 
-    form.append(fg, errEl, submitBtn);
+    form.append(fg, durGroup, errEl, submitBtn);
 
     if (vaultStatus.totpBound) {
       const forgotBtn = document.createElement("button");
@@ -230,7 +272,10 @@ function renderOverlay(noticeText = "") {
       runCommand(
         submitBtn,
         async () => {
-          const updated = await vaultApi.unlock(pwdInput.value);
+          const durationMinutes = durSelect.value === "custom"
+            ? Math.max(1, Number(customInput.value) || 30)
+            : Number(durSelect.value);
+          const updated = await vaultApi.unlock(pwdInput.value, durationMinutes);
           pwdInput.value = "";
           vaultStatus = { ...vaultStatus, ...updated };
           hideVaultUnlockOverlay();

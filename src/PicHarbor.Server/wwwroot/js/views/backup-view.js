@@ -598,18 +598,19 @@ function renderHero() {
       </div>
     `;
 
+    const stripLeadingIcon = (s) => String(s || "").replace(/^[\p{Extended_Pictographic}\uFE0F\u200D]+\s*/u, "");
     const miniRow = document.createElement("div");
     miniRow.className = "hero-hover-menu";
     const paramsBtn = document.createElement("button");
     paramsBtn.type = "button";
     paramsBtn.className = "hero-mini-btn";
-    paramsBtn.innerHTML = `${icon("cloud", "sm")}<span>${escapeHtml(t("HeroBtnFtpParams"))}</span>`;
+    paramsBtn.innerHTML = `${icon("cloud", "sm")}<span>${escapeHtml(stripLeadingIcon(t("HeroBtnFtpParams")))}</span>`;
     paramsBtn.addEventListener("click", openAndroidFtpModal);
 
     const scanBtn = document.createElement("button");
     scanBtn.type = "button";
     scanBtn.className = "hero-mini-btn";
-    scanBtn.innerHTML = `${icon("refresh", "sm")}<span>${escapeHtml(t("HeroBtnRescan"))}</span>`;
+    scanBtn.innerHTML = `${icon("refresh", "sm")}<span>${escapeHtml(stripLeadingIcon(t("HeroBtnRescan")))}</span>`;
     scanBtn.disabled = !hasEndpoint;
     scanBtn.addEventListener("click", () => {
       heroError = "";

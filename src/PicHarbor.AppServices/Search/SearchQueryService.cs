@@ -84,6 +84,17 @@ public static class SearchQueryService
             SearchViewCategory.PhotoAndLive => found
                 .Where(h => h.Type != MediaType.Video)
                 .ToList(),
+            SearchViewCategory.PhotoOnly => found
+                .Where(h => h.Type != MediaType.Video && !liveKeys.Contains(h.SelectionKey))
+                .ToList(),
+            SearchViewCategory.LivePhoto => found
+                .Where(h => h.Type != MediaType.Video && liveKeys.Contains(h.SelectionKey))
+                .ToList(),
+            SearchViewCategory.WatchFolder => found
+                .Where(h => (h.Type != MediaType.Video || !liveKeys.Contains(h.SelectionKey))
+                    && (h.RelativePath.StartsWith("Inbox/", StringComparison.OrdinalIgnoreCase)
+                        || h.RelativePath.StartsWith("Inbox\\", StringComparison.OrdinalIgnoreCase)))
+                .ToList(),
             SearchViewCategory.Screenshot => found
                 .Where(h => IsScreenshotHit(
                     h,

@@ -232,6 +232,30 @@ public partial class AndroidPairingDialog : Window
             }
 
             targetCode = derivation.DeviceCode;
+            bool isLegacyUpdate = !string.IsNullOrWhiteSpace(legacyUdid) || !string.IsNullOrWhiteSpace(legacyPhCode);
+            if (isLegacyUpdate)
+            {
+                string normModel = DeviceCodeIdentity.NormalizeModelCode(model);
+                string phoneLast4 = DeviceCodeIdentity.GetPhoneLastFour(PhoneBox.Text);
+                string confirmMsg = string.Format(
+                    App.GetString(
+                        "FmtDeviceIdentityConfirmUpdateBody",
+                        "即将更新设备唯一码，请确认以下信息无误：\n\n设备型号：{0}\n手机号后四位：****{1}\n新 6 位设备码：{2}\n\n确认写入并合并历史记录吗？"),
+                    normModel,
+                    phoneLast4,
+                    targetCode);
+                MessageBoxResult confirmRes = MessageBox.Show(
+                    this,
+                    confirmMsg,
+                    App.GetString("DeviceIdentityConfirmUpdateTitle", "确认更新设备唯一码"),
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Question);
+                if (confirmRes != MessageBoxResult.Yes)
+                {
+                    return;
+                }
+            }
+
             if (!string.IsNullOrWhiteSpace(archiveRoot))
             {
                 DeviceBindResult bind = DeviceIdentityService.BindOrPromoteDevice(

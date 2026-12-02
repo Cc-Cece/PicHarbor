@@ -29,7 +29,13 @@ public enum SearchViewCategory
     /// <summary>Screenshots detected by type, name, or aspect ratio.</summary>
     Screenshot = 3,
     /// <summary>Items currently in the manual pending-transfer list.</summary>
-    PendingTransfer = 4
+    PendingTransfer = 4,
+    /// <summary>Static photos (excluding standalone videos and Live Photos).</summary>
+    PhotoOnly = 5,
+    /// <summary>Live Photos only (images paired with a companion Live Photo video).</summary>
+    LivePhoto = 6,
+    /// <summary>Media imported from the Watch Folder (Inbox virtual device).</summary>
+    WatchFolder = 7
 }
 
 /// <summary>Quick date-range presets for media search.</summary>

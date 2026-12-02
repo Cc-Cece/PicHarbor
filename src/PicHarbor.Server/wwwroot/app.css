@@ -2383,7 +2383,7 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 .hero-pane:hover .hero-hover-menu,
 .hero-pane:focus-within .hero-hover-menu,
 .hero-hover-menu.always-visible {
-  max-height: 36px;
+  max-height: 180px;
   opacity: 1;
   margin-top: 8px;
   pointer-events: auto;
@@ -2518,3 +2518,100 @@ details.pcl-expander > .expander-body {
 }
 
 /* Animations always play, matching WPF (which does not honor the OS reduced-motion setting). */
+
+/* PWA Install Guide Banner */
+.pwa-banner {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: 16px;
+  z-index: 880;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.22);
+}
+.pwa-banner-text {
+  font-size: 13px;
+  color: var(--text);
+}
+
+/* Mobile Slide-Out Drawer & Responsive Layout (<=768px) */
+.mobile-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 840;
+  background: rgba(15, 23, 42, 0.48);
+}
+.mobile-drawer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: min(300px, 84vw);
+  z-index: 850;
+  background: var(--sidebar-bg, var(--card-bg));
+  border-right: 1px solid var(--border);
+  padding: 14px 12px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: 4px 0 24px rgba(15, 23, 42, 0.28);
+}
+.mobile-drawer-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.mobile-drawer-sub {
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+@media (max-width: 768px) {
+  .tb-tabs,
+  .tb-right {
+    display: none !important;
+  }
+  .sidebar-toggle-btn {
+    display: inline-flex !important;
+    min-width: 44px;
+    min-height: 44px;
+    align-items: center;
+    justify-content: center;
+  }
+  .tool-btn,
+  .side-item,
+  .seg-btn,
+  .nav-tab,
+  .hero-mini-btn {
+    min-height: 44px;
+  }
+  .screen.two-col {
+    grid-template-columns: 1fr !important;
+  }
+  .screen.two-col > .sidebar:not(.hero-pane) {
+    display: none;
+  }
+  /* Two-column gallery grid on mobile */
+  .gal-album-host .react-photo-album--rows,
+  .gal-album-host [data-gal-grid],
+  .gal-album-host .gal-grid {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+  .gal-album-host .gal-tile {
+    width: 100% !important;
+    aspect-ratio: 1 / 1;
+  }
+}

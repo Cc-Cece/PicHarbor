@@ -399,8 +399,26 @@ public partial class SearchViewModel : ObservableObject
 
     public bool IsCategoryPhotoAndLive
     {
-        get => SelectedViewCategory == 2;
-        set { if (value) SelectedViewCategory = 2; }
+        get => SelectedViewCategory == 2 || SelectedViewCategory == 5;
+        set { if (value) SelectedViewCategory = 5; }
+    }
+
+    public bool IsCategoryPhotoOnly
+    {
+        get => SelectedViewCategory == 5;
+        set { if (value) SelectedViewCategory = 5; }
+    }
+
+    public bool IsCategoryLivePhoto
+    {
+        get => SelectedViewCategory == 6;
+        set { if (value) SelectedViewCategory = 6; }
+    }
+
+    public bool IsCategoryWatchFolder
+    {
+        get => SelectedViewCategory == 7;
+        set { if (value) SelectedViewCategory = 7; }
     }
 
     public bool IsCategoryScreenshot
@@ -453,6 +471,9 @@ public partial class SearchViewModel : ObservableObject
         OnPropertyChanged(nameof(IsCategoryVideoOnly));
         OnPropertyChanged(nameof(IsCategoryVideo));
         OnPropertyChanged(nameof(IsCategoryPhotoAndLive));
+        OnPropertyChanged(nameof(IsCategoryPhotoOnly));
+        OnPropertyChanged(nameof(IsCategoryLivePhoto));
+        OnPropertyChanged(nameof(IsCategoryWatchFolder));
         OnPropertyChanged(nameof(IsCategoryScreenshot));
         OnPropertyChanged(nameof(IsCategoryPending));
         OnPropertyChanged(nameof(IsCategoryManual));
@@ -733,7 +754,7 @@ public partial class SearchViewModel : ObservableObject
             ArchivePath: ArchivePath,
             FromDate: FilterFrom,
             ToDate: FilterTo,
-            SelectedType: SelectedType,
+            SelectedType: "All (全部)",
             CameraFilter: ResolveCameraFilter(),
             HasGpsOnly: HasGpsOnly,
             IncludeHeic: IncludeHeic,

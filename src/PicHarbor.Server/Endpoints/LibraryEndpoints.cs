@@ -651,8 +651,11 @@ public static class LibraryEndpoints
         value?.Trim().ToLowerInvariant() switch
         {
             "video" or "videos" or "videoonly" => SearchViewCategory.VideoOnly,
-            "photo" or "photos" or "photoandlive" => SearchViewCategory.PhotoAndLive,
+            "photo" or "photos" or "photoonly" => SearchViewCategory.PhotoOnly,
+            "photoandlive" => SearchViewCategory.PhotoAndLive,
+            "live" or "livephoto" or "livephotos" => SearchViewCategory.LivePhoto,
             "screenshot" or "screenshots" => SearchViewCategory.Screenshot,
+            "inbox" or "watchfolder" or "watch" => SearchViewCategory.WatchFolder,
             "pending" or "pendingtransfer" => SearchViewCategory.PendingTransfer,
             _ => SearchViewCategory.All
         };

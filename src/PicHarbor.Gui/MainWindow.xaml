@@ -733,9 +733,11 @@
                             <StackPanel Margin="0,12,0,0">
                                 <TextBlock Text="{DynamicResource GalleryNavHeader}" FontSize="11.5" FontWeight="Bold" Foreground="{DynamicResource ColorBrushGray2}" Margin="18,10,0,8" />
                                 <controls:PclListItem Content="{DynamicResource CatAll}" Logo="{StaticResource PclIconGallery}" GroupName="GallerySubNav" IsChecked="{Binding SearchVM.IsCategoryAll, Mode=TwoWay}" />
+                                <controls:PclListItem Content="{DynamicResource CatPhotos}" Logo="{StaticResource PclIconGallery}" GroupName="GallerySubNav" IsChecked="{Binding SearchVM.IsCategoryPhotoOnly, Mode=TwoWay}" />
                                 <controls:PclListItem Content="{DynamicResource CatVideos}" Logo="{StaticResource PclIconVideo}" GroupName="GallerySubNav" IsChecked="{Binding SearchVM.IsCategoryVideoOnly, Mode=TwoWay}" />
-                                <controls:PclListItem Content="{DynamicResource CatPhotosLive}" Logo="{StaticResource PclIconGallery}" GroupName="GallerySubNav" IsChecked="{Binding SearchVM.IsCategoryPhotoAndLive, Mode=TwoWay}" />
+                                <controls:PclListItem Content="{DynamicResource CatLivePhotos}" Logo="{StaticResource PclIconPlay}" GroupName="GallerySubNav" IsChecked="{Binding SearchVM.IsCategoryLivePhoto, Mode=TwoWay}" />
                                 <controls:PclListItem Content="{DynamicResource CatScreenshots}" Logo="{StaticResource PclIconPhone}" GroupName="GallerySubNav" IsChecked="{Binding SearchVM.IsCategoryScreenshot, Mode=TwoWay}" />
+                                <controls:PclListItem Content="{DynamicResource CatWatchFolder}" Logo="{StaticResource PclIconFolder}" GroupName="GallerySubNav" IsChecked="{Binding SearchVM.IsCategoryWatchFolder, Mode=TwoWay}" />
                                 <controls:PclListItem Content="{Binding SearchVM.CategoryPendingTransferLabel}" Logo="{StaticResource PclIconList}" GroupName="GallerySubNav" IsChecked="{Binding SearchVM.IsCategoryPending, Mode=TwoWay}" />
                             </StackPanel>
                         </controls:PclPageHost>
@@ -795,12 +797,6 @@
                                     <!-- Row 2: Multi-dimensional Filters -->
                                     <Border BorderBrush="{DynamicResource ColorBrush6}" BorderThickness="0,1,0,0" Padding="0,10,0,0">
                                         <WrapPanel VerticalAlignment="Center">
-                                            <!-- Media Type Filter -->
-                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,6">
-                                                <TextBlock Text="{DynamicResource FilterTypeLabelShort}" Foreground="{DynamicResource ColorBrushGray2}" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                                <controls:PclComboBox Width="110" Height="28" ItemsSource="{Binding SearchVM.FilterTypeLabels}" SelectedIndex="{Binding SearchVM.SelectedTypeIndex, Mode=TwoWay}" />
-                                            </StackPanel>
-
                                             <!-- Time / Date Filter -->
                                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,6">
                                                 <TextBlock Text="{DynamicResource FilterDateLabelShort}" Foreground="{DynamicResource ColorBrushGray2}" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0" />

@@ -33,12 +33,35 @@ public sealed record ServerPreferences(
     string? AndroidFtpPasswordProtected = null,
     int VaultIdleTimeoutMinutes = 0);
 
+public sealed record PersistedApiToken(
+    string Id,
+    string Name,
+    string TokenHash,
+    string Prefix,
+    DateTimeOffset CreatedAtUtc,
+    DateTimeOffset? LastUsedAtUtc = null);
+
+public sealed record ServerOnlySettings(
+    int DefaultUnlockDurationMinutes = 30,
+    Dictionary<string, bool>? AutoBackupEnabledByDevice = null,
+    bool ScheduledGoogleSyncEnabled = false,
+    string ScheduledGoogleSyncMode = "daily",
+    string ScheduledGoogleSyncDailyTime = "02:00",
+    int ScheduledGoogleSyncIntervalHours = 24,
+    bool WatchFolderEnabled = false,
+    string WatchFolderPath = "",
+    string WatchFolderSubdirMode = "flatten",
+    string WatchFolderSourcePolicy = "delete",
+    bool AutostartEnabled = false,
+    List<PersistedApiToken>? ApiTokens = null);
+
 public sealed record PersistedServerSettings(
     string? PasswordHash = null,
     string? PrimaryRootId = null,
     List<ConfiguredStorageRoot>? ConfiguredRoots = null,
     string? GooglePhotosProxy = null,
-    ServerPreferences? Preferences = null);
+    ServerPreferences? Preferences = null,
+    ServerOnlySettings? ServerOnly = null);
 
 /// <summary>
 /// Thread-safe, atomically-persisted JSON store for server-local settings (<c>server-settings.json</c>)
@@ -116,7 +139,8 @@ public sealed class ServerSettingsStore
                 ConfiguredRoots = current.ConfiguredRoots is null
                     ? []
                     : new List<ConfiguredStorageRoot>(current.ConfiguredRoots),
-                Preferences = mergedPrefs
+                Preferences = mergedPrefs,
+                ServerOnly = CloneServerOnly(current.ServerOnly)
             };
         }
     }
@@ -194,6 +218,37 @@ public sealed class ServerSettingsStore
         {
             return "";
         }
+    }
+
+    public ServerOnlySettings UpdateServerOnly(Func<ServerOnlySettings, ServerOnlySettings> mutator)
+    {
+        ArgumentNullException.ThrowIfNull(mutator);
+        lock (sync)
+        {
+            ServerOnlySettings baseSettings = CloneServerOnly(current.ServerOnly);
+            ServerOnlySettings updated = mutator(baseSettings);
+            current = current with { ServerOnly = updated };
+            PersistAtomically(settingsPath, current);
+            return CloneServerOnly(updated);
+        }
+    }
+
+    private static ServerOnlySettings CloneServerOnly(ServerOnlySettings? s)
+    {
+        if (s is null)
+        {
+            return new ServerOnlySettings(
+                AutoBackupEnabledByDevice: new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase),
+                ApiTokens: []);
+        }
+
+        return s with
+        {
+            AutoBackupEnabledByDevice = s.AutoBackupEnabledByDevice is null
+                ? new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase)
+                : new Dictionary<string, bool>(s.AutoBackupEnabledByDevice, StringComparer.OrdinalIgnoreCase),
+            ApiTokens = s.ApiTokens is null ? [] : new List<PersistedApiToken>(s.ApiTokens)
+        };
     }
 
     private static PersistedServerSettings LoadOrDefault(string path)

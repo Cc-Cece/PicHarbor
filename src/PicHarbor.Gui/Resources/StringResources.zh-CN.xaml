@@ -1218,5 +1218,11 @@ https://accounts.google.com/EmbeddedSetup</sys:String>
     <sys:String x:Key="PairSameModelWarning">该型号已绑定过其他设备，请确认是否输错手机号；如确为另一台同型号设备，请勾选下方确认后重试。</sys:String>
     <sys:String x:Key="PairSameModelConfirm">确认这是一台新的同型号设备，允许创建新绑定</sys:String>
     <sys:String x:Key="PairBindAndWrite">绑定并写入</sys:String>
+    <sys:String x:Key="CatPhotos">照片</sys:String>
+    <sys:String x:Key="CatLivePhotos">实况照片</sys:String>
+    <sys:String x:Key="CatWatchFolder">检查目录</sys:String>
+    <sys:String x:Key="DeviceIdentityConfirmUpdateTitle">确认更新设备唯一码</sys:String>
+    <sys:String x:Key="FmtDeviceIdentityConfirmUpdateBody">即将更新设备唯一码，请确认以下信息无误：&#10;&#10;设备型号：{0}&#10;手机号后四位：****{1}&#10;新 6 位设备码：{2}&#10;&#10;确认写入并合并历史记录吗？</sys:String>
+    <sys:String x:Key="BtnConfirmWriteCode">确认写入</sys:String>
 
 </ResourceDictionary>

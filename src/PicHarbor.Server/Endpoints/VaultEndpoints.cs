@@ -1,3 +1,4 @@
+using PicHarbor.Server.Auth;
 using PicHarbor.Server.Storage;
 using PicHarbor.Server.Tasks;
 using PicHarbor.Server.Vault;
@@ -8,15 +9,46 @@ public static class VaultEndpoints
 {
     public static void MapVaultEndpoints(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/api/vault/status", async (IVaultBridge vault, CancellationToken ct) =>
+        app.MapGet("/api/vault/status", async (
+            HttpContext http,
+            IVaultBridge vault,
+            UnlockSessionLeaseStore leaseStore,
+            ServerSettingsStore settingsStore,
+            CancellationToken ct) =>
         {
             VaultBridgeStatus status = await vault.QueryStatusAsync(ct);
-            return Results.Ok(status);
+            int defaultDuration = settingsStore.Snapshot().ServerOnly?.DefaultUnlockDurationMinutes ?? 30;
+            string sessionKey = ResolveSessionKey(http);
+            (bool sessionUnlocked, int? remainingSeconds, DateTimeOffset? expiresAtUtc) = leaseStore.GetSessionState(sessionKey);
+
+            // When vault is enabled (HasPassword), each browser session has its own independent unlock lease.
+            // A second machine's new session starts locked even if another session unlocked the archive.
+            bool effectiveUnlocked = !status.HasPassword || (status.IsUnlocked && sessionUnlocked);
+            return Results.Ok(new
+            {
+                status.Supported,
+                status.ServiceAvailable,
+                status.HasPassword,
+                isUnlocked = effectiveUnlocked,
+                physicalUnlocked = status.IsUnlocked,
+                sessionUnlocked,
+                remainingSeconds,
+                expiresAtUtc,
+                defaultUnlockDurationMinutes = defaultDuration,
+                status.TotpBound,
+                status.LockoutRemainingSeconds,
+                status.IdleTimeoutMinutes,
+                status.ProtectedRoots,
+                status.OperationInProgress
+            });
         });
 
         app.MapPost("/api/vault/unlock", async (
+            HttpContext http,
             VaultUnlockRequest? body,
             IVaultBridge vault,
+            UnlockSessionLeaseStore leaseStore,
+            ServerSettingsStore settingsStore,
             LibraryRootRegistry registry,
             TaskProgressHub hub,
             CancellationToken ct) =>
@@ -32,17 +64,62 @@ public static class VaultEndpoints
                 return ToErrorResult(result);
             }
 
+            int durationMinutes = body.DurationMinutes
+                ?? settingsStore.Snapshot().ServerOnly?.DefaultUnlockDurationMinutes
+                ?? 30;
+            string sessionKey = ResolveSessionKey(http);
+            UnlockLeaseInfo lease = leaseStore.Grant(sessionKey, durationMinutes);
+
             registry.Refresh();
             BroadcastVaultEvent(hub, "vault.unlocked");
-            return Results.Ok(result.Status);
+            VaultBridgeStatus unlockedStatus = result.Status ?? await vault.QueryStatusAsync(ct);
+            return Results.Ok(new
+            {
+                unlockedStatus.Supported,
+                unlockedStatus.ServiceAvailable,
+                unlockedStatus.HasPassword,
+                isUnlocked = true,
+                physicalUnlocked = unlockedStatus.IsUnlocked,
+                sessionUnlocked = true,
+                expiresAtUtc = lease.ExpiresAtUtc,
+                durationMinutes,
+                unlockedStatus.TotpBound,
+                unlockedStatus.LockoutRemainingSeconds,
+                unlockedStatus.IdleTimeoutMinutes,
+                unlockedStatus.ProtectedRoots,
+                unlockedStatus.OperationInProgress
+            });
         });
 
         app.MapPost("/api/vault/lock", async (
+            HttpContext http,
             IVaultBridge vault,
+            UnlockSessionLeaseStore leaseStore,
             LibraryRootRegistry registry,
             TaskProgressHub hub,
             CancellationToken ct) =>
         {
+            string sessionKey = ResolveSessionKey(http);
+            bool noRemainingSessions = leaseStore.RevokeSession(sessionKey);
+            if (!noRemainingSessions)
+            {
+                VaultBridgeStatus current = await vault.QueryStatusAsync(ct);
+                return Results.Ok(new
+                {
+                    current.Supported,
+                    current.ServiceAvailable,
+                    current.HasPassword,
+                    isUnlocked = false,
+                    physicalUnlocked = current.IsUnlocked,
+                    sessionUnlocked = false,
+                    current.TotpBound,
+                    current.LockoutRemainingSeconds,
+                    current.IdleTimeoutMinutes,
+                    current.ProtectedRoots,
+                    current.OperationInProgress
+                });
+            }
+
             VaultCommandResult result = await vault.LockAsync(ct);
             if (!result.Ok)
             {
@@ -133,7 +210,22 @@ public static class VaultEndpoints
             SupportsPause: false));
     }
 
-    public sealed record VaultUnlockRequest(string? Password);
+    private static string ResolveSessionKey(HttpContext http)
+    {
+        if (http.Items.TryGetValue(typeof(SessionInfo), out object? obj) && obj is SessionInfo s)
+        {
+            return s.Token;
+        }
+
+        if (http.Request.Cookies.TryGetValue(SessionStore.CookieName, out string? cookie) && !string.IsNullOrWhiteSpace(cookie))
+        {
+            return cookie;
+        }
+
+        return "default-session";
+    }
+
+    public sealed record VaultUnlockRequest(string? Password, int? DurationMinutes = null);
     public sealed record VaultResetTotpRequest(string? TotpCode, string? NewPassword);
     public sealed record VaultIdleTimeoutRequest(int Minutes);
 }

@@ -1218,5 +1218,11 @@ https://accounts.google.com/EmbeddedSetup</sys:String>
     <sys:String x:Key="PairSameModelWarning">Another device with this model is already bound. Check for a phone number typo, or confirm below if this is a second device of the same model.</sys:String>
     <sys:String x:Key="PairSameModelConfirm">Confirm this is a new device of the same model</sys:String>
     <sys:String x:Key="PairBindAndWrite">Bind &amp; Write</sys:String>
+    <sys:String x:Key="CatPhotos">Photos</sys:String>
+    <sys:String x:Key="CatLivePhotos">Live Photos</sys:String>
+    <sys:String x:Key="CatWatchFolder">Watch Folder</sys:String>
+    <sys:String x:Key="DeviceIdentityConfirmUpdateTitle">Confirm Device Code Update</sys:String>
+    <sys:String x:Key="FmtDeviceIdentityConfirmUpdateBody">Please confirm the new device identity before writing:&#10;&#10;Device Model: {0}&#10;Phone Last 4 Digits: ****{1}&#10;New 6-Char Device Code: {2}&#10;&#10;Write this code and merge history?</sys:String>
+    <sys:String x:Key="BtnConfirmWriteCode">Confirm &amp; Write</sys:String>
 
 </ResourceDictionary>

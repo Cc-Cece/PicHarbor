@@ -67,6 +67,12 @@ public static class DeviceCodeIdentity
         return digits;
     }
 
+    public static string GetPhoneLastFour(string? raw)
+    {
+        string digits = NormalizePhoneNumber(raw);
+        return digits.Length <= 4 ? digits : digits[^4..];
+    }
+
     public static string NormalizeModelCode(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw))

@@ -283,7 +283,13 @@ export const fsApi = {
 
 export const vaultApi = {
   status: () => apiFetch("/api/vault/status"),
-  unlock: (password) => apiFetch("/api/vault/unlock", { method: "POST", body: { password } }),
+  unlock: (password, durationMinutes = null) =>
+    apiFetch("/api/vault/unlock", {
+      method: "POST",
+      body: durationMinutes === null || durationMinutes === undefined
+        ? { password }
+        : { password, durationMinutes }
+    }),
   lock: () => apiFetch("/api/vault/lock", { method: "POST" }),
   resetPasswordTotp: (totpCode, newPassword) =>
     apiFetch("/api/vault/reset-password-totp", { method: "POST", body: { totpCode, newPassword } }),
@@ -291,9 +297,21 @@ export const vaultApi = {
     apiFetch("/api/vault/idle-timeout", { method: "PUT", body: { minutes } })
 };
 
+export const serverApi = {
+  getSettings: () => apiFetch("/api/server/settings"),
+  updateSettings: (payload) => apiFetch("/api/server/settings", { method: "PUT", body: payload }),
+  listTokens: () => apiFetch("/api/server/tokens"),
+  createToken: (name) => apiFetch("/api/server/tokens", { method: "POST", body: { name } }),
+  revokeToken: (id) => apiFetch(`/api/server/tokens/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  setAutostart: (enabled) => apiFetch("/api/server/autostart", { method: "POST", body: { enabled } }),
+  rollbackAutostart: () => apiFetch("/api/server/autostart/rollback", { method: "POST" }),
+  triggerBackup: (scope, libraryId = null) => apiFetch("/api/backup/trigger", { method: "POST", body: { scope, libraryId } })
+};
+
 export const deviceIdentityApi = {
   list: (libraryId) => apiFetch(`/api/libraries/${encodeURIComponent(libraryId)}/devices/identities`),
   verify: (payload) => apiFetch("/api/devices/identity/verify", { method: "POST", body: payload }),
+  preview: (payload) => apiFetch("/api/devices/identity/preview", { method: "POST", body: payload }),
   bind: (payload) => apiFetch("/api/devices/identity/bind", { method: "POST", body: payload }),
   useTemporary: (payload) => apiFetch("/api/devices/identity/temporary", { method: "POST", body: payload }),
   renameDevice: (libraryId, udid, name) =>
