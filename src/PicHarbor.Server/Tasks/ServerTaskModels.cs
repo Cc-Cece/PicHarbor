@@ -9,7 +9,10 @@ public enum ServerTaskKind
     GooglePhotosSync,
     IPhoneBackup,
     IPhoneSync,
-    AndroidSync
+    AndroidSync,
+    LibraryCheck,
+    ExifSync,
+    DbRepair
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]

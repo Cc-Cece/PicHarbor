@@ -117,6 +117,15 @@ public sealed class ServerWirelessLinkService : IAsyncDisposable
         return GetStatus();
     }
 
+    public string? NoteIphoneUdid(string udid)
+    {
+        lock (sync)
+        {
+            host?.NoteIphoneUdid(udid);
+            return host is null ? null : udid;
+        }
+    }
+
     public WirelessStatusSnapshot RefreshCode()
     {
         lock (sync)
@@ -262,6 +271,31 @@ public static class WirelessEndpoints
 
         endpoints.MapPost("/api/wireless/refresh-code", (ServerWirelessLinkService wireless) =>
             Results.Ok(wireless.RefreshCode()));
+
+        endpoints.MapPost("/api/wireless/write-iphone-identity", async (
+            IIPhoneDeviceProber prober,
+            ServerWirelessLinkService wireless,
+            CancellationToken ct) =>
+        {
+            IPhoneProbeResult probe = await prober.ProbeAsync(ct).ConfigureAwait(false);
+            if (!probe.Connected || string.IsNullOrWhiteSpace(probe.Udid))
+            {
+                return ApiError.Result(StatusCodes.Status409Conflict, "IPHONE_NOT_CONNECTED", "Connect an unlocked iPhone via USB first.");
+            }
+
+            if (!wireless.GetStatus().Running)
+            {
+                wireless.Start();
+            }
+
+            wireless.NoteIphoneUdid(probe.Udid);
+            return Results.Ok(new
+            {
+                written = true,
+                udid = probe.Udid,
+                deviceName = probe.DeviceName
+            });
+        });
 
         endpoints.MapPost("/api/wireless/offers/{offerId}/accept", (
             string offerId,

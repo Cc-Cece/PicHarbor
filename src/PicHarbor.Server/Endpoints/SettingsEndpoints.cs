@@ -1,4 +1,6 @@
+using System.Net;
 using System.Reflection;
+using System.Text.Json;
 using PicHarbor.Server.Auth;
 using PicHarbor.Server.Configuration;
 using PicHarbor.Server.Media;
@@ -203,6 +205,65 @@ public static class SettingsEndpoints
             }
 
             return Results.Ok(new { removed = true, id });
+        });
+
+        endpoints.MapGet("/api/settings/latest-version", async (ServerSettingsStore settingsStore, CancellationToken ct) =>
+        {
+            string currentVersion = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.0.0";
+            const string releasePageUrl = "https://github.com/Cc-Cece/PicHarbor/releases";
+            try
+            {
+                var handler = new HttpClientHandler();
+                string? proxy = settingsStore.Snapshot().GooglePhotosProxy;
+                if (!string.IsNullOrWhiteSpace(proxy))
+                {
+                    handler.Proxy = new WebProxy(proxy.Trim());
+                    handler.UseProxy = true;
+                }
+
+                using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(6) };
+                http.DefaultRequestHeaders.UserAgent.ParseAdd("PicHarbor-Server");
+                using HttpResponseMessage resp = await http.GetAsync("https://api.github.com/repos/Cc-Cece/PicHarbor/releases/latest", ct).ConfigureAwait(false);
+                if (!resp.IsSuccessStatusCode)
+                {
+                    return Results.Ok(new
+                    {
+                        currentVersion,
+                        latestVersion = (string?)null,
+                        hasUpdate = false,
+                        releaseUrl = releasePageUrl,
+                        error = $"HTTP {(int)resp.StatusCode}"
+                    });
+                }
+
+                using JsonDocument doc = await JsonDocument.ParseAsync(await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false), cancellationToken: ct).ConfigureAwait(false);
+                string? tag = doc.RootElement.TryGetProperty("tag_name", out JsonElement tagEl) ? tagEl.GetString() : null;
+                string? htmlUrl = doc.RootElement.TryGetProperty("html_url", out JsonElement urlEl) ? urlEl.GetString() : releasePageUrl;
+                string normalizedLatest = (tag ?? "").Trim().TrimStart('v', 'V');
+                bool hasUpdate = Version.TryParse(normalizedLatest, out Version? vLatest)
+                    && Version.TryParse(currentVersion, out Version? vCur)
+                    && vLatest > vCur;
+
+                return Results.Ok(new
+                {
+                    currentVersion,
+                    latestVersion = string.IsNullOrWhiteSpace(normalizedLatest) ? tag : normalizedLatest,
+                    hasUpdate,
+                    releaseUrl = string.IsNullOrWhiteSpace(htmlUrl) ? releasePageUrl : htmlUrl,
+                    error = (string?)null
+                });
+            }
+            catch (Exception ex)
+            {
+                return Results.Ok(new
+                {
+                    currentVersion,
+                    latestVersion = (string?)null,
+                    hasUpdate = false,
+                    releaseUrl = releasePageUrl,
+                    error = ex.Message
+                });
+            }
         });
 
         return endpoints;

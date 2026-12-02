@@ -127,6 +127,22 @@ public static class PicHarborServerApp
         app.MapVaultEndpoints();
         app.MapWebSocketEndpoints();
 
+        app.Lifetime.ApplicationStarted.Register(() =>
+        {
+            try
+            {
+                ServerSettingsStore store = app.Services.GetRequiredService<ServerSettingsStore>();
+                if (store.Snapshot().Preferences?.WirelessReceiveEnabled == true)
+                {
+                    app.Services.GetRequiredService<ServerWirelessLinkService>().Start();
+                }
+            }
+            catch
+            {
+                // Auto-start wireless receiver is best-effort.
+            }
+        });
+
         return app;
     }
 
