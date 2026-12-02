@@ -69,7 +69,7 @@ jobs:
             os: macos-15-intel
             ext: ""
           - rid: osx-arm64
-            os: macos-14
+            os: macos-latest
             ext: ""
     runs-on: ${{ matrix.os }}
     steps:

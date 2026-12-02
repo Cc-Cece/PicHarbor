@@ -33,7 +33,7 @@ jobs:
           if-no-files-found: ignore
 
   login-helper-macos:
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
       - name: Build macOS login helper
@@ -89,7 +89,7 @@ jobs:
             ext: ""
             can_smoke: true
           - rid: osx-arm64
-            os: macos-14
+            os: macos-latest
             ext: ""
             can_smoke: true
     runs-on: ${{ matrix.os }}
