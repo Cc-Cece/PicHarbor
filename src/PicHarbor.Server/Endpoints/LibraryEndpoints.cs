@@ -391,7 +391,7 @@ public static class LibraryEndpoints
                 return ApiError.Result(StatusCodes.Status404NotFound, "LIBRARY_NOT_FOUND", $"Library '{libraryId}' not found.");
             }
 
-            return Results.Ok(BuildPendingListResponse(root!, catalogReader));
+            return Results.Ok(BuildPendingListResponse(registry, root!, catalogReader));
         });
 
         endpoints.MapPut("/api/libraries/{libraryId}/pending", (
@@ -464,7 +464,7 @@ public static class LibraryEndpoints
                 }
             }
 
-            return Results.Ok(BuildPendingListResponse(root, catalogReader, autoCompletedCount));
+            return Results.Ok(BuildPendingListResponse(registry, root, catalogReader, autoCompletedCount));
         });
 
         return endpoints;
@@ -749,7 +749,7 @@ public static class LibraryEndpoints
         }
     }
 
-    private static object BuildPendingListResponse(LibraryRoot root, ISearchCatalogReader catalogReader, int autoCompletedCount = 0)
+    private static object BuildPendingListResponse(LibraryRootRegistry registry, LibraryRoot root, ISearchCatalogReader catalogReader, int autoCompletedCount = 0)
     {
         Dictionary<string, bool> autofilledMap;
         if (!Directory.Exists(root.RootPath))

@@ -212,11 +212,12 @@ public sealed class WebFrontendTests
         html.ShouldContain("id=\"settings-sec-tools\"");
         html.ShouldContain("id=\"settings-sec-security\"");
         html.ShouldContain("id=\"settings-sec-other\"");
+        html.ShouldContain("id=\"settings-sec-more\"");
         html.ShouldContain("id=\"settingsRootsBody\"");
         html.ShouldContain("id=\"prefOrganizeScheme\"");
         html.ShouldContain("id=\"prefAutoCompleteLivePair\"");
         html.ShouldContain("id=\"prefGoogleProxy\"");
-        html.ShouldContain("id=\"prefFtpHost\"");
+        html.ShouldNotContain("id=\"prefFtpHost\"");
         html.ShouldContain("id=\"changePasswordForm\"");
 
         // API & ShellStore hooks

@@ -91,7 +91,7 @@ public sealed class SessionStore
         PruneAndSave();
     }
 
-    internal static string HashToken(string token) =>
+    public static string HashToken(string token) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token))).ToLowerInvariant();
 
     private void LoadFromDisk()
