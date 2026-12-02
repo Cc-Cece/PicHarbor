@@ -8,8 +8,11 @@ using WriteColorComponents = StbImageWriteSharp.ColorComponents;
 
 namespace PicHarbor.Server.Media;
 
-public sealed class UnsupportedMediaException(string message, Exception? inner = null)
-    : Exception(message, inner);
+public sealed class UnsupportedMediaException(string message, Exception? inner = null, string? errorCode = null)
+    : Exception(message, inner)
+{
+    public string? ErrorCode { get; } = errorCode;
+}
 
 /// <summary>
 /// Cross-platform seam for decoding HEIC/HEIF containers into a standard image stream
@@ -45,7 +48,7 @@ public sealed class CliHeicDecoder : IHeicDecoder
             using Process? proc = Process.Start(psi);
             if (proc is null)
             {
-                throw new UnsupportedMediaException("HEIC decoding requires 'heif-convert' (libheif) on PATH.");
+                throw new UnsupportedMediaException("HEIC decoding requires 'heif-convert' (libheif) on PATH.", errorCode: "DECODER_MISSING_LIBHEIF");
             }
 
             if (!proc.WaitForExit(30_000) || proc.ExitCode != 0 || !File.Exists(tempPng))
@@ -61,7 +64,7 @@ public sealed class CliHeicDecoder : IHeicDecoder
         }
         catch (Exception ex)
         {
-            throw new UnsupportedMediaException("HEIC decoding is unavailable on this host (install libheif / heif-convert).", ex);
+            throw new UnsupportedMediaException("HEIC decoding is unavailable on this host (install libheif / heif-convert).", ex, errorCode: "DECODER_MISSING_LIBHEIF");
         }
         finally
         {
@@ -205,7 +208,7 @@ public sealed class StbThumbnailEncoder(IHeicDecoder heicDecoder, IVideoMediaPro
     {
         if (videoProcessor is null || !videoProcessor.IsAvailable)
         {
-            throw new UnsupportedMediaException("Video poster extraction requires ffmpeg.");
+            throw new UnsupportedMediaException("Video poster extraction requires ffmpeg.", errorCode: "DECODER_MISSING_FFMPEG");
         }
 
         using var posterStream = new MemoryStream();

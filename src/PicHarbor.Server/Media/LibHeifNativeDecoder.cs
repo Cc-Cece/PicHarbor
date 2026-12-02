@@ -36,6 +36,13 @@ public sealed class LibHeifNativeDecoder : IRgbaHeicDecoder
         EnsureResolverRegistered();
     }
 
+    public static bool IsNativeLibraryAvailable()
+    {
+        EnsureResolverRegistered();
+        IntPtr handle = ResolveNativeLibrary(LibraryName, typeof(LibHeifNativeDecoder).Assembly, null);
+        return handle != IntPtr.Zero;
+    }
+
     public DecodedRgbaImage DecodeToRgba(string heicPath)
     {
         IntPtr ctx = IntPtr.Zero;
@@ -184,11 +191,51 @@ public sealed class LibHeifNativeDecoder : IRgbaHeicDecoder
 
     private static void PreloadBundledDependencies(string nativeDir)
     {
-        string[] deps = OperatingSystem.IsWindows()
-            ? ["libde265.dll"]
-            : OperatingSystem.IsMacOS()
-                ? ["libde265.dylib", "libde265.0.dylib"]
-                : ["libde265.so.0", "libde265.so"];
+        if (OperatingSystem.IsWindows())
+        {
+            // Load MinGW / C++ / codec runtime DLLs in dependency order before libheif.dll.
+            string[] orderedPrefixes =
+            [
+                "libwinpthread",
+                "libgcc_s",
+                "libstdc++",
+                "libde265",
+                "libaom",
+                "libx265"
+            ];
+
+            string[] allDlls = Directory.GetFiles(nativeDir, "*.dll");
+            var loaded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (string prefix in orderedPrefixes)
+            {
+                foreach (string dll in allDlls)
+                {
+                    string fileName = Path.GetFileName(dll);
+                    if (fileName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && loaded.Add(dll))
+                    {
+                        NativeLibrary.TryLoad(dll, out _);
+                    }
+                }
+            }
+
+            foreach (string dll in allDlls)
+            {
+                string fileName = Path.GetFileName(dll);
+                if (!fileName.StartsWith("libheif", StringComparison.OrdinalIgnoreCase)
+                    && !fileName.Equals("heif.dll", StringComparison.OrdinalIgnoreCase)
+                    && loaded.Add(dll))
+                {
+                    NativeLibrary.TryLoad(dll, out _);
+                }
+            }
+
+            return;
+        }
+
+        string[] deps = OperatingSystem.IsMacOS()
+            ? ["libde265.dylib", "libde265.0.dylib"]
+            : ["libde265.so.0", "libde265.so"];
 
         foreach (string dep in deps)
         {

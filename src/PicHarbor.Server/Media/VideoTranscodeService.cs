@@ -425,10 +425,11 @@ public sealed class VideoTranscodeService
             throw new FileNotFoundException("Source video file not found.", sourcePath);
         }
 
-        // Fast path: already H.264 in an MP4 container -> zero transcode.
+        // Fast path: already H.264 in an MP4/MOV container -> zero transcode.
         DetectedVideoCodec codec = processor.ProbeVideoCodec(sourceInfo.FullName);
         if (codec == DetectedVideoCodec.H264
-            && string.Equals(sourceInfo.Extension, ".mp4", StringComparison.OrdinalIgnoreCase))
+            && (string.Equals(sourceInfo.Extension, ".mp4", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(sourceInfo.Extension, ".mov", StringComparison.OrdinalIgnoreCase)))
         {
             return new CachedVideo(sourceInfo.FullName, "video/mp4", IsTranscoded: false);
         }

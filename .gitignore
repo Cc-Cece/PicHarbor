@@ -43,5 +43,7 @@ outputs/update-validation/
 __pycache__/
 *.pyc
 
-# Local release build outputs
+# Local release build outputs and fetched native/runtime caches
 artifacts/
+/native/
+/runtimes/

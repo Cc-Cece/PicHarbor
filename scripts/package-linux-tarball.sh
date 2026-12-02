@@ -46,14 +46,20 @@ mkdir -p "$BUNDLE_DIR/bin" "$BUNDLE_DIR/systemd"
 cp -R "$PUBLISH_DIR"/. "$BUNDLE_DIR/bin/"
 chmod +x "$BUNDLE_DIR/bin/PicHarbor.Server"
 
-# Bundle prebuilt native media libraries (libheif.so.1, libde265.so.0, ffmpeg) if present
-if [[ -d "$REPO_ROOT/native/$RID" ]]; then
-  mkdir -p "$BUNDLE_DIR/bin/native/$RID"
-  cp -R "$REPO_ROOT/native/$RID"/. "$BUNDLE_DIR/bin/native/$RID/"
-  if [[ -f "$BUNDLE_DIR/bin/native/$RID/ffmpeg" ]]; then
-    chmod +x "$BUNDLE_DIR/bin/native/$RID/ffmpeg"
-  fi
-fi
+# Fetch & verify pinned native media libraries (libheif, libde265, ffmpeg) and standalone Python runtime.
+python3 "$REPO_ROOT/tools/fetch_native_deps.py" --rid "$RID" --output "$REPO_ROOT/native"
+python3 "$REPO_ROOT/tools/fetch_python_runtime.py" --rid "$RID" \
+  --manifest "$REPO_ROOT/python-runtime.manifest.json" \
+  --output "$REPO_ROOT/runtimes"
+
+mkdir -p "$BUNDLE_DIR/bin/native/$RID"
+cp -R "$REPO_ROOT/native/$RID"/. "$BUNDLE_DIR/bin/native/$RID/"
+chmod +x "$BUNDLE_DIR/bin/native/$RID/ffmpeg"
+
+mkdir -p "$BUNDLE_DIR/bin/runtimes/$RID"
+cp -R "$REPO_ROOT/runtimes/$RID"/. "$BUNDLE_DIR/bin/runtimes/$RID/"
+chmod +x "$BUNDLE_DIR/bin/runtimes/$RID/python/bin/python3"
+
 if [[ -f "$REPO_ROOT/THIRD_PARTY_NOTICES.md" ]]; then
   cp "$REPO_ROOT/THIRD_PARTY_NOTICES.md" "$BUNDLE_DIR/THIRD_PARTY_NOTICES.md"
 fi

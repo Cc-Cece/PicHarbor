@@ -55,8 +55,8 @@ public sealed class StandalonePythonRuntimeProvider : IPythonRuntimeProvider
                 $"No standalone Python runtime is defined for RID '{runtimeIdentifier}'.");
         }
 
-        string ridDir = ResolveRidDirectory(runtimeRootDirectory);
         string relativeExe = ResolveRelativeExecutablePath();
+        string ridDir = ResolveRidDirectory(runtimeRootDirectory, relativeExe);
         string fullExe = Path.GetFullPath(Path.Combine(ridDir, relativeExe.Replace('/', Path.DirectorySeparatorChar)));
 
         if (!File.Exists(fullExe))
@@ -90,26 +90,62 @@ public sealed class StandalonePythonRuntimeProvider : IPythonRuntimeProvider
             IsIsolatedRuntime: true);
     }
 
-    private string ResolveRidDirectory(string? runtimeRootDirectory)
+    private string ResolveRidDirectory(string? runtimeRootDirectory, string relativeExe)
     {
+        string normalizedRelExe = relativeExe.Replace('/', Path.DirectorySeparatorChar);
+
         if (!string.IsNullOrWhiteSpace(runtimeRootDirectory))
         {
             string direct = Path.Combine(runtimeRootDirectory, runtimeIdentifier);
-            return Directory.Exists(direct) ? direct : runtimeRootDirectory;
+            if (File.Exists(Path.Combine(direct, normalizedRelExe)))
+            {
+                return direct;
+            }
+
+            if (File.Exists(Path.Combine(runtimeRootDirectory, normalizedRelExe)))
+            {
+                return runtimeRootDirectory;
+            }
         }
 
         string? envDir = Environment.GetEnvironmentVariable(RuntimeDirEnvVar);
         if (!string.IsNullOrWhiteSpace(envDir))
         {
             string envRid = Path.Combine(envDir, runtimeIdentifier);
-            return Directory.Exists(envRid) ? envRid : envDir;
+            if (File.Exists(Path.Combine(envRid, normalizedRelExe)))
+            {
+                return envRid;
+            }
+
+            if (File.Exists(Path.Combine(envDir, normalizedRelExe)))
+            {
+                return envDir;
+            }
         }
 
         string baseDir = !string.IsNullOrWhiteSpace(defaultRuntimeBaseDir)
             ? defaultRuntimeBaseDir
             : Path.Combine(AppContext.BaseDirectory, "runtimes");
 
-        return Path.Combine(baseDir, runtimeIdentifier);
+        string bundledRidDir = Path.Combine(baseDir, runtimeIdentifier);
+        if (File.Exists(Path.Combine(bundledRidDir, normalizedRelExe)))
+        {
+            return bundledRidDir;
+        }
+
+        if (!string.IsNullOrWhiteSpace(runtimeRootDirectory))
+        {
+            string direct = Path.Combine(runtimeRootDirectory, runtimeIdentifier);
+            return Directory.Exists(direct) ? direct : runtimeRootDirectory;
+        }
+
+        if (!string.IsNullOrWhiteSpace(envDir))
+        {
+            string envRid = Path.Combine(envDir, runtimeIdentifier);
+            return Directory.Exists(envRid) ? envRid : envDir;
+        }
+
+        return bundledRidDir;
     }
 
     private string ResolveRelativeExecutablePath()

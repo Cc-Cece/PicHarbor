@@ -54,14 +54,20 @@ mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 cp -R "$PUBLISH_DIR"/. "$MACOS_DIR/"
 chmod +x "$MACOS_DIR/PicHarbor.Server"
 
-# Bundle prebuilt native media libraries (libheif.dylib, libde265.dylib, ffmpeg) if present
-if [[ -d "$REPO_ROOT/native/$RID" ]]; then
-  mkdir -p "$MACOS_DIR/native/$RID"
-  cp -R "$REPO_ROOT/native/$RID"/. "$MACOS_DIR/native/$RID/"
-  if [[ -f "$MACOS_DIR/native/$RID/ffmpeg" ]]; then
-    chmod +x "$MACOS_DIR/native/$RID/ffmpeg"
-  fi
-fi
+# Fetch & verify pinned native media libraries (libheif, libde265, ffmpeg) and standalone Python runtime.
+python3 "$REPO_ROOT/tools/fetch_native_deps.py" --rid "$RID" --output "$REPO_ROOT/native"
+python3 "$REPO_ROOT/tools/fetch_python_runtime.py" --rid "$RID" \
+  --manifest "$REPO_ROOT/python-runtime.manifest.json" \
+  --output "$REPO_ROOT/runtimes"
+
+mkdir -p "$MACOS_DIR/native/$RID"
+cp -R "$REPO_ROOT/native/$RID"/. "$MACOS_DIR/native/$RID/"
+chmod +x "$MACOS_DIR/native/$RID/ffmpeg"
+
+mkdir -p "$MACOS_DIR/runtimes/$RID"
+cp -R "$REPO_ROOT/runtimes/$RID"/. "$MACOS_DIR/runtimes/$RID/"
+chmod +x "$MACOS_DIR/runtimes/$RID/python/bin/python3"
+
 if [[ -f "$REPO_ROOT/THIRD_PARTY_NOTICES.md" ]]; then
   cp "$REPO_ROOT/THIRD_PARTY_NOTICES.md" "$RESOURCES_DIR/THIRD_PARTY_NOTICES.md"
 fi
