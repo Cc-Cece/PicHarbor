@@ -240,6 +240,9 @@
   "ServerSystemdUnitLabel": "Linux 服务器 systemd 单元配置参考",
   "LoadingArchiveAfterUnlock": "正在加载已解锁归档...",
   "LoadingMorePhotos": "正在加载更多媒体...",
+  "GalleryLoadingProgress": "已加载 {0} / {1}...",
+  "GalleryBgLoadFailed": "已加载 {0} / {1}，继续加载失败",
+  "GalleryBtnRetryLoad": "重试",
   "errors": {
     "ACCESS_DENIED": "无权访问该目录",
     "ANDROID_FTP_ERROR": "Android FTP 连接或扫描失败",

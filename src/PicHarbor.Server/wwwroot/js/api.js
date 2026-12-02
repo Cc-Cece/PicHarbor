@@ -96,12 +96,12 @@ export const libraryApi = {
   list: () => apiFetch("/api/libraries"),
   stats: (libraryId) =>
     apiFetch(`/api/libraries/${encodeURIComponent(libraryId)}/stats`),
-  search: (libraryId, params = {}) => {
+  search: (libraryId, params = {}, options = {}) => {
     const qs = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) {
       if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
     }
-    return apiFetch(`/api/libraries/${encodeURIComponent(libraryId)}/search?${qs.toString()}`);
+    return apiFetch(`/api/libraries/${encodeURIComponent(libraryId)}/search?${qs.toString()}`, options);
   },
   getItem: (libraryId, relPath) =>
     apiFetch(`/api/libraries/${encodeURIComponent(libraryId)}/items/${encodeRelPath(relPath)}`),

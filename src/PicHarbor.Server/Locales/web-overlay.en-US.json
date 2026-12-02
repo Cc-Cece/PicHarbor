@@ -240,6 +240,9 @@
   "ServerSystemdUnitLabel": "Linux Server systemd Unit Template",
   "LoadingArchiveAfterUnlock": "Loading unlocked archive...",
   "LoadingMorePhotos": "Loading more media...",
+  "GalleryLoadingProgress": "Loaded {0} / {1}...",
+  "GalleryBgLoadFailed": "Loaded {0} / {1}, failed to load more",
+  "GalleryBtnRetryLoad": "Retry",
   "errors": {
     "ACCESS_DENIED": "Access denied to this directory",
     "ANDROID_FTP_ERROR": "Android FTP connection or album scan failed",

@@ -143,6 +143,9 @@ export function initGalleryView() {
     totalCount: 0,
     hasMore: false,
     loading: false,
+    bgLoading: false,
+    bgError: "",
+    renderedTableCount: 0,
     cameraModels: [],
     items: [],
     savedGridScroll: 0,
@@ -153,6 +156,7 @@ export function initGalleryView() {
 
   let album = null;
   let searchTimer = null;
+  let bgAbortController = null;
   let livePreviewEl = null;
   let livePreviewCleanup = null;
   let activeLiveTileEl = null;
@@ -187,6 +191,7 @@ export function initGalleryView() {
         <div class="gal-row">
           <input type="search" class="field-input gal-search" id="galSearchInput" data-i18n-placeholder="SearchBoxHint" />
           <span class="gal-summary mono" id="galSummary"></span>
+          <button type="button" class="tool-btn gal-retry-btn hidden" id="galRetryBgBtn" data-i18n="GalleryBtnRetryLoad"></button>
           <select class="field-select" id="galSortSelect">
             <option value="captured" data-i18n="SortByCaptured"></option>
             <option value="name" data-i18n="SortByName"></option>
@@ -254,9 +259,6 @@ export function initGalleryView() {
             </thead>
             <tbody id="galTableBody"></tbody>
           </table>
-          <div class="gal-table-foot hidden" id="galTableFoot">
-            <button type="button" class="tool-btn" id="galLoadMoreBtn" data-i18n="BtnLoadMore"></button>
-          </div>
         </div>
       </div>
     </div>
@@ -270,6 +272,7 @@ export function initGalleryView() {
     openPendingModalBtn: document.getElementById("galOpenPendingModalBtn"),
     searchInput: document.getElementById("galSearchInput"),
     summary: document.getElementById("galSummary"),
+    retryBgBtn: document.getElementById("galRetryBgBtn"),
     sortSelect: document.getElementById("galSortSelect"),
     sortDirBtn: document.getElementById("galSortDirBtn"),
     refreshBtn: document.getElementById("galRefreshBtn"),
@@ -288,9 +291,7 @@ export function initGalleryView() {
     stage: canvas.querySelector(".gal-stage"),
     albumHost: document.getElementById("galleryAlbumHost"),
     tableWrap: document.getElementById("galTableWrap"),
-    tableBody: document.getElementById("galTableBody"),
-    tableFoot: document.getElementById("galTableFoot"),
-    loadMoreBtn: document.getElementById("galLoadMoreBtn")
+    tableBody: document.getElementById("galTableBody")
   };
   const stageLoader = createLoadingOverlay(els.stage, { defaultTextKey: "SearchLoadingText" });
 
@@ -302,6 +303,42 @@ export function initGalleryView() {
     if (state.category === "live") return t("StatusLivePhotos", formatted);
     if (state.category === "photo") return t("StatusPhotos", formatted);
     return t("StatusItems", formatted);
+  }
+
+  function renderSummary() {
+    if (!els.summary) return;
+    if (state.bgLoading) {
+      const loadedStr = state.items.length.toLocaleString();
+      const totalStr = Math.max(state.totalCount, state.items.length).toLocaleString();
+      els.summary.innerHTML = `<span class="pcl-spinner sm" aria-hidden="true"></span><span>${t("GalleryLoadingProgress", loadedStr, totalStr)}</span>`;
+      els.summary.title = "";
+      els.retryBgBtn?.classList.add("hidden");
+    } else if (state.bgError) {
+      const loadedStr = state.items.length.toLocaleString();
+      const totalStr = Math.max(state.totalCount, state.items.length).toLocaleString();
+      els.summary.textContent = t("GalleryBgLoadFailed", loadedStr, totalStr);
+      els.summary.title = state.bgError;
+      els.retryBgBtn?.classList.remove("hidden");
+    } else {
+      els.summary.textContent = formatSummaryCount(state.totalCount);
+      els.summary.title = "";
+      els.retryBgBtn?.classList.add("hidden");
+    }
+  }
+
+  function cancelActiveLoad() {
+    if (bgAbortController) {
+      bgAbortController.abort();
+      bgAbortController = null;
+    }
+    state.bgLoading = false;
+  }
+
+  function yieldToMain() {
+    if (typeof document !== "undefined" && document.visibilityState === "visible" && typeof requestAnimationFrame === "function") {
+      return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+    }
+    return new Promise((resolve) => setTimeout(resolve, 16));
   }
 
   function renderLibrarySwitcher() {
@@ -388,7 +425,7 @@ export function initGalleryView() {
     els.pendingCatBtn.textContent = `${t("PendingList")} (${pendingCount})`;
     els.openPendingModalBtn.textContent = `${t("BtnViewTransferQueue")} (${pendingCount})`;
     els.sortDirBtn.textContent = state.desc ? t("SortDescending") : t("SortAscending");
-    els.summary.textContent = formatSummaryCount(state.totalCount);
+    renderSummary();
     renderArchiveBanner();
     renderCameraOptions();
     renderLibrarySwitcher();
@@ -634,13 +671,6 @@ export function initGalleryView() {
             if (!store.isAnyModalOpen) {
               state.savedGridScroll = scroller.scrollTop;
             }
-            if (
-              state.hasMore &&
-              !state.loading &&
-              scroller.scrollHeight - (scroller.scrollTop + scroller.clientHeight) < 420
-            ) {
-              loadNextPage();
-            }
           },
           { passive: true }
         );
@@ -679,6 +709,13 @@ export function initGalleryView() {
     }
 
     const prevScroll = album.scroller ? album.scroller.scrollTop : 0;
+    let anchor = null;
+    if (!resetScroll && prevScroll > 0 && Array.isArray(album.layout?.tiles)) {
+      const topTile = album.layout.tiles.find((tile) => tile.y + tile.h > prevScroll);
+      if (topTile) {
+        anchor = { key: topTile.key, offset: prevScroll - topTile.y };
+      }
+    }
     album.setOptions({
       order: sortOpts.order,
       headerHeight: sortOpts.headerHeight,
@@ -688,8 +725,18 @@ export function initGalleryView() {
     });
     await album.setData(state.items);
     if (album.scroller) {
-      album.scroller.scrollTop = resetScroll ? 0 : prevScroll;
+      if (resetScroll) {
+        album.scroller.scrollTop = 0;
+      } else {
+        let nextScroll = prevScroll;
+        if (anchor && Array.isArray(album.layout?.tiles)) {
+          const matched = album.layout.tiles.find((tile) => tile.key === anchor.key);
+          if (matched) nextScroll = Math.max(0, matched.y + anchor.offset);
+        }
+        album.scroller.scrollTop = nextScroll;
+      }
       state.savedGridScroll = album.scroller.scrollTop;
+      if (typeof album.paint === "function") album.paint();
     }
   }
 
@@ -701,10 +748,16 @@ export function initGalleryView() {
     return null;
   }
 
-  function renderTable() {
-    els.tableBody.innerHTML = "";
+  function renderTable(reset = true) {
+    if (reset) {
+      els.tableBody.innerHTML = "";
+      state.renderedTableCount = 0;
+    }
+    const startIdx = state.renderedTableCount;
+    if (startIdx >= state.items.length) return;
     const frag = document.createDocumentFragment();
-    state.items.forEach((item, idx) => {
+    for (let idx = startIdx; idx < state.items.length; idx += 1) {
+      const item = state.items[idx];
       const tr = document.createElement("tr");
       tr.className = "gal-tr";
 
@@ -755,9 +808,9 @@ export function initGalleryView() {
 
       tr.append(tdThumb, tdName, tdDate, tdSize, tdCam, tdAct);
       frag.appendChild(tr);
-    });
+    }
     els.tableBody.appendChild(frag);
-    els.tableFoot.classList.toggle("hidden", !state.hasMore);
+    state.renderedTableCount = state.items.length;
   }
 
   function applyViewMode() {
@@ -768,20 +821,111 @@ export function initGalleryView() {
       btn.classList.toggle("active", btn.dataset.galView === state.viewMode);
     });
     if (isGrid && album) {
-      album.refresh();
-      if (album.scroller) album.scroller.scrollTop = state.savedGridScroll;
+      if ((album.store?.photos?.length ?? 0) !== state.items.length) {
+        syncAlbum(false).then(() => {
+          if (album?.scroller) album.scroller.scrollTop = state.savedGridScroll;
+        });
+      } else {
+        album.refresh();
+        if (album.scroller) album.scroller.scrollTop = state.savedGridScroll;
+      }
     } else if (!isGrid) {
-      renderTable();
+      renderTable(state.renderedTableCount !== state.items.length && state.renderedTableCount === 0);
       els.tableWrap.scrollTop = state.savedTableScroll;
     }
   }
 
+  function buildSearchParams(page) {
+    const { from, to } = computeDateRange(state.datePreset, state.fromDate, state.toDate);
+    return {
+      q: state.q.trim(),
+      category: state.category,
+      from,
+      to,
+      camera: state.camera,
+      hasGps: state.hasGps ? "true" : "",
+      includeHeic: state.includeHeic ? "" : "false",
+      sort: state.sort,
+      desc: state.desc,
+      page,
+      pageSize: PAGE_SIZE
+    };
+  }
+
+  async function loadRemainingPages(seq, controller) {
+    const libId = state.libraryId;
+    if (!libId || !state.hasMore || seq !== state.querySeq || controller.signal.aborted) return;
+
+    state.bgLoading = true;
+    state.bgError = "";
+    renderSummary();
+
+    let pagesSinceGridFlush = 0;
+    try {
+      while (state.hasMore && seq === state.querySeq && !controller.signal.aborted) {
+        await yieldToMain();
+        if (seq !== state.querySeq || controller.signal.aborted) return;
+
+        const nextPage = state.page + 1;
+        const data = await libraryApi.search(libId, buildSearchParams(nextPage), {
+          signal: controller.signal
+        });
+        if (seq !== state.querySeq || controller.signal.aborted) return;
+
+        const rawItems = data.items || [];
+        const mapped = rawItems.map((it) => mapApiItemToAlbumPhoto(libId, it));
+        state.page = nextPage;
+        if (mapped.length > 0) {
+          state.items = state.items.concat(mapped);
+        }
+        state.totalCount = data.totalCount ?? state.items.length;
+        state.hasMore = Boolean(data.hasMore) && mapped.length > 0;
+        pagesSinceGridFlush += 1;
+
+        renderSummary();
+
+        // Keep UI smooth on huge libraries: flush grid every page up to 2,000 items, then every 3 pages, and always on completion.
+        const flushEvery = state.items.length <= 2000 ? 1 : 3;
+        const shouldFlushGrid = !state.hasMore || pagesSinceGridFlush >= flushEvery;
+        if (shouldFlushGrid && mapped.length > 0) {
+          pagesSinceGridFlush = 0;
+          if (state.viewMode === "grid") {
+            await syncAlbum(false);
+          }
+        }
+        if (state.viewMode === "table" && mapped.length > 0) {
+          renderTable(false);
+        }
+      }
+      if (seq === state.querySeq) {
+        if (pagesSinceGridFlush > 0 && state.viewMode === "grid" && state.items.length > 0) {
+          await syncAlbum(false);
+        }
+        state.bgLoading = false;
+        state.bgError = "";
+        renderSummary();
+      }
+    } catch (err) {
+      if (err?.name === "AbortError" || seq !== state.querySeq || controller.signal.aborted) return;
+      // Preserve all already-loaded items and offer non-blocking retry.
+      if (pagesSinceGridFlush > 0 && state.viewMode === "grid" && state.items.length > 0) {
+        await syncAlbum(false);
+      }
+      state.bgLoading = false;
+      state.bgError = tError(err?.code);
+      renderSummary();
+    }
+  }
+
   async function executeQuery(reset = true) {
+    cancelActiveLoad();
     const libId = state.selectedLibraryId || store.primaryRootId;
     if (!libId) {
       state.items = [];
       state.totalCount = 0;
       state.hasMore = false;
+      state.bgError = "";
+      state.renderedTableCount = 0;
       els.albumHost.classList.add("hidden");
       els.tableWrap.classList.add("hidden");
       setStatusMessage(t("EmptyGallery"));
@@ -790,42 +934,36 @@ export function initGalleryView() {
     }
 
     const seq = ++state.querySeq;
+    const controller = new AbortController();
+    bgAbortController = controller;
     state.libraryId = libId;
     state.loadedForRoot = libId;
     if (reset) {
       state.page = 1;
       state.items = [];
+      state.hasMore = false;
+      state.bgError = "";
+      state.renderedTableCount = 0;
     }
     state.loading = true;
-    stageLoader.show(reset ? t("SearchLoadingText") : t("LoadingMorePhotos"));
+    stageLoader.show(t("SearchLoadingText"));
 
-    const { from, to } = computeDateRange(state.datePreset, state.fromDate, state.toDate);
+    let startBackground = false;
     try {
-      const data = await libraryApi.search(libId, {
-        q: state.q.trim(),
-        category: state.category,
-        from,
-        to,
-        camera: state.camera,
-        hasGps: state.hasGps ? "true" : "",
-        includeHeic: state.includeHeic ? "" : "false",
-        sort: state.sort,
-        desc: state.desc,
-        page: state.page,
-        pageSize: PAGE_SIZE
+      const data = await libraryApi.search(libId, buildSearchParams(state.page), {
+        signal: controller.signal
       });
-      if (seq !== state.querySeq) return;
+      if (seq !== state.querySeq || controller.signal.aborted) return;
 
       const mapped = (data.items || []).map((it) => mapApiItemToAlbumPhoto(libId, it));
       state.items = reset ? mapped : state.items.concat(mapped);
       state.totalCount = data.totalCount ?? state.items.length;
-      state.hasMore = Boolean(data.hasMore);
+      state.hasMore = Boolean(data.hasMore) && mapped.length > 0;
       if (Array.isArray(data.cameraModels)) {
         state.cameraModels = data.cameraModels;
         renderCameraOptions();
       }
 
-      els.summary.textContent = formatSummaryCount(state.totalCount);
       offlineRoots = Array.isArray(data.offlineRoots) ? data.offlineRoots : [];
       archiveBannerKey = (data.archiveInaccessible || data.fromCachedCatalog)
         ? "ArchiveCachedOutdatedBanner"
@@ -841,10 +979,12 @@ export function initGalleryView() {
         els.albumHost.classList.toggle("hidden", state.viewMode !== "grid");
         els.tableWrap.classList.toggle("hidden", state.viewMode !== "table");
         await syncAlbum(reset);
-        if (state.viewMode === "table") renderTable();
+        if (state.viewMode === "table") renderTable(true);
+        startBackground = state.hasMore;
       }
+      renderSummary();
     } catch (err) {
-      if (seq !== state.querySeq) return;
+      if (err?.name === "AbortError" || seq !== state.querySeq || controller.signal.aborted) return;
       els.albumHost.classList.add("hidden");
       els.tableWrap.classList.add("hidden");
       archiveBannerKey = "";
@@ -854,18 +994,17 @@ export function initGalleryView() {
       } else {
         setStatusMessage(err.code === "DATABASE_NOT_FOUND" ? t("SearchNoDatabase") : tError(err.code));
       }
+      renderSummary();
     } finally {
       if (seq === state.querySeq) {
         state.loading = false;
         stageLoader.hide();
       }
     }
-  }
 
-  async function loadNextPage() {
-    if (state.loading || !state.hasMore) return;
-    state.page += 1;
-    await executeQuery(false);
+    if (startBackground && seq === state.querySeq && !controller.signal.aborted) {
+      loadRemainingPages(seq, controller);
+    }
   }
 
   function applyCategory(cat) {
@@ -992,8 +1131,11 @@ export function initGalleryView() {
     });
   });
 
-  els.loadMoreBtn.addEventListener("click", () => {
-    runCommand(els.loadMoreBtn, loadNextPage);
+  els.retryBgBtn?.addEventListener("click", () => {
+    if (!state.hasMore || state.bgLoading || state.loading) return;
+    const controller = new AbortController();
+    bgAbortController = controller;
+    loadRemainingPages(state.querySeq, controller);
   });
 
   els.tableWrap.addEventListener(

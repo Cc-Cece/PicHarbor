@@ -1019,8 +1019,22 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 }
 
 .gal-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   color: var(--text-2);
   white-space: nowrap;
+}
+
+.pcl-spinner.sm {
+  width: 12px;
+  height: 12px;
+  border-width: 1.5px;
+}
+
+.gal-retry-btn {
+  padding: 3px 10px;
+  font-size: 12px;
 }
 
 .gal-filter-item {
