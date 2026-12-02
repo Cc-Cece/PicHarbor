@@ -141,8 +141,19 @@ else
 fi
 
 mkdir -p "$OUTPUT_DIR"
-ARCHIVE_PATH="$OUTPUT_DIR/PicHarbor-${VERSION}-${RID}.app.tar.gz"
-tar -C "$STAGE_DIR" -czf "$ARCHIVE_PATH" "PicHarbor.app"
+if command -v hdiutil >/dev/null 2>&1; then
+  # DMG with a drag-to-Applications layout: the Mac-native install gesture.
+  DMG_STAGE="$STAGE_DIR/dmg-root"
+  mkdir -p "$DMG_STAGE"
+  cp -R "$APP_DIR" "$DMG_STAGE/PicHarbor.app"
+  ln -s /Applications "$DMG_STAGE/Applications"
+  ARCHIVE_PATH="$OUTPUT_DIR/PicHarbor-${VERSION}-${RID}.dmg"
+  hdiutil create -volname "PicHarbor ${VERSION}" -srcfolder "$DMG_STAGE" -ov -format UDZO "$ARCHIVE_PATH" >/dev/null
+else
+  echo "Warning: hdiutil not found on this host; falling back to tar.gz (run on macOS for the DMG)." >&2
+  ARCHIVE_PATH="$OUTPUT_DIR/PicHarbor-${VERSION}-${RID}.app.tar.gz"
+  tar -C "$STAGE_DIR" -czf "$ARCHIVE_PATH" "PicHarbor.app"
+fi
 if command -v shasum >/dev/null 2>&1; then
   (cd "$OUTPUT_DIR" && shasum -a 256 "$(basename "$ARCHIVE_PATH")" > "$(basename "$ARCHIVE_PATH").sha256")
 else
