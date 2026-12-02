@@ -1121,23 +1121,29 @@ export function initSettingsView() {
     }
   }
 
-  // Subscriptions
-  store.on("nav", () => {
-    renderSubNav();
-    if (store.authenticated && store.tab === "settings" && store.settingsSubTab === "tools") {
+  function refreshActiveSubTabData() {
+    if (!store.authenticated || store.tab !== "settings") return;
+    if (store.settingsSubTab === "tools") {
       loadRecycledCopies();
       refreshDbMetrics();
       refreshOrganizeScheme();
-    }
-    if (store.authenticated && store.tab === "settings" && store.settingsSubTab === "security") {
+    } else if (store.settingsSubTab === "security") {
       refreshVaultStatus({ promptIfLocked: false }).catch(() => {});
-    }
-    if (store.authenticated && store.tab === "settings" && store.settingsSubTab === "more") {
+    } else if (store.settingsSubTab === "more") {
       moreController.ensureLoaded();
-    }
-    if (store.authenticated && store.tab === "settings" && store.settingsSubTab === "server") {
+    } else if (store.settingsSubTab === "server") {
       serverPanel.reload();
     }
+  }
+
+  // Subscriptions
+  store.on("nav", () => {
+    renderSubNav();
+    refreshActiveSubTabData();
+  });
+  store.on("auth", () => {
+    renderSubNav();
+    refreshActiveSubTabData();
   });
   onVaultStatusChange(renderVaultSecurityCard);
   store.on("root", () => {

@@ -2678,10 +2678,54 @@ details.pcl-expander > .expander-body {
     min-height: 44px;
   }
   .screen.two-col {
-    grid-template-columns: 1fr !important;
+    flex-direction: column;
+  }
+  .screen.two-col.hero-layout {
+    overflow-y: auto;
+  }
+  .screen.two-col > .hero-pane {
+    position: static;
+    transform: none;
+    width: 100%;
+    height: auto;
+    flex-shrink: 0;
+    overflow: visible;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+    box-shadow: none;
+    z-index: auto;
+  }
+  .screen.two-col.hero-layout > .canvas-pane {
+    flex: 0 0 auto;
+    width: 100%;
+    overflow-y: visible;
   }
   .screen.two-col > .sidebar:not(.hero-pane) {
     display: none;
+  }
+  .screen.two-col:not(.hero-layout) > .canvas-pane {
+    width: 100%;
+  }
+  .gal-toolbar {
+    padding: 8px 10px;
+  }
+  .gal-search {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .gal-filter-item,
+  .gal-custom-dates {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+  .gal-toolbar .field-select,
+  .gal-toolbar .field-input {
+    max-width: 100%;
+    min-width: 0;
+  }
+  .card-head-row {
+    flex-wrap: wrap;
+    gap: 8px;
   }
   /* Two-column gallery grid on mobile */
   .gal-album-host .react-photo-album--rows,

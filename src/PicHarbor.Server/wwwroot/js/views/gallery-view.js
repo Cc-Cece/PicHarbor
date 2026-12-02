@@ -868,17 +868,26 @@ export function initGalleryView() {
     await executeQuery(false);
   }
 
+  function applyCategory(cat) {
+    if (!cat || state.category === cat) return;
+    state.category = cat;
+    sidebar.querySelectorAll("[data-gallery-cat]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.galleryCat === cat);
+    });
+    executeQuery(true);
+  }
+
   // Event wiring: Sidebar categories
   sidebar.querySelectorAll("[data-gallery-cat]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const cat = btn.dataset.galleryCat;
-      if (state.category === cat) return;
-      state.category = cat;
-      sidebar.querySelectorAll("[data-gallery-cat]").forEach((b) => {
-        b.classList.toggle("active", b.dataset.galleryCat === cat);
-      });
-      executeQuery(true);
+      store.setGalleryCategory(cat);
+      applyCategory(cat);
     });
+  });
+
+  store.on("gallery-cat", (e) => {
+    applyCategory(e.detail?.category);
   });
 
   els.openPendingModalBtn.addEventListener("click", openManualModal);

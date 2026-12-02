@@ -214,7 +214,9 @@ function initTopBar() {
   });
 
   document.getElementById("sidebarToggleBtn").addEventListener("click", () => {
-    document.body.classList.toggle("sidebar-open");
+    if (window.innerWidth > 768) {
+      document.body.classList.toggle("sidebar-open");
+    }
   });
 }
 
@@ -281,38 +283,38 @@ function initMobileNavDrawer() {
   };
 
   const renderDrawer = () => {
-    const { tab } = store.navState();
+    const { tab, deviceMode, galleryCategory, syncSubTab, settingsSubTab } = store.navState();
     drawer.innerHTML = "";
 
     const primaryTabs = [
       { id: "backup", label: t("TabBackup"), subs: [
-        { label: t("DeviceIPhone"), onClick: () => store.setDeviceMode("iphone") },
-        { label: t("BackupFtp"), onClick: () => store.setDeviceMode("android") },
-        { label: t("PairingTab"), onClick: () => store.setDeviceMode("pairing") }
+        { id: "iphone", active: deviceMode === "iphone", label: t("DeviceIPhone"), onClick: () => { store.navigate("backup"); store.setDeviceMode("iphone"); } },
+        { id: "android", active: deviceMode === "android", label: t("BackupFtp"), onClick: () => { store.navigate("backup"); store.setDeviceMode("android"); } },
+        { id: "pairing", active: deviceMode === "pairing", label: t("PairingTab"), onClick: () => { store.navigate("backup"); store.setDeviceMode("pairing"); } }
       ]},
       { id: "gallery", label: t("TabGallery"), subs: [
-        { label: t("CatAll"), clickSel: '[data-gallery-cat="all"]' },
-        { label: t("CatPhotos"), clickSel: '[data-gallery-cat="photo"]' },
-        { label: t("CatVideos"), clickSel: '[data-gallery-cat="video"]' },
-        { label: t("CatLivePhotos"), clickSel: '[data-gallery-cat="live"]' },
-        { label: t("CatScreenshots"), clickSel: '[data-gallery-cat="screenshot"]' },
-        { label: t("CatWatchFolder"), clickSel: '[data-gallery-cat="inbox"]' },
-        { label: t("PendingList"), clickSel: '[data-gallery-cat="pending"]' }
+        { id: "all", active: galleryCategory === "all", label: t("CatAll"), onClick: () => { store.navigate("gallery"); store.setGalleryCategory("all"); } },
+        { id: "photo", active: galleryCategory === "photo", label: t("CatPhotos"), onClick: () => { store.navigate("gallery"); store.setGalleryCategory("photo"); } },
+        { id: "video", active: galleryCategory === "video", label: t("CatVideos"), onClick: () => { store.navigate("gallery"); store.setGalleryCategory("video"); } },
+        { id: "live", active: galleryCategory === "live", label: t("CatLivePhotos"), onClick: () => { store.navigate("gallery"); store.setGalleryCategory("live"); } },
+        { id: "screenshot", active: galleryCategory === "screenshot", label: t("CatScreenshots"), onClick: () => { store.navigate("gallery"); store.setGalleryCategory("screenshot"); } },
+        { id: "inbox", active: galleryCategory === "inbox", label: t("CatWatchFolder"), onClick: () => { store.navigate("gallery"); store.setGalleryCategory("inbox"); } },
+        { id: "pending", active: galleryCategory === "pending", label: t("PendingList"), onClick: () => { store.navigate("gallery"); store.setGalleryCategory("pending"); } }
       ]},
       { id: "sync", label: t("TabSync"), subs: [
-        { label: t("NavGooglePhotosPill"), onClick: () => store.setSyncSubTab("google") },
-        { label: t("NavIPhoneSyncPill"), onClick: () => store.setSyncSubTab("iphone") },
-        { label: t("NavAndroidSyncPill"), onClick: () => store.setSyncSubTab("android") }
+        { id: "google", active: syncSubTab === "google", label: t("NavGooglePhotosPill"), onClick: () => store.navigate("sync", "google") },
+        { id: "iphone", active: syncSubTab === "iphone", label: t("NavIPhoneSyncPill"), onClick: () => store.navigate("sync", "iphone") },
+        { id: "android", active: syncSubTab === "android", label: t("NavAndroidSyncPill"), onClick: () => store.navigate("sync", "android") }
       ]},
       { id: "settings", label: t("TabSettings"), subs: [
-        { label: t("TabBackup"), onClick: () => store.setSettingsSubTab("backup") },
-        { label: t("SettingsNavGallery"), onClick: () => store.setSettingsSubTab("gallery") },
-        { label: t("TabSync"), onClick: () => store.setSettingsSubTab("sync") },
-        { label: t("SettingsNavTools"), onClick: () => store.setSettingsSubTab("tools") },
-        { label: t("SettingsNavSecurity"), onClick: () => store.setSettingsSubTab("security") },
-        { label: t("SettingsNavServer"), onClick: () => store.setSettingsSubTab("server") },
-        { label: t("SettingsNavOther"), onClick: () => store.setSettingsSubTab("other") },
-        { label: t("SettingsNavMore"), onClick: () => store.setSettingsSubTab("more") }
+        { id: "backup", active: settingsSubTab === "backup", label: t("TabBackup"), onClick: () => store.navigate("settings", "backup") },
+        { id: "gallery", active: settingsSubTab === "gallery", label: t("SettingsNavGallery"), onClick: () => store.navigate("settings", "gallery") },
+        { id: "sync", active: settingsSubTab === "sync", label: t("TabSync"), onClick: () => store.navigate("settings", "sync") },
+        { id: "tools", active: settingsSubTab === "tools", label: t("SettingsNavTools"), onClick: () => store.navigate("settings", "tools") },
+        { id: "security", active: settingsSubTab === "security", label: t("SettingsNavSecurity"), onClick: () => store.navigate("settings", "security") },
+        { id: "server", active: settingsSubTab === "server", label: t("SettingsNavServer"), onClick: () => store.navigate("settings", "server") },
+        { id: "other", active: settingsSubTab === "other", label: t("SettingsNavOther"), onClick: () => store.navigate("settings", "other") },
+        { id: "more", active: settingsSubTab === "more", label: t("SettingsNavMore"), onClick: () => store.navigate("settings", "more") }
       ]}
     ];
 
@@ -322,9 +324,10 @@ function initMobileNavDrawer() {
       const mainBtn = document.createElement("button");
       mainBtn.type = "button";
       mainBtn.className = `side-item${tab === pt.id ? " active" : ""}`;
+      mainBtn.dataset.drawerTab = pt.id;
       mainBtn.textContent = pt.label;
       mainBtn.addEventListener("click", () => {
-        store.setTab(pt.id);
+        store.navigate(pt.id);
         renderDrawer();
       });
       grp.appendChild(mainBtn);
@@ -335,11 +338,11 @@ function initMobileNavDrawer() {
         for (const s of pt.subs) {
           const sb = document.createElement("button");
           sb.type = "button";
-          sb.className = "side-item";
+          sb.className = `side-item${s.active ? " active" : ""}`;
+          sb.dataset.drawerSub = `${pt.id}:${s.id}`;
           sb.textContent = s.label;
           sb.addEventListener("click", () => {
-            if (s.onClick) s.onClick();
-            else if (s.clickSel) document.querySelector(s.clickSel)?.click();
+            s.onClick();
             closeDrawer();
           });
           subBox.appendChild(sb);

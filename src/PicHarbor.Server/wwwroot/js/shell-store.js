@@ -5,7 +5,8 @@ const VALID_TABS = new Set(["backup", "gallery", "sync", "settings"]);
 const VALID_BACKUP_SUBS = new Set(["overview", "status"]);
 const VALID_DEVICES = new Set(["iphone", "android", "pairing"]);
 const VALID_SYNC_SUBS = new Set(["google", "iphone", "android"]);
-const VALID_SETTINGS_SUBS = new Set(["backup", "gallery", "sync", "tools", "security", "other", "more"]);
+const VALID_GALLERY_CATS = new Set(["all", "photo", "video", "live", "screenshot", "inbox", "pending"]);
+const VALID_SETTINGS_SUBS = new Set(["backup", "gallery", "sync", "tools", "security", "server", "other", "more"]);
 const VALID_THEMES = new Set(["system", "light", "dark"]);
 
 const DEFAULT_PREFERENCES = Object.freeze({
@@ -37,6 +38,7 @@ class ShellStore extends EventTarget {
     this.tab = "backup";
     this.backupSubTab = "overview";
     this.deviceMode = "iphone";
+    this.galleryCategory = "all";
     this.syncSubTab = "google";
     this.settingsSubTab = "backup";
 
@@ -123,11 +125,19 @@ class ShellStore extends EventTarget {
     this.emit("nav", this.navState());
   }
 
+  setGalleryCategory(cat) {
+    if (!VALID_GALLERY_CATS.has(cat)) return;
+    if (this.galleryCategory === cat) return;
+    this.galleryCategory = cat;
+    this.emit("gallery-cat", { category: cat });
+  }
+
   navState() {
     return {
       tab: this.tab,
       backupSubTab: this.backupSubTab,
       deviceMode: this.deviceMode,
+      galleryCategory: this.galleryCategory,
       syncSubTab: this.syncSubTab,
       settingsSubTab: this.settingsSubTab,
       showTaskBall: this.showTaskBall
