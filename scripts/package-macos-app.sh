@@ -143,12 +143,22 @@ fi
 mkdir -p "$OUTPUT_DIR"
 if command -v hdiutil >/dev/null 2>&1; then
   # DMG with a drag-to-Applications layout: the Mac-native install gesture.
-  DMG_STAGE="$STAGE_DIR/dmg-root"
-  mkdir -p "$DMG_STAGE"
-  cp -R "$APP_DIR" "$DMG_STAGE/PicHarbor.app"
-  ln -s /Applications "$DMG_STAGE/Applications"
+  # Two-step build (explicit-size RW image, then UDZO convert): one-step
+  # `hdiutil create -srcfolder` fails with "No space left on device" on
+  # macos-latest arm64 runners despite ample free disk.
   ARCHIVE_PATH="$OUTPUT_DIR/PicHarbor-${VERSION}-${RID}.dmg"
-  hdiutil create -volname "PicHarbor ${VERSION}" -srcfolder "$DMG_STAGE" -ov -format UDZO "$ARCHIVE_PATH" >/dev/null
+  TMP_DMG="$STAGE_DIR/tmp.dmg"
+  MNT_DIR="$STAGE_DIR/mnt"
+  mkdir -p "$MNT_DIR"
+  APP_MB="$(du -sm "$APP_DIR" | cut -f1)"
+  SIZE_MB=$((APP_MB + 128))
+  hdiutil create -size "${SIZE_MB}m" -fs HFS+ -volname "PicHarbor ${VERSION}" -ov "$TMP_DMG" >/dev/null
+  hdiutil attach "$TMP_DMG" -mountpoint "$MNT_DIR" -nobrowse >/dev/null
+  ditto "$APP_DIR" "$MNT_DIR/PicHarbor.app"
+  ln -s /Applications "$MNT_DIR/Applications"
+  hdiutil detach "$MNT_DIR" >/dev/null
+  hdiutil convert "$TMP_DMG" -format UDZO -o "$ARCHIVE_PATH" >/dev/null
+  rm -f "$TMP_DMG"
 else
   echo "Warning: hdiutil not found on this host; falling back to tar.gz (run on macOS for the DMG)." >&2
   ARCHIVE_PATH="$OUTPUT_DIR/PicHarbor-${VERSION}-${RID}.app.tar.gz"
