@@ -3,8 +3,44 @@ import { t } from "../i18n.js";
 import { store } from "../shell-store.js";
 
 const HEIC_RE = /\.(heic|heif)$/i;
+const MUTED_STORAGE_KEY = "picharbor-preview-muted";
+const ZOOM_STEP = 1.25;
+const MIN_SCALE = 0.2;
+const MAX_SCALE = 8;
+
+const ICON_PLAY = `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>`;
+const ICON_PAUSE = `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>`;
+const ICON_MUTED = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>`;
+const ICON_UNMUTED = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>`;
+const ICON_ROTATE_LEFT = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>`;
+const ICON_ROTATE_RIGHT = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>`;
+const ICON_ZOOM_OUT = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/></svg>`;
+const ICON_ZOOM_IN = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>`;
 
 let cachedHevcSupport = null;
+
+function readSavedMuted() {
+  try {
+    const raw = localStorage.getItem(MUTED_STORAGE_KEY);
+    if (raw === "false") return false;
+    if (raw === "true") return true;
+  } catch (_) {}
+  return true;
+}
+
+function saveMuted(muted) {
+  try {
+    localStorage.setItem(MUTED_STORAGE_KEY, muted ? "true" : "false");
+  } catch (_) {}
+}
+
+function formatClock(sec) {
+  if (!Number.isFinite(sec) || sec < 0) return "0:00";
+  const total = Math.floor(sec);
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
 
 export function browserSupportsHevc() {
   if (cachedHevcSupport !== null) return cachedHevcSupport;
@@ -48,8 +84,20 @@ class LightboxController {
     this.index = -1;
     this.propsOpen = false;
     this.propsCache = new Map();
+    this.previewMuted = readSavedMuted();
+    this.mode = "still"; // "still" | "live" | "video"
     this.livePlaying = false;
     this.cleanupVideo = null;
+    this.scrubbing = false;
+    this.scale = 1;
+    this.rotation = 0;
+    this.panX = 0;
+    this.panY = 0;
+    this.panning = false;
+    this.panStartX = 0;
+    this.panStartY = 0;
+    this.panOriginX = 0;
+    this.panOriginY = 0;
     this.unsubPending = null;
     this.unsubLang = null;
     this.onKeyDown = (e) => this.#handleKeyDown(e);
@@ -129,7 +177,30 @@ class LightboxController {
             <img class="lb-img hidden" data-lb="img" alt="" draggable="false" />
             <video class="lb-video hidden" data-lb="video" playsinline></video>
           </div>
+          <button type="button" class="lb-replay hidden" data-lb="replay" aria-label="Replay">${ICON_PLAY}</button>
           <button type="button" class="lb-nav lb-next" data-lb="next" aria-label="Next">›</button>
+
+          <div class="lb-chrome" data-lb="chrome">
+            <div class="lb-bar lb-tools hidden" data-lb="toolsBar">
+              <button type="button" class="lb-bar-btn hidden" data-lb="toolsMute"></button>
+              <button type="button" class="lb-bar-btn" data-lb="rotateLeft">${ICON_ROTATE_LEFT}</button>
+              <button type="button" class="lb-bar-btn" data-lb="rotateRight">${ICON_ROTATE_RIGHT}</button>
+              <span class="lb-bar-sep"></span>
+              <button type="button" class="lb-bar-btn" data-lb="zoomOut">${ICON_ZOOM_OUT}</button>
+              <span class="lb-zoom-text mono" data-lb="zoomText">100%</span>
+              <button type="button" class="lb-bar-btn" data-lb="zoomIn">${ICON_ZOOM_IN}</button>
+              <span class="lb-bar-sep"></span>
+              <button type="button" class="lb-bar-text-btn" data-lb="actualSize">1:1</button>
+              <button type="button" class="lb-bar-text-btn" data-lb="fit"></button>
+            </div>
+
+            <div class="lb-bar lb-transport hidden" data-lb="transportBar">
+              <button type="button" class="lb-bar-btn" data-lb="playPause">${ICON_PLAY}</button>
+              <button type="button" class="lb-bar-btn" data-lb="transportMute"></button>
+              <input type="range" class="lb-scrub" data-lb="scrub" min="0" max="1" step="0.01" value="0" />
+              <span class="lb-time mono" data-lb="time">0:00 / 0:00</span>
+            </div>
+          </div>
         </div>
         <aside class="lb-props hidden" data-lb="propsPanel"></aside>
       </div>
@@ -138,22 +209,39 @@ class LightboxController {
     document.body.appendChild(el);
     this.root = el;
 
+    const q = (name) => el.querySelector(`[data-lb="${name}"]`);
     this.els = {
-      close: el.querySelector('[data-lb="close"]'),
-      title: el.querySelector('[data-lb="title"]'),
-      counter: el.querySelector('[data-lb="counter"]'),
-      live: el.querySelector('[data-lb="live"]'),
-      pending: el.querySelector('[data-lb="pending"]'),
-      download: el.querySelector('[data-lb="download"]'),
-      copyPath: el.querySelector('[data-lb="copyPath"]'),
-      propsToggle: el.querySelector('[data-lb="propsToggle"]'),
-      stage: el.querySelector('[data-lb="stage"]'),
-      prev: el.querySelector('[data-lb="prev"]'),
-      next: el.querySelector('[data-lb="next"]'),
-      img: el.querySelector('[data-lb="img"]'),
-      video: el.querySelector('[data-lb="video"]'),
-      propsPanel: el.querySelector('[data-lb="propsPanel"]'),
-      filmstrip: el.querySelector('[data-lb="filmstrip"]')
+      close: q("close"),
+      title: q("title"),
+      counter: q("counter"),
+      live: q("live"),
+      pending: q("pending"),
+      download: q("download"),
+      copyPath: q("copyPath"),
+      propsToggle: q("propsToggle"),
+      stage: q("stage"),
+      mediaWrap: q("mediaWrap"),
+      prev: q("prev"),
+      next: q("next"),
+      img: q("img"),
+      video: q("video"),
+      replay: q("replay"),
+      toolsBar: q("toolsBar"),
+      toolsMute: q("toolsMute"),
+      rotateLeft: q("rotateLeft"),
+      rotateRight: q("rotateRight"),
+      zoomOut: q("zoomOut"),
+      zoomText: q("zoomText"),
+      zoomIn: q("zoomIn"),
+      actualSize: q("actualSize"),
+      fit: q("fit"),
+      transportBar: q("transportBar"),
+      playPause: q("playPause"),
+      transportMute: q("transportMute"),
+      scrub: q("scrub"),
+      time: q("time"),
+      propsPanel: q("propsPanel"),
+      filmstrip: q("filmstrip")
     };
 
     this.els.close.addEventListener("click", () => this.close());
@@ -175,16 +263,197 @@ class LightboxController {
       if (this.propsOpen) this.#loadProps();
     });
 
-    // Live Photo hover & press-and-hold playback
+    // Live Photo replay button (click or hover to play once)
+    this.els.live.addEventListener("click", () => this.#playLiveOnce());
     this.els.live.addEventListener("pointerenter", (e) => {
-      if (e.pointerType === "mouse") this.#startLivePlayback(true);
+      if (e.pointerType === "mouse" && !this.livePlaying) this.#playLiveOnce();
     });
-    this.els.live.addEventListener("pointerleave", (e) => {
-      if (e.pointerType === "mouse") this.#stopLivePlayback();
+
+    // Floating toolbar: Still/Live tools
+    this.els.toolsMute.addEventListener("click", () => this.#toggleMute());
+    this.els.rotateLeft.addEventListener("click", () => {
+      this.rotation = (this.rotation - 90) % 360;
+      this.#applyTransform();
     });
-    this.els.live.addEventListener("pointerdown", () => this.#startLivePlayback(false));
-    this.els.live.addEventListener("pointerup", () => this.#stopLivePlayback());
-    this.els.live.addEventListener("pointercancel", () => this.#stopLivePlayback());
+    this.els.rotateRight.addEventListener("click", () => {
+      this.rotation = (this.rotation + 90) % 360;
+      this.#applyTransform();
+    });
+    this.els.zoomOut.addEventListener("click", () => this.#setScale(this.scale / ZOOM_STEP));
+    this.els.zoomIn.addEventListener("click", () => this.#setScale(this.scale * ZOOM_STEP));
+    this.els.actualSize.addEventListener("click", () => this.#zoomActualPixels());
+    this.els.fit.addEventListener("click", () => this.#resetTransform());
+
+    // Wheel zoom & drag-to-pan on stage (Still / Live modes)
+    this.els.stage.addEventListener(
+      "wheel",
+      (e) => {
+        if (this.mode === "video") return;
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP;
+        this.#setScale(this.scale * factor);
+      },
+      { passive: false }
+    );
+    this.els.mediaWrap.addEventListener("pointerdown", (e) => {
+      if (this.mode === "video" || this.scale <= 1.01 || e.button !== 0) return;
+      this.panning = true;
+      this.panStartX = e.clientX;
+      this.panStartY = e.clientY;
+      this.panOriginX = this.panX;
+      this.panOriginY = this.panY;
+      this.els.mediaWrap.setPointerCapture?.(e.pointerId);
+    });
+    this.els.mediaWrap.addEventListener("pointermove", (e) => {
+      if (!this.panning) return;
+      this.panX = this.panOriginX + (e.clientX - this.panStartX);
+      this.panY = this.panOriginY + (e.clientY - this.panStartY);
+      this.#applyTransform();
+    });
+    const endPan = () => {
+      this.panning = false;
+    };
+    this.els.mediaWrap.addEventListener("pointerup", endPan);
+    this.els.mediaWrap.addEventListener("pointercancel", endPan);
+
+    // Floating toolbar: Video transport & Replay
+    this.els.playPause.addEventListener("click", () => this.#toggleVideoPlayPause());
+    this.els.transportMute.addEventListener("click", () => this.#toggleMute());
+    this.els.replay.addEventListener("click", () => this.#replayCurrent());
+
+    this.els.scrub.addEventListener("pointerdown", () => {
+      this.scrubbing = true;
+    });
+    this.els.scrub.addEventListener("input", () => {
+      const v = this.els.video;
+      const val = Number(this.els.scrub.value);
+      if (Number.isFinite(val)) {
+        v.currentTime = val;
+        this.#syncTimeReadout();
+      }
+    });
+    const finishScrub = () => {
+      this.scrubbing = false;
+    };
+    this.els.scrub.addEventListener("pointerup", finishScrub);
+    this.els.scrub.addEventListener("change", finishScrub);
+
+    // Video lifecycle events
+    const v = this.els.video;
+    v.addEventListener("loadedmetadata", () => {
+      if (this.mode === "video") {
+        this.els.scrub.max = String(Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 1);
+        this.#syncTimeReadout();
+      }
+    });
+    v.addEventListener("timeupdate", () => {
+      if (this.mode === "video" && !this.scrubbing) {
+        this.els.scrub.value = String(v.currentTime || 0);
+        this.#syncTimeReadout();
+      }
+    });
+    v.addEventListener("play", () => {
+      if (this.mode === "video") {
+        this.els.playPause.innerHTML = ICON_PAUSE;
+        this.els.replay.classList.add("hidden");
+      }
+    });
+    v.addEventListener("pause", () => {
+      if (this.mode === "video") {
+        this.els.playPause.innerHTML = ICON_PLAY;
+      }
+    });
+    v.addEventListener("ended", () => {
+      if (this.mode === "video") {
+        this.els.playPause.innerHTML = ICON_PLAY;
+        this.els.replay.classList.remove("hidden");
+      } else if (this.mode === "live") {
+        this.#stopLivePlayback();
+      }
+    });
+  }
+
+  #resetTransform() {
+    this.scale = 1;
+    this.rotation = 0;
+    this.panX = 0;
+    this.panY = 0;
+    this.panning = false;
+    this.#applyTransform();
+  }
+
+  #setScale(next) {
+    this.scale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, next));
+    if (this.scale <= 1.01) {
+      this.panX = 0;
+      this.panY = 0;
+    }
+    this.#applyTransform();
+  }
+
+  #zoomActualPixels() {
+    const img = this.els.img;
+    if (!img || !img.naturalWidth || !img.clientWidth) {
+      this.#setScale(1);
+      return;
+    }
+    this.panX = 0;
+    this.panY = 0;
+    this.#setScale(img.naturalWidth / img.clientWidth);
+  }
+
+  #applyTransform() {
+    if (!this.els) return;
+    this.els.mediaWrap.style.transform = `translate(${this.panX}px, ${this.panY}px) scale(${this.scale}) rotate(${this.rotation}deg)`;
+    this.els.mediaWrap.style.cursor = this.mode !== "video" && this.scale > 1.01 ? "grab" : "";
+    this.els.zoomText.textContent = `${Math.round(this.scale * 100)}%`;
+  }
+
+  #applyMuteChrome() {
+    if (!this.els) return;
+    const icon = this.previewMuted ? ICON_MUTED : ICON_UNMUTED;
+    const tip = this.previewMuted ? t("PlayerUnmute") : t("PlayerMute");
+    for (const btn of [this.els.toolsMute, this.els.transportMute]) {
+      btn.innerHTML = icon;
+      btn.title = tip;
+      btn.setAttribute("aria-label", tip);
+    }
+    this.els.video.muted = this.previewMuted;
+  }
+
+  #toggleMute() {
+    this.previewMuted = !this.previewMuted;
+    saveMuted(this.previewMuted);
+    this.#applyMuteChrome();
+  }
+
+  #toggleVideoPlayPause() {
+    if (this.mode !== "video") return;
+    const v = this.els.video;
+    if (v.ended) {
+      this.#replayCurrent();
+    } else if (v.paused) {
+      v.play().catch(() => {});
+    } else {
+      v.pause();
+    }
+  }
+
+  #replayCurrent() {
+    if (this.mode === "video") {
+      const v = this.els.video;
+      v.currentTime = 0;
+      v.muted = this.previewMuted;
+      this.els.replay.classList.add("hidden");
+      v.play().catch(() => {});
+    } else if (this.mode === "live") {
+      this.#playLiveOnce();
+    }
+  }
+
+  #syncTimeReadout() {
+    const v = this.els.video;
+    this.els.time.textContent = `${formatClock(v.currentTime)} / ${formatClock(v.duration)}`;
   }
 
   #stopMedia() {
@@ -199,22 +468,33 @@ class LightboxController {
     v.removeAttribute("poster");
     v.load();
     v.classList.add("hidden");
+    v.classList.remove("is-live-overlay");
+    this.els.replay.classList.add("hidden");
+    this.els.live.classList.remove("active");
   }
 
-  #startLivePlayback(muted) {
+  #playLiveOnce() {
     const item = this.items[this.index];
-    if (!item?.isLivePhoto || !item.liveVideo?.streamUrl || this.livePlaying) return;
+    if (!item?.isLivePhoto || !item.liveVideo?.streamUrl) return;
     this.livePlaying = true;
     const v = this.els.video;
     v.controls = false;
-    v.loop = true;
-    v.muted = muted;
+    v.loop = false;
+    v.muted = this.previewMuted;
+    v.preload = "auto";
     v.classList.remove("hidden");
     v.classList.add("is-live-overlay");
     this.els.live.classList.add("active");
     if (this.cleanupVideo) this.cleanupVideo();
     this.cleanupVideo = bindVideoCompatFallback(v, item.liveVideo.streamUrl);
-    v.play().catch(() => {});
+    v.currentTime = 0;
+    v.play().catch(() => {
+      // Fallback: if browser blocks unmuted autoplay, retry muted once.
+      if (!v.muted) {
+        v.muted = true;
+        v.play().catch(() => this.#stopLivePlayback());
+      }
+    });
   }
 
   #stopLivePlayback() {
@@ -232,6 +512,7 @@ class LightboxController {
     if (!item) return;
 
     this.#stopMedia();
+    this.#resetTransform();
 
     this.els.close.textContent = t("BtnBack");
     this.els.title.textContent = item.fileName || item.relativePath;
@@ -244,29 +525,63 @@ class LightboxController {
     this.els.propsToggle.classList.toggle("active", this.propsOpen);
     this.els.propsPanel.classList.toggle("hidden", !this.propsOpen);
 
+    // Localize WPF-aligned bottom toolbar tooltips & labels
+    this.els.prev.title = t("PlayerPrevPhoto");
+    this.els.next.title = t("PlayerNextPhoto");
+    this.els.replay.title = t("PlayerReplay");
+    this.els.rotateLeft.title = t("PlayerRotateLeft");
+    this.els.rotateRight.title = t("PlayerRotateRight");
+    this.els.zoomOut.title = t("PlayerZoomOut");
+    this.els.zoomIn.title = t("PlayerZoomIn");
+    this.els.actualSize.title = t("PlayerActualPixels");
+    this.els.fit.textContent = t("PlayerFit");
+    this.els.fit.title = t("PlayerFitTip");
+    this.els.playPause.title = t("PlayerPlayPause");
+
     this.els.prev.disabled = this.index <= 0;
     this.els.next.disabled = this.index >= this.items.length - 1;
 
-    const isLive = Boolean(item.isLivePhoto && item.liveVideo?.streamUrl);
+    const isVideo = item.mediaType === "video";
+    const isLive = !isVideo && Boolean(item.isLivePhoto && item.liveVideo?.streamUrl);
+    this.mode = isVideo ? "video" : isLive ? "live" : "still";
+
     this.els.live.classList.toggle("hidden", !isLive);
     this.els.live.textContent = t("BadgeLive");
+    this.els.toolsBar.classList.toggle("hidden", isVideo);
+    this.els.toolsMute.classList.toggle("hidden", !isLive);
+    this.els.transportBar.classList.toggle("hidden", !isVideo);
 
+    this.#applyMuteChrome();
     this.#updatePendingButton();
 
-    const isVideo = item.mediaType === "video";
     if (isVideo) {
       this.els.img.classList.add("hidden");
       const v = this.els.video;
       v.classList.remove("hidden", "is-live-overlay");
-      v.controls = true;
+      v.controls = false;
       v.loop = false;
-      v.muted = false;
-      v.preload = "metadata";
+      v.muted = this.previewMuted;
+      v.preload = "auto";
       v.poster = libraryApi.thumbUrl(this.libraryId, item.relativePath, "lg");
+      this.els.scrub.value = "0";
+      this.els.scrub.max = "1";
+      this.els.time.textContent = "0:00 / 0:00";
+      this.els.playPause.innerHTML = ICON_PAUSE;
       this.cleanupVideo = bindVideoCompatFallback(v, libraryApi.streamUrl(this.libraryId, item.relativePath));
+      v.play().catch(() => {
+        if (!v.muted) {
+          v.muted = true;
+          v.play().catch(() => {
+            this.els.playPause.innerHTML = ICON_PLAY;
+          });
+        } else {
+          this.els.playPause.innerHTML = ICON_PLAY;
+        }
+      });
     } else {
       const img = this.els.img;
       img.classList.remove("hidden");
+      img.alt = "";
       const isHeic = HEIC_RE.test(item.relativePath);
       const primarySrc = isHeic
         ? libraryApi.thumbUrl(this.libraryId, item.relativePath, "xl")
@@ -281,6 +596,10 @@ class LightboxController {
         }
       };
       img.src = primarySrc;
+
+      if (isLive) {
+        this.#playLiveOnce();
+      }
     }
 
     this.#syncFilmstripActive();
@@ -350,7 +669,7 @@ class LightboxController {
       [t("PropStatus"), meta.isOffline ? t("StatusOffline") : t("StatusOnline")]
     ];
 
-    const cam = [meta.cameraMake, meta.cameraModel].filter(Boolean).join(" ") || item.cameraModel;
+    const cam = [meta.cameraMake, meta.cameraModel].filter(Boolean).join(" ") || item.cameraModel || item.deviceName;
     if (cam) rows.push([t("PropCamera"), cam]);
     if (meta.gpsLatitude != null && meta.gpsLongitude != null) {
       rows.push([t("PropCoords"), `${Number(meta.gpsLatitude).toFixed(5)}, ${Number(meta.gpsLongitude).toFixed(5)}`]);
@@ -386,6 +705,15 @@ class LightboxController {
     } else if (e.key === "ArrowRight") {
       e.preventDefault();
       this.go(1);
+    } else if (e.key === " " && (this.mode === "video" || this.mode === "live")) {
+      e.preventDefault();
+      if (this.mode === "video") this.#toggleVideoPlayPause();
+      else this.#playLiveOnce();
+    } else if (e.key === "m" || e.key === "M") {
+      if (this.mode === "video" || this.mode === "live") {
+        e.preventDefault();
+        this.#toggleMute();
+      }
     }
   }
 }

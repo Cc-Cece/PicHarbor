@@ -100,3 +100,32 @@ WPF 应用锁（Vault）通过 `AclEngine` 收回用户 ACE 后，.NET 的 `File
 12. **同步预估项数与图库口径一致**：`/api/google-photos/estimate` 同步返回折叠实况配对后的 `itemCount` 与物理文件数 `totalFiles`，两者不同时显示「预计同步：X 项（共 Y 个文件）· 大小」。
 
 所有新增字符串已补齐 `zh-CN` / `en-US` / `zh-HK` 三语并经 `tools/sync_web_locales.py` 同步，WPF XAML 与 `StringResources` 零改动。
+
+---
+
+## 六、补充调查与修复（Yuto 12:50 实测反馈 + 极狐构建修复）
+
+### 1. WPF 图库缩略图自适应布局调查与对齐
+- **WPF 原实现调查**（[PclGalleryWebControl.xaml.cs](file:///src/PicHarbor.Gui/Controls/PclGalleryWebControl.xaml.cs) 与 [gallery.js](file:///src/PicHarbor.Gui/WebAssets/gallery/gallery.js)）：
+  - WPF 图库底层使用 `SweetAlbum` 的 **justified 行布局**，参数为 `targetRowHeight: 200`、`gap: 6`（行高固定约 200px，每张缩略图宽度按真实宽高比 `width / height` 自动计算；不足一行的尾行或单张日期组在超过 `1.5×` 行高时保持 200px 定高+自适应宽，不拉满整行）。
+  - 此前 Web 端观感完全不对的根因是 `gallery-view.js` 将所有项目硬编码为 `width: 400, height: 300`（全部强行 4:3），导致竖屏照片、截图、宽屏视频与全景图全部变形为等宽大卡片。
+- **Web 改法**（`gallery-view.js`）：
+  - `SweetAlbum` 参数对齐 WPF（`targetRowHeight: 200`、`gap: 6`）。
+  - 按媒体类型提供与 WPF 一致的初始宽高比（截图 `1179×2556`、视频 `1920×1080`、照片 `4032×3024`）。
+  - 监听缩略图 `<img>` 加载完成事件（服务端已完成 EXIF 方向校正），读取 `naturalWidth / naturalHeight` 写入内存尺寸缓存 `dimensionCache`，宽高比偏差超过 `0.04` 时防抖触发 `album.setData` 重排并保持滚动位置，实现与 WPF 一致的「定高 + 宽度自适应」效果。
+
+### 2. WPF 查看器自动播放与底部浮动工具栏调查与对齐
+- **WPF 原实现调查**（[PclGalleryWebControl.xaml](file:///src/PicHarbor.Gui/Controls/PclGalleryWebControl.xaml) 与 [PclGalleryWebControl.xaml.cs](file:///src/PicHarbor.Gui/Controls/PclGalleryWebControl.xaml.cs)）：
+  - **进入即播一次**：进入视频或实况照片时立即自动播放 **1 次**（`loop = false`）；默认**静音**（`previewMuted = true`，持久化至本地配置），静音切换直接放在查看器底部工具栏内（不放设置页），切换后即时生效并跨媒体保持。
+  - **两套底部浮动工具栏**（`PlayerChrome`）：
+    - 照片/实况模式（`PlayerTools`）：`[静音/取消静音（仅实况显示）]`、`[左旋]` `[右旋]`、`[缩小]` `[百分比]` `[放大]`、`[1:1]` `[适应]`，并支持滚轮缩放与拖拽平移。
+    - 视频模式（`PlayerTransport`）：`[播放/暂停]`、`[静音/取消静音]`、`[进度条]`、`[0:00 / 0:00]`；播放结束后在画面中央弹出圆形重播按钮（`PlayerReplay`），实况播完后平滑停回静态原图。
+- **Web 改法**（`lightbox.js` 与 `app.css`）：
+  - 完整复刻上述自动单次播放、默认静音与 `localStorage` 持久化（`picharbor-preview-muted`）、底部双模式浮动工具栏（复用 WPF 既有 `Player*` 三语键）、中央重播按钮以及滚轮缩放/拖拽平移/键盘快捷键（`Space` 播放暂停或重播实况、`M` 切换静音）。
+
+### 3. 全解决方案 Release 构建修复（`NETSDK1004`）
+- **原因**：`PicHarbor.WebView2LoginHost` 未加入 `PicHarbor.sln`，导致解决方案级 `dotnet restore` 未生成其 `obj/project.assets.json`，构建 `PicHarbor.Server` 触发子项目编译时报错 `NETSDK1004`。
+- **改法**：
+  - 将 `src/PicHarbor.WebView2LoginHost/PicHarbor.WebView2LoginHost.csproj` 加入 `PicHarbor.sln`（保持 `PicHarbor.CrossPlatform.slnf` 不变，Linux/macOS 构建完全不受影响）。
+  - `PicHarbor.Server.csproj` 的 `BuildWindowsWebView2LoginHost` 目标在缺少 `obj/project.assets.json` 时自动补执行一次 `Restore`，确保单项目构建与全解决方案构建均可直接通过。
+
