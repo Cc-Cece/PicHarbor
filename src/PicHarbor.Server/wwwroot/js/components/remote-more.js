@@ -420,7 +420,7 @@ export function createRemoteMoreController(container) {
     const refreshBtn = document.createElement("button");
     refreshBtn.type = "button";
     refreshBtn.className = "tool-btn";
-    refreshBtn.textContent = t("BtnRefresh");
+    refreshBtn.textContent = t("PairRefresh");
     refreshBtn.addEventListener("click", () => runCommand(refreshBtn, () => load(false)));
     bar.appendChild(refreshBtn);
     container.appendChild(bar);
@@ -438,7 +438,7 @@ export function createRemoteMoreController(container) {
       const retryBtn = document.createElement("button");
       retryBtn.type = "button";
       retryBtn.className = "tool-btn primary";
-      retryBtn.textContent = t("BtnRefresh");
+      retryBtn.textContent = t("PairRefresh");
       retryBtn.addEventListener("click", () => runCommand(retryBtn, () => load(false)));
       retryRow.appendChild(retryBtn);
       errBody.append(msg, retryRow);

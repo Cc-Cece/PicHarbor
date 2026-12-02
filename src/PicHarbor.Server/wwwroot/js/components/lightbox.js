@@ -672,11 +672,11 @@ class LightboxController {
     if (this.items[this.index]?.relativePath !== item.relativePath) return;
 
     const rows = [
-      [t("PropFileName"), meta.fileName || item.fileName],
-      [t("PropCapturedAt"), meta.capturedAt ? new Date(meta.capturedAt).toLocaleString() : t("Undated")],
-      [t("PropSize"), meta.sizeText || item.sizeText || "—"],
+      [t("ColDetailFileName"), meta.fileName || item.fileName],
+      [t("SortByCaptured"), meta.capturedAt ? new Date(meta.capturedAt).toLocaleString() : t("Undated")],
+      [t("ColDetailSize"), meta.sizeText || item.sizeText || "—"],
       [t("PropPath"), meta.relativePath || item.relativePath],
-      [t("PropStatus"), meta.isOffline ? t("StatusOffline") : t("StatusOnline")]
+      [t("ColDetailStatus"), meta.isOffline ? t("StatusOffline") : t("StatusOnline")]
     ];
 
     const cam = [meta.cameraMake, meta.cameraModel].filter(Boolean).join(" ") || item.cameraModel || item.deviceName;

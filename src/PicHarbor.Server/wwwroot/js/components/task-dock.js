@@ -39,9 +39,9 @@ function taskStateLabel(task) {
     case "Paused":
       return t("TaskPaused");
     case "Cancelled":
-      return t("TaskStateCancelled");
+      return t("StatusCancelledShort");
     case "Failed":
-      return t("TaskStateFailed");
+      return t("StatusFailed");
     case "Completed":
       return task.failedCount > 0 ? t("TaskStateEndedFailed") : t("TaskStateEnded");
     default:
@@ -444,10 +444,10 @@ async function loadAndRenderDetailModal() {
     table.innerHTML = `
       <thead>
         <tr>
-          <th>${t("PropFileName")}</th>
+          <th>${t("ColDetailFileName")}</th>
           <th>${t("PropPath")}</th>
-          <th class="num">${t("PropSize")}</th>
-          <th>${t("PropStatus")}</th>
+          <th class="num">${t("ColDetailSize")}</th>
+          <th>${t("ColDetailStatus")}</th>
         </tr>
       </thead>
       <tbody></tbody>

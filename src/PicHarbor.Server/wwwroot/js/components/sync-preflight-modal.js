@@ -74,21 +74,21 @@ export async function runSyncPreflightGate({ libraryId, target, scopeMode, targe
     const settingsBtn = document.createElement("button");
     settingsBtn.type = "button";
     settingsBtn.className = "tool-btn";
-    settingsBtn.textContent = t("SyncPreflightGoSettings");
+    settingsBtn.textContent = t("BtnGoSettings");
 
     const ignoreBtn = document.createElement("button");
     ignoreBtn.type = "button";
     ignoreBtn.className = "tool-btn";
-    ignoreBtn.textContent = t("SyncPreflightIgnoreProceed");
+    ignoreBtn.textContent = t("BtnIgnoreRiskProceed");
 
     const autofixBtn = document.createElement("button");
     autofixBtn.type = "button";
     autofixBtn.className = "tool-btn primary";
-    autofixBtn.textContent = t("SyncPreflightAutoFixProceed");
+    autofixBtn.textContent = t("BtnAutoFixProceed");
 
     const modal = pushModal({
       id: "sync-preflight",
-      title: t("SyncPreflightTitle"),
+      title: t("TitlePreflightIntercept"),
       body,
       footer: [cancelBtn, settingsBtn, ignoreBtn, autofixBtn],
       wide: true,

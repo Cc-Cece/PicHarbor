@@ -412,11 +412,11 @@ async function loadStats() {
 function iphoneStatusInfo() {
   switch (iphoneProbe.statusCode) {
     case "connected":
-      return { cls: "ok", text: t("StatusConnected") };
+      return { cls: "ok", text: t("AndroidPillConnected") };
     case "trust_required":
       return { cls: "warn", text: t("DeviceStatusTrustRequired") };
     case "driver_unavailable":
-      return { cls: "err", text: t("DeviceStatusDriverUnavailable") };
+      return { cls: "err", text: t("MsgDriverUnavailable") };
     default:
       return { cls: "idle", text: t("DeviceDisconnected") };
   }
@@ -465,7 +465,7 @@ function renderHero() {
     const refreshBtn = document.createElement("button");
     refreshBtn.type = "button";
     refreshBtn.className = "hero-mini-btn";
-    refreshBtn.innerHTML = `${icon("refresh", "sm")}<span>${escapeHtml(t("BtnRefresh"))}</span>`;
+    refreshBtn.innerHTML = `${icon("refresh", "sm")}<span>${escapeHtml(t("PairRefresh"))}</span>`;
     refreshBtn.addEventListener("click", () => runCommand(refreshBtn, probeIPhone));
     miniRow.appendChild(refreshBtn);
     body.appendChild(miniRow);
@@ -793,7 +793,7 @@ function renderHero() {
   const pairRefreshBtn = document.createElement("button");
   pairRefreshBtn.type = "button";
   pairRefreshBtn.className = "hero-mini-btn";
-  pairRefreshBtn.innerHTML = `${icon("refresh", "sm")}<span>${escapeHtml(t("PairRefresh") || t("BtnRefresh"))}</span>`;
+  pairRefreshBtn.innerHTML = `${icon("refresh", "sm")}<span>${escapeHtml(t("PairRefresh") || t("PairRefresh"))}</span>`;
   pairRefreshBtn.addEventListener("click", () => runCommand(pairRefreshBtn, refreshWirelessStatus));
   pairHoverMenu.append(connInfoBtn, pairRefreshBtn);
   body.appendChild(pairHoverMenu);
@@ -1042,7 +1042,7 @@ function renderCanvas() {
       unlockBtn.type = "button";
       unlockBtn.className = "tool-btn primary";
       unlockBtn.style.marginLeft = "10px";
-      unlockBtn.textContent = t("VaultUnlockBtn");
+      unlockBtn.textContent = t("AppLockBtnUnlock");
       unlockBtn.addEventListener("click", () => openVaultUnlockOverlay());
       banner.appendChild(unlockBtn);
     }
@@ -1076,7 +1076,7 @@ function renderCanvas() {
     kpis.innerHTML = `
       <div class="kpi-tile">
         <div class="kpi-label">${escapeHtml(t("ArchivedMediaCount"))}</div>
-        <div class="kpi-val">${s ? `${formatNumber(s.itemCount)} <span class="kpi-unit">${escapeHtml(t("UnitItem"))}</span>` : "—"}</div>
+        <div class="kpi-val">${s ? `${formatNumber(s.itemCount)} <span class="kpi-unit">${escapeHtml(t("UnitSheet"))}</span>` : "—"}</div>
       </div>
       <div class="kpi-tile">
         <div class="kpi-label">${escapeHtml(t("ArchivedTotalSize"))}</div>
@@ -1120,7 +1120,7 @@ function renderCanvas() {
   const refreshStatsBtn = document.createElement("button");
   refreshStatsBtn.type = "button";
   refreshStatsBtn.className = "tool-btn";
-  refreshStatsBtn.textContent = t("BtnRefresh");
+  refreshStatsBtn.textContent = t("PairRefresh");
   refreshStatsBtn.disabled = statsLoading;
   refreshStatsBtn.addEventListener("click", () => runCommand(refreshStatsBtn, loadStats));
   statsHead.append(statsTitle, refreshStatsBtn);
@@ -1131,7 +1131,7 @@ function renderCanvas() {
   statsBody.innerHTML = `
     <div class="kpi-grid kpi-5">
       <div class="kpi-tile">
-        <div class="kpi-label">${escapeHtml(t("StatArchivedItems"))}</div>
+        <div class="kpi-label">${escapeHtml(t("ArchivedMediaCount"))}</div>
         <div class="kpi-val">${s ? formatNumber(s.itemCount) : "0"}</div>
       </div>
       <div class="kpi-tile">
@@ -1192,7 +1192,7 @@ function renderCanvas() {
           <th>${escapeHtml(t("ColDeviceModel"))}</th>
           <th>${escapeHtml(t("ColDeviceUdid"))}</th>
           <th class="num">${escapeHtml(t("StatTotalFiles"))}</th>
-          <th class="num">${escapeHtml(t("PropSize"))}</th>
+          <th class="num">${escapeHtml(t("ColDetailSize"))}</th>
           <th>${escapeHtml(t("ColLastSeen"))}</th>
         </tr>
       </thead>
@@ -2130,7 +2130,7 @@ function openRenameDeviceModal(udid, currentName) {
   const fg = document.createElement("div");
   fg.className = "field-group";
   const lbl = document.createElement("label");
-  lbl.textContent = t("FieldDeviceName");
+  lbl.textContent = t("ColDeviceName");
   const inp = document.createElement("input");
   inp.type = "text";
   inp.className = "field-input";
@@ -2240,7 +2240,7 @@ function openDeviceSessionsModal(dev) {
         <tr>
           <th>${escapeHtml(t("TaskColStarted"))}</th>
           <th class="num">${escapeHtml(t("StatTotalFiles"))}</th>
-          <th class="num">${escapeHtml(t("PropSize"))}</th>
+          <th class="num">${escapeHtml(t("ColDetailSize"))}</th>
         </tr>
       </thead>
       <tbody></tbody>
@@ -2252,7 +2252,7 @@ function openDeviceSessionsModal(dev) {
     const searchInput = document.createElement("input");
     searchInput.type = "search";
     searchInput.className = "field-input";
-    searchInput.placeholder = t("SearchPlaceholder");
+    searchInput.placeholder = t("HistSearchPlaceholder");
     const filesHost = document.createElement("div");
     filesHost.className = "table-wrap";
     filesHost.style.maxHeight = "300px";
@@ -2275,7 +2275,7 @@ function openDeviceSessionsModal(dev) {
         }
         const ft = document.createElement("table");
         ft.className = "data-table";
-        ft.innerHTML = `<thead><tr><th>${escapeHtml(t("PropFileName"))}</th><th class="num">${escapeHtml(t("PropSize"))}</th></tr></thead><tbody></tbody>`;
+        ft.innerHTML = `<thead><tr><th>${escapeHtml(t("ColDetailFileName"))}</th><th class="num">${escapeHtml(t("ColDetailSize"))}</th></tr></thead><tbody></tbody>`;
         const ftb = ft.querySelector("tbody");
         for (const it of items) {
           const r = document.createElement("tr");

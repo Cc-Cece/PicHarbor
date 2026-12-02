@@ -196,7 +196,7 @@ export function initGalleryView() {
             <button type="button" class="tool-btn active" data-gal-view="grid" data-i18n="TabGalleryView"></button>
             <button type="button" class="tool-btn" data-gal-view="table" data-i18n="TabTableView"></button>
           </div>
-          <button type="button" class="tool-btn" id="galRefreshBtn" data-i18n="BtnRefresh"></button>
+          <button type="button" class="tool-btn" id="galRefreshBtn" data-i18n="PairRefresh"></button>
         </div>
         <div class="gal-row gal-filters">
           <label class="gal-filter-item">
@@ -252,9 +252,9 @@ export function initGalleryView() {
             <thead>
               <tr>
                 <th></th>
-                <th data-i18n="PropFileName"></th>
-                <th data-i18n="PropCapturedAt"></th>
-                <th class="num" data-i18n="PropSize"></th>
+                <th data-i18n="ColDetailFileName"></th>
+                <th data-i18n="SortByCaptured"></th>
+                <th class="num" data-i18n="ColDetailSize"></th>
                 <th data-i18n="PropCamera"></th>
                 <th></th>
               </tr>
@@ -361,7 +361,7 @@ export function initGalleryView() {
         unlockBtn.type = "button";
         unlockBtn.className = "tool-btn primary";
         unlockBtn.style.marginLeft = "10px";
-        unlockBtn.textContent = t("VaultUnlockBtn");
+        unlockBtn.textContent = t("AppLockBtnUnlock");
         unlockBtn.addEventListener("click", () => openVaultUnlockOverlay());
         els.archiveBanner.appendChild(unlockBtn);
       }

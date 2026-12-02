@@ -56,7 +56,20 @@ export function t(key, ...args) {
   let val = dict[key];
   if (val === undefined) val = key;
   if (args.length > 0 && typeof val === "string") {
-    val = val.replace(/\{(\d+)\}/g, (_, i) => (args[Number(i)] !== undefined ? String(args[Number(i)]) : ""));
+    val = val.replace(/\{(\d+)(?::([^}]+))?\}/g, (_, i, fmt) => {
+      const raw = args[Number(i)];
+      if (raw === undefined || raw === null) return "";
+      if (fmt && typeof raw === "number") {
+        if (/^N(\d+)$/i.test(fmt)) {
+          const d = Number(fmt.slice(1));
+          return raw.toLocaleString(currentLang, { minimumFractionDigits: d, maximumFractionDigits: d });
+        }
+        if (/^F(\d+)$/i.test(fmt)) {
+          return raw.toFixed(Number(fmt.slice(1)));
+        }
+      }
+      return String(raw);
+    });
   }
   return val;
 }

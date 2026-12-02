@@ -515,7 +515,7 @@ export function initSettingsView() {
       const restoreBtn = document.createElement("button");
       restoreBtn.type = "button";
       restoreBtn.className = "tool-btn";
-      restoreBtn.textContent = t("BtnRestoreCopy");
+      restoreBtn.textContent = t("LibraryRestoreCopy");
       restoreBtn.addEventListener("click", () => {
         runCommand(
           restoreBtn,
@@ -756,7 +756,7 @@ export function initSettingsView() {
     settingsIncludeLibraryBrowseBtn.addEventListener("click", () => {
       openFolderBrowserModal({
         initialPath: settingsIncludeLibraryPath?.value?.trim() || "",
-        title: t("BtnIncludeLibrary"),
+        title: t("LibraryIncludeButton"),
         onSelect: (chosen) => {
           if (settingsIncludeLibraryPath) settingsIncludeLibraryPath.value = chosen;
         }
@@ -995,7 +995,7 @@ export function initSettingsView() {
           : t("VaultStateLocked");
 
     const rows = [
-      [t("PropStatus"), statusText],
+      [t("ColDetailStatus"), statusText],
       [t("VaultProtectedRootsLabel"), vs.protectedRoots?.length ? vs.protectedRoots.join(", ") : "—"]
     ];
     for (const [k, v] of rows) {
@@ -1015,12 +1015,12 @@ export function initSettingsView() {
       idleRow.className = "form-row";
       const idleLbl = document.createElement("span");
       idleLbl.className = "row-label";
-      idleLbl.textContent = t("VaultIdleTimeoutLabel");
+      idleLbl.textContent = t("AppWizardIdleLockLabel");
       const idleSel = document.createElement("select");
       idleSel.className = "field-input";
       idleSel.style.maxWidth = "200px";
       const opts = [
-        [0, t("VaultIdleOff")],
+        [0, t("SecurityIdleLockOff")],
         [5, t("VaultIdleMinutes", 5)],
         [10, t("VaultIdleMinutes", 10)],
         [15, t("VaultIdleMinutes", 15)],
@@ -1038,7 +1038,7 @@ export function initSettingsView() {
       }
       const customOpt = document.createElement("option");
       customOpt.value = "custom";
-      customOpt.textContent = t("VaultIdleCustom");
+      customOpt.textContent = t("SecurityIdleLockCustom");
       customOpt.selected = !isPreset;
       idleSel.appendChild(customOpt);
 
@@ -1087,7 +1087,7 @@ export function initSettingsView() {
       const toggleBtn = document.createElement("button");
       toggleBtn.type = "button";
       toggleBtn.className = vs.isUnlocked ? "tool-btn" : "tool-btn primary";
-      toggleBtn.textContent = vs.isUnlocked ? t("VaultLockNow") : t("VaultUnlockBtn");
+      toggleBtn.textContent = vs.isUnlocked ? t("AppLockBtnLockNow") : t("AppLockBtnUnlock");
       toggleBtn.addEventListener("click", () => {
         if (vs.isUnlocked) {
           runCommand(toggleBtn, async () => {

@@ -52,7 +52,7 @@ function updateTopbarLockButton() {
     && vaultStatus.isUnlocked
   );
   btn.classList.toggle("hidden", !visible);
-  btn.title = t("VaultLockNow");
+  btn.title = t("AppLockBtnLockNow");
 }
 
 function resetIdleTimer() {
@@ -140,7 +140,7 @@ function renderOverlay(noticeText = "") {
   const head = document.createElement("div");
   head.className = "login-head login-head-row";
   const titleSpan = document.createElement("span");
-  titleSpan.textContent = mode === "totp" ? t("VaultResetTitle") : t("VaultUnlockTitle");
+  titleSpan.textContent = mode === "totp" ? t("VaultResetTitle") : t("AppLockUnlockTitle");
   head.appendChild(titleSpan);
 
   const body = document.createElement("div");
@@ -149,12 +149,12 @@ function renderOverlay(noticeText = "") {
   if (!vaultStatus.serviceAvailable) {
     const msg = document.createElement("div");
     msg.className = "inline-status err";
-    msg.textContent = t("VaultServiceUnavailableHint");
+    msg.textContent = t("AppLockServiceUnavailable");
 
     const retryBtn = document.createElement("button");
     retryBtn.type = "button";
     retryBtn.className = "tool-btn primary full-width";
-    retryBtn.textContent = t("BtnRefresh");
+    retryBtn.textContent = t("PairRefresh");
     retryBtn.addEventListener("click", () => {
       runCommand(retryBtn, async () => {
         await refreshVaultStatus();
@@ -201,7 +201,7 @@ function renderOverlay(noticeText = "") {
     const submitBtn = document.createElement("button");
     submitBtn.type = "submit";
     submitBtn.className = "tool-btn primary full-width";
-    submitBtn.textContent = t("VaultUnlockBtn");
+    submitBtn.textContent = t("AppLockBtnUnlock");
 
     form.append(fg, errEl, submitBtn);
 
@@ -279,7 +279,7 @@ function renderOverlay(noticeText = "") {
     const fgNew = document.createElement("div");
     fgNew.className = "field-group";
     const lblNew = document.createElement("label");
-    lblNew.textContent = t("FieldNewPassword");
+    lblNew.textContent = t("AppLockLabelNewPassword");
     const newInput = document.createElement("input");
     newInput.type = "password";
     newInput.className = "field-input";
@@ -290,7 +290,7 @@ function renderOverlay(noticeText = "") {
     const fgConfirm = document.createElement("div");
     fgConfirm.className = "field-group";
     const lblConfirm = document.createElement("label");
-    lblConfirm.textContent = t("SetupConfirmPassword");
+    lblConfirm.textContent = t("AppLockLabelConfirmPassword");
     const confirmInput = document.createElement("input");
     confirmInput.type = "password";
     confirmInput.className = "field-input";
@@ -304,12 +304,12 @@ function renderOverlay(noticeText = "") {
     const submitBtn = document.createElement("button");
     submitBtn.type = "submit";
     submitBtn.className = "tool-btn primary full-width";
-    submitBtn.textContent = t("VaultResetSubmit");
+    submitBtn.textContent = t("AppLockBtnResetPassword");
 
     const backBtn = document.createElement("button");
     backBtn.type = "button";
     backBtn.className = "tool-btn full-width";
-    backBtn.textContent = t("VaultBackToUnlock");
+    backBtn.textContent = t("AppLockBtnBackToUnlock");
     backBtn.addEventListener("click", () => {
       mode = "unlock";
       renderOverlay();

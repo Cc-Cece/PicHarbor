@@ -234,12 +234,10 @@ function updateEstimateEl() {
   el.classList.remove("hidden");
   const totalFiles = estimate.totalFiles ?? 0;
   const itemCount = estimate.itemCount ?? totalFiles;
+  const photoCount = estimate.photoCount ?? 0;
+  const videoCount = estimate.videoCount ?? 0;
   const sizeText = formatBytes(estimate.totalBytes ?? 0);
-  if (itemCount !== totalFiles) {
-    el.textContent = t("GoogleEstimateWithFilesFormat", itemCount, totalFiles, sizeText);
-  } else {
-    el.textContent = t("GoogleEstimateFormat", itemCount, sizeText);
-  }
+  el.textContent = t("FmtGoogleScopeUpload", itemCount, photoCount, videoCount, sizeText);
 }
 
 async function probeIPhoneForSync() {
@@ -475,11 +473,11 @@ function renderGoogleTab(canvas) {
   const accHead = document.createElement("div");
   accHead.className = "card-head card-head-row";
   const accTitle = document.createElement("span");
-  accTitle.textContent = t("GoogleAccountTitle");
+  accTitle.textContent = t("CardGoogleAccount");
   const proxyLinkBtn = document.createElement("button");
   proxyLinkBtn.type = "button";
   proxyLinkBtn.className = "tool-btn";
-  proxyLinkBtn.textContent = proxyVal ? `${t("FieldProxy")}: ${proxyVal}` : t("ProxyDirect");
+  proxyLinkBtn.textContent = proxyVal ? `${t("SettingsCardProxy")}: ${proxyVal}` : t("ProxyDirect");
   proxyLinkBtn.addEventListener("click", () => store.navigate("settings", "sync"));
   accHead.append(accTitle, proxyLinkBtn);
 
@@ -491,7 +489,7 @@ function renderGoogleTab(canvas) {
   const pill = document.createElement("span");
   pill.className = `pill ${authStatus.connected ? "ok" : ""}`;
   pill.textContent = authStatus.connected
-    ? (authStatus.email || t("StatusConnected"))
+    ? (authStatus.email || t("AndroidPillConnected"))
     : t("GoogleSignedOut");
   statusRow.appendChild(pill);
 
@@ -499,7 +497,7 @@ function renderGoogleTab(canvas) {
     const logoutBtn = document.createElement("button");
     logoutBtn.type = "button";
     logoutBtn.className = "tool-btn danger";
-    logoutBtn.textContent = t("SignOut");
+    logoutBtn.textContent = t("BtnLogoutAccount");
     logoutBtn.addEventListener("click", () => {
       runCommand(logoutBtn, async () => {
         await googleApi.logout();
@@ -602,7 +600,7 @@ function renderGoogleTab(canvas) {
   optCard.className = "card";
   const optHead = document.createElement("div");
   optHead.className = "card-head";
-  optHead.textContent = t("GoogleSyncOptionsTitle");
+  optHead.textContent = t("CardGoogleScope");
 
   const optBody = document.createElement("div");
   optBody.className = "card-body stack";
@@ -611,9 +609,9 @@ function renderGoogleTab(canvas) {
   const scopeStack = document.createElement("div");
   scopeStack.className = "radio-stack";
   for (const def of [
-    { val: "all", label: t("GoogleStrategyAll") },
-    { val: "manual", label: `${t("GoogleStrategyManual")} (${pendingCount})` },
-    { val: "custom", label: t("GoogleStrategyCustom") }
+    { val: "all", label: t("ScopeGoogleAll") },
+    { val: "manual", label: `${t("ScopeGoogleManual")} (${pendingCount})` },
+    { val: "custom", label: t("ScopeGoogleCustomTarget") }
   ]) {
     const row = document.createElement("label");
     row.className = "check-row";
@@ -737,7 +735,7 @@ function renderGoogleTab(canvas) {
     startBtn.id = "gpStartSyncBtn";
     startBtn.disabled = !authStatus.connected || !store.primaryRootId || Boolean(store.primaryRoot?.isInaccessible)
       || (gpState.scopeMode === "manual" && pendingCount === 0);
-    startBtn.textContent = t("BtnStartSync");
+    startBtn.textContent = t("BtnStartGoogleSync");
     startBtn.addEventListener("click", () => {
       gpState.actionError = "";
       runCommand(

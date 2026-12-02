@@ -59,7 +59,7 @@
           </div>
         </div>
         <div class="field-group">
-          <label for="setupPasswordConfirm" data-i18n="SetupConfirmPassword"></label>
+          <label for="setupPasswordConfirm" data-i18n="AppLockLabelConfirmPassword"></label>
           <div class="pwd-wrap">
             <input id="setupPasswordConfirm" type="password" class="field-input" autocomplete="new-password" minlength="8" required />
             <button type="button" class="pwd-toggle" data-pwd-target="setupPasswordConfirm" aria-label="Show password"></button>
@@ -89,7 +89,7 @@
     </nav>
 
     <div class="tb-right">
-      <button type="button" class="tb-ctrl hidden" id="vaultLockBtn" data-i18n-title="VaultLockNow"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-lock"></use></svg></button>
+      <button type="button" class="tb-ctrl hidden" id="vaultLockBtn" data-i18n-title="AppLockBtnLockNow"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-lock"></use></svg></button>
       <button type="button" class="tb-ctrl" id="themeToggleBtn" data-i18n-title="ThemeToggle">◐</button>
       <button type="button" class="tb-ctrl" id="logoutBtn" data-i18n-title="SignOut" data-i18n="SignOut"></button>
     </div>
@@ -168,7 +168,7 @@
                       <th data-i18n="ColRootName"></th>
                       <th data-i18n="PropPath"></th>
                       <th class="num" data-i18n="FieldFreeSpace"></th>
-                      <th data-i18n="PropStatus"></th>
+                      <th data-i18n="ColDetailStatus"></th>
                       <th></th>
                     </tr>
                   </thead>
@@ -178,14 +178,14 @@
 
               <form class="inline-form" id="addRootForm">
                 <input id="addRootPath" type="text" class="field-input mono grow" data-i18n-placeholder="FieldRootPath" required />
-                <button type="button" class="tool-btn hidden" id="addRootBrowseBtn" data-i18n="BtnBrowse"></button>
+                <button type="button" class="tool-btn hidden" id="addRootBrowseBtn" data-i18n="BtnBrowseDir"></button>
                 <input id="addRootName" type="text" class="field-input" data-i18n-placeholder="FieldRootNameOptional" />
                 <button type="submit" class="tool-btn primary" id="addRootBtn" data-i18n="BtnAddRoot"></button>
               </form>
               <div class="inline-status hidden" id="settingsRootsStatus"></div>
               <div class="inline-form">
                 <input id="settingsIncludeLibraryPath" type="text" class="field-input mono grow" data-i18n-placeholder="FieldIncludeLibraryPath" />
-                <button type="button" class="tool-btn hidden" id="settingsIncludeLibraryBrowseBtn" data-i18n="BtnBrowse"></button>
+                <button type="button" class="tool-btn hidden" id="settingsIncludeLibraryBrowseBtn" data-i18n="BtnBrowseDir"></button>
                 <button type="button" class="tool-btn" id="settingsIncludeLibraryBtn" data-i18n="LibraryIncludeButton"></button>
               </div>
               <div class="inline-status hidden" id="settingsIncludeLibraryStatus"></div>
@@ -397,7 +397,7 @@
             <div class="card-head" data-i18n="SettingsCardToolReorganize"></div>
             <div class="card-body stack">
               <div class="form-row">
-                <span class="row-label" data-i18n="ReorgCurrentSchemeLabel"></span>
+                <span class="row-label" data-i18n="SettingsCurrentSchemeLabel"></span>
                 <span class="mono" id="toolReorgCurrentScheme">—</span>
               </div>
               <div class="inline-form">
@@ -408,8 +408,8 @@
                   <option value="day">day (YYYY-MM-DD)</option>
                   <option value="flat" data-i18n="SchemeFlatFolder"></option>
                 </select>
-                <button type="button" class="tool-btn" id="toolReorgPreviewBtn" data-i18n="BtnReorgPreview"></button>
-                <button type="button" class="tool-btn primary" id="toolReorgExecuteBtn" data-i18n="BtnReorgExecute"></button>
+                <button type="button" class="tool-btn" id="toolReorgPreviewBtn" data-i18n="SettingsBtnDryRun"></button>
+                <button type="button" class="tool-btn primary" id="toolReorgExecuteBtn" data-i18n="SettingsBtnExecuteReorg"></button>
               </div>
               <div class="inline-status hidden" id="toolReorgStatus"></div>
               <div class="table-wrap hidden" id="toolReorgPreviewWrap">
@@ -428,8 +428,8 @@
 
           <div class="card">
             <div class="card-head card-head-row">
-              <span data-i18n="ToolCardLibraryCheck"></span>
-              <button type="button" class="tool-btn primary" id="toolLibraryCheckBtn" data-i18n="BtnRunLibraryCheck"></button>
+              <span data-i18n="SettingsCardLibraryMaintenance"></span>
+              <button type="button" class="tool-btn primary" id="toolLibraryCheckBtn" data-i18n="LibraryCheckButton"></button>
             </div>
             <div class="card-body stack">
               <div class="inline-status hidden" id="toolMaintStatus"></div>
@@ -438,18 +438,18 @@
           </div>
 
           <div class="card">
-            <div class="card-head" data-i18n="ToolCardExifSync"></div>
+            <div class="card-head" data-i18n="SettingsCardToolExifSync"></div>
             <div class="card-body stack">
               <label class="check-row">
                 <input type="checkbox" id="toolExifSyncMtime" checked />
-                <span data-i18n="ToolExifSyncMtimeLabel"></span>
+                <span data-i18n="SettingsExifSyncModifyTime"></span>
               </label>
               <label class="check-row">
                 <input type="checkbox" id="toolExifSyncCtime" />
-                <span data-i18n="ToolExifSyncCtimeLabel"></span>
+                <span data-i18n="SettingsExifSyncCreateTime"></span>
               </label>
               <div class="action-row">
-                <button type="button" class="tool-btn primary" id="toolExifSyncBtn" data-i18n="BtnStartExifSync"></button>
+                <button type="button" class="tool-btn primary" id="toolExifSyncBtn" data-i18n="SettingsBtnStartExifSync"></button>
               </div>
               <div class="inline-status hidden" id="toolExifSyncStatus"></div>
             </div>
@@ -458,11 +458,11 @@
           <div class="card">
             <div class="card-head card-head-row">
               <span data-i18n="SettingsCardToolDb"></span>
-              <button type="button" class="tool-btn" id="toolDbMetricsRefreshBtn" data-i18n="BtnRefresh"></button>
+              <button type="button" class="tool-btn" id="toolDbMetricsRefreshBtn" data-i18n="PairRefresh"></button>
             </div>
             <div class="card-body stack">
               <table class="kv-table">
-                <tr><th data-i18n="FieldDbSize"></th><td class="mono" id="toolDbSize">—</td></tr>
+                <tr><th data-i18n="SettingsDbPhysicalSize"></th><td class="mono" id="toolDbSize">—</td></tr>
                 <tr><th data-i18n="FieldWalSize"></th><td class="mono" id="toolDbWal">—</td></tr>
                 <tr><th data-i18n="FieldCoreFiles"></th><td class="mono" id="toolDbCore">—</td></tr>
                 <tr><th data-i18n="FieldHistoryRecords"></th><td class="mono" id="toolDbHistory">—</td></tr>
@@ -470,16 +470,16 @@
               </table>
               <div class="inline-form">
                 <select id="toolDbPruneDays" class="field-select">
-                  <option value="-1" selected data-i18n="DbPruneForever"></option>
-                  <option value="30" data-i18n="DbPruneDays30"></option>
-                  <option value="90" data-i18n="DbPruneDays90"></option>
-                  <option value="180" data-i18n="DbPruneDays180"></option>
+                  <option value="-1" selected data-i18n="RetentionKeepAll"></option>
+                  <option value="30" data-i18n="RetentionPrune30Days"></option>
+                  <option value="90" data-i18n="RetentionPrune90Days"></option>
+                  <option value="180" data-i18n="RetentionPrune180Days"></option>
                   <option value="365" data-i18n="DbPruneDays365"></option>
-                  <option value="0" data-i18n="DbPruneAll"></option>
+                  <option value="0" data-i18n="RetentionPruneAll"></option>
                 </select>
-                <button type="button" class="tool-btn" id="toolDbPruneBtn" data-i18n="BtnDbPrune"></button>
-                <button type="button" class="tool-btn" id="toolDbRepairBtn" data-i18n="BtnDbRepair"></button>
-                <button type="button" class="tool-btn" id="toolReclaimWriterBtn" data-i18n="BtnReclaimWriter"></button>
+                <button type="button" class="tool-btn" id="toolDbPruneBtn" data-i18n="SettingsBtnPruneAuditNow"></button>
+                <button type="button" class="tool-btn" id="toolDbRepairBtn" data-i18n="SettingsBtnStartRepairNow"></button>
+                <button type="button" class="tool-btn" id="toolReclaimWriterBtn" data-i18n="LibraryReclaimWriter"></button>
               </div>
               <div class="inline-status hidden" id="toolDbStatus"></div>
             </div>
@@ -487,8 +487,8 @@
 
           <div class="card">
             <div class="card-head card-head-row">
-              <span data-i18n="ToolCardSyncFolders"></span>
-              <button type="button" class="tool-btn" id="toolSyncFoldersScanBtn" data-i18n="BtnScanSyncFolders"></button>
+              <span data-i18n="SettingsCardToolSyncFolderTitle"></span>
+              <button type="button" class="tool-btn" id="toolSyncFoldersScanBtn" data-i18n="SettingsBtnSyncScan"></button>
             </div>
             <div class="card-body stack">
               <div class="inline-status hidden" id="toolSyncFoldersStatus"></div>
@@ -511,14 +511,14 @@
                   </div>
                 </div>
                 <div class="field-group">
-                  <label for="newPassword" data-i18n="FieldNewPassword"></label>
+                  <label for="newPassword" data-i18n="AppLockLabelNewPassword"></label>
                   <div class="pwd-wrap">
                     <input id="newPassword" type="password" class="field-input" autocomplete="new-password" minlength="8" required />
                     <button type="button" class="pwd-toggle" data-pwd-target="newPassword" aria-label="Show password"></button>
                   </div>
                 </div>
                 <div class="field-group">
-                  <label for="confirmNewPassword" data-i18n="SetupConfirmPassword"></label>
+                  <label for="confirmNewPassword" data-i18n="AppLockLabelConfirmPassword"></label>
                   <div class="pwd-wrap">
                     <input id="confirmNewPassword" type="password" class="field-input" autocomplete="new-password" minlength="8" required />
                     <button type="button" class="pwd-toggle" data-pwd-target="confirmNewPassword" aria-label="Show password"></button>
@@ -533,7 +533,7 @@
           </div>
 
           <div class="card hidden" id="vaultSecurityCard">
-            <div class="card-head" data-i18n="VaultCardTitle"></div>
+            <div class="card-head" data-i18n="SecurityCardAppLock"></div>
             <div class="card-body stack" id="vaultSecurityBody"></div>
           </div>
 
@@ -578,16 +578,16 @@
             <div class="card-body stack">
               <table class="kv-table">
                 <tr><th data-i18n="FieldVersion"></th><td class="mono" id="aboutVersion">—</td></tr>
-                <tr><th data-i18n="FieldLatestVersion"></th><td class="mono" id="aboutLatestStatus">—</td></tr>
+                <tr><th data-i18n="UpdateLatestVersion"></th><td class="mono" id="aboutLatestStatus">—</td></tr>
                 <tr><th data-i18n="FieldBindMode"></th><td class="mono" id="aboutBindMode">—</td></tr>
                 <tr><th data-i18n="FieldPort"></th><td class="mono" id="aboutPort">—</td></tr>
                 <tr><th data-i18n="AboutReleasesLabel"></th><td>
                   <div class="action-row">
                     <a id="aboutReleasesLink" href="#" target="_blank" rel="noopener noreferrer" data-i18n="AboutReleasesLink"></a>
                     <a id="aboutGithubLink" href="#" target="_blank" rel="noopener noreferrer" data-i18n="AboutGithubLink"></a>
-                    <a id="aboutWebsiteLink" href="#" target="_blank" rel="noopener noreferrer" data-i18n="AboutWebsiteLink"></a>
-                    <a id="aboutLicenseLink" href="#" target="_blank" rel="noopener noreferrer" data-i18n="AboutLicenseLink"></a>
-                    <a id="aboutAckLink" href="#" target="_blank" rel="noopener noreferrer" data-i18n="AboutAckLink"></a>
+                    <a id="aboutWebsiteLink" href="#" target="_blank" rel="noopener noreferrer" data-i18n="AboutBtnWebsite"></a>
+                    <a id="aboutLicenseLink" href="#" target="_blank" rel="noopener noreferrer" data-i18n="AboutBtnLicense"></a>
+                    <a id="aboutAckLink" href="#" target="_blank" rel="noopener noreferrer" data-i18n="AboutBtnAcknowledgements"></a>
                   </div>
                 </td></tr>
               </table>
