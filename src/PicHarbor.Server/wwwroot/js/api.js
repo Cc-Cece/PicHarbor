@@ -307,7 +307,12 @@ export const serverApi = {
   revokeToken: (id) => apiFetch(`/api/server/tokens/${encodeURIComponent(id)}`, { method: "DELETE" }),
   setAutostart: (enabled) => apiFetch("/api/server/autostart", { method: "POST", body: { enabled } }),
   rollbackAutostart: () => apiFetch("/api/server/autostart/rollback", { method: "POST" }),
-  triggerBackup: (scope, libraryId = null) => apiFetch("/api/backup/trigger", { method: "POST", body: { scope, libraryId } })
+  triggerBackup: (scope, libraryId = null) => apiFetch("/api/backup/trigger", { method: "POST", body: { scope, libraryId } }),
+  getUpdateStatus: () => apiFetch("/api/server/update/status"),
+  checkUpdate: () => apiFetch("/api/server/update/check", { method: "POST" }),
+  downloadUpdate: () => apiFetch("/api/server/update/download", { method: "POST" }),
+  installUpdate: () => apiFetch("/api/server/update/install", { method: "POST" }),
+  skipUpdate: (version) => apiFetch("/api/server/update/skip", { method: "POST", body: { version } })
 };
 
 export const deviceIdentityApi = {

@@ -2304,7 +2304,22 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 }
 
 .nav-tab {
+  position: relative;
   transition: background 120ms var(--ease-middle), color 120ms var(--ease-middle);
+}
+.side-item {
+  position: relative;
+}
+.has-update-badge::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--danger, #ef4444);
+  box-shadow: 0 0 0 2px var(--panel-bg);
 }
 .nav-tab:hover:not(.active) {
   transition-duration: 90ms;

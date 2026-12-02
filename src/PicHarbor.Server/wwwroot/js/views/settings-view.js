@@ -6,6 +6,7 @@ import { openFolderBrowserModal } from "../components/folder-browser-modal.js";
 import { showToast } from "../components/modal-stack.js";
 import { createLoadingOverlay } from "../components/loading-indicator.js";
 import { createRemoteMoreController } from "../components/remote-more.js";
+import { createServerUpdateController } from "../components/server-update-card.js";
 import { initServerSettingsPanel } from "./server-settings-panel.js";
 import {
   getVaultStatus,
@@ -96,6 +97,7 @@ export function initSettingsView() {
   if (aboutLicenseLink) aboutLicenseLink.href = "https://github.com/Cc-Cece/PicHarbor/blob/main/LICENSE";
   if (aboutAckLink) aboutAckLink.href = "https://github.com/Cc-Cece/PicHarbor#acknowledgements";
 
+  const serverUpdateController = createServerUpdateController(document.getElementById("settingsServerUpdateCard"));
   const moreController = createRemoteMoreController(document.getElementById("settingsMoreContainer"));
   const serverPanel = initServerSettingsPanel();
 
@@ -1130,6 +1132,7 @@ export function initSettingsView() {
     } else if (store.settingsSubTab === "security") {
       refreshVaultStatus({ promptIfLocked: false }).catch(() => {});
     } else if (store.settingsSubTab === "more") {
+      serverUpdateController.refreshStatus();
       moreController.ensureLoaded();
     } else if (store.settingsSubTab === "server") {
       serverPanel.reload();
@@ -1144,6 +1147,12 @@ export function initSettingsView() {
   store.on("auth", () => {
     renderSubNav();
     refreshActiveSubTabData();
+    if (store.authenticated) {
+      serverUpdateController.refreshStatus();
+      setTimeout(() => {
+        if (store.authenticated) serverUpdateController.refreshStatus();
+      }, 4500);
+    }
   });
   onVaultStatusChange(renderVaultSecurityCard);
   store.on("root", () => {
@@ -1176,6 +1185,7 @@ export function initSettingsView() {
     renderPreferences();
     renderLangAndTheme();
     renderVaultSecurityCard();
+    serverUpdateController.render();
   });
 
   renderSubNav();

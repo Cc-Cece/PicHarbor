@@ -53,7 +53,8 @@ public sealed record ServerOnlySettings(
     string WatchFolderSubdirMode = "flatten",
     string WatchFolderSourcePolicy = "delete",
     bool AutostartEnabled = false,
-    List<PersistedApiToken>? ApiTokens = null);
+    List<PersistedApiToken>? ApiTokens = null,
+    string? SkippedUpdateVersion = null);
 
 public sealed record PersistedServerSettings(
     string? PasswordHash = null,

@@ -297,6 +297,28 @@ public static class ServerFeaturesEndpoints
                 inbox = importResult
             });
         });
+
+        app.MapGet("/api/server/update/status", (ServerSelfUpdateService updateService) =>
+            Results.Ok(updateService.GetStatus()));
+
+        app.MapPost("/api/server/update/check", async (ServerSelfUpdateService updateService, CancellationToken ct) =>
+            Results.Ok(await updateService.CheckAsync(isAuto: false, ct).ConfigureAwait(false)));
+
+        app.MapPost("/api/server/update/download", async (ServerSelfUpdateService updateService, CancellationToken ct) =>
+            Results.Ok(await updateService.StartDownloadAsync(ct).ConfigureAwait(false)));
+
+        app.MapPost("/api/server/update/install", (ServerSelfUpdateService updateService) =>
+        {
+            (bool ok, string? errCode, string? msg, ServerUpdateStatusDto status) = updateService.ApplyAndRestart();
+            if (!ok)
+            {
+                return ApiError.Result(StatusCodes.Status400BadRequest, errCode ?? "UPDATE_INSTALL_FAILED", msg ?? "Update install failed.");
+            }
+            return Results.Ok(new { restarting = true, message = msg, status });
+        });
+
+        app.MapPost("/api/server/update/skip", (SkipServerUpdateRequest? body, ServerSelfUpdateService updateService) =>
+            Results.Ok(updateService.SkipVersion(body?.Version)));
     }
 
     public sealed record UpdateServerOnlySettingsRequest(
@@ -314,4 +336,5 @@ public static class ServerFeaturesEndpoints
     public sealed record CreateApiTokenRequest(string? Name = null);
     public sealed record SetAutostartRequest(bool Enabled);
     public sealed record TriggerBackupRequest(string? Scope = "inbox", string? LibraryId = null);
+    public sealed record SkipServerUpdateRequest(string? Version = null);
 }

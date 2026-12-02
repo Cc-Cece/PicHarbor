@@ -40,6 +40,9 @@ public static class PicHarborServerApp
 
         builder.Services.AddSingleton(options);
         builder.Services.AddSingleton<ServerSettingsStore>();
+        builder.Services.AddSingleton(new ServerUpdateEnvironment(StartupArgs: args));
+        builder.Services.AddSingleton<ServerSelfUpdateService>();
+        builder.Services.AddHostedService<ServerUpdateStartupHostedService>();
         builder.Services.AddSingleton<ApiTokenService>();
         builder.Services.AddSingleton<UnlockSessionLeaseStore>();
         builder.Services.AddHostedService<VaultLeaseReaperService>();
