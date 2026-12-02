@@ -162,36 +162,35 @@ WPF 应用锁（Vault）通过 `AclEngine` 收回用户 ACE 后，.NET 的 `File
 
 ---
 
-## 八、无头登录小工具 Windows 原生原型（`tools/login-helper/windows/`）
+## 八、无头登录小工具三端原生实现（`tools/login-helper/`）
 
-用于无头/远端服务器部署场景：用户将独立的轻量 `.exe` 下载到本机 Windows 桌面运行，通过内置 WebView2 完成 Google 登录并获取一次性 `oauth_token`，再粘贴回 PicHarbor 服务器的 Google 同步设置页。
+用于无头/远端服务器部署场景：用户将对应操作系统的独立轻量小工具下载到本机桌面运行，通过系统原生 WebView 完成 Google 登录并获取一次性 `oauth_token`，再粘贴回 PicHarbor 服务器的 Google 同步设置页。三端源码均独立于 `PicHarbor.sln`，不影响主解决方案构建。
 
-### 1. 代码位置与产物
-- 源码与脚本：`tools/login-helper/windows/`（未加入 `PicHarbor.sln`，不影响主解决方案构建）：
-  - `tools/login-helper/windows/main.cpp`：单文件 Win32/C++20 + WebView2 COM 实现。
-  - `tools/login-helper/windows/build.ps1`：一键构建脚本（自动定位本机 VS/MSVC，优先复用本地 NuGet 缓存的 `Microsoft.Web.WebView2 1.0.4258.31`，缺失时通过代理 `http://127.0.0.1:7890` 拉取）。
-  - `tools/login-helper/windows/.gitignore`：忽略本地编译产物（`dist/`、`build/`、`.cache/` 等）。
-- 构建产物：`tools/login-helper/windows/dist/picharbor-login-helper.exe`
-  - **单文件体积**：**217,088 字节（212.0 KB）**（静态链接 CRT `/MT` + `WebView2LoaderStatic.lib`，`dumpbin /dependents` 仅依赖 `USER32/GDI32/ole32/SHELL32/ADVAPI32/KERNEL32` 6 个系统 DLL，无需 .NET 或 VC++ 运行库）。
+### 1. 三端位置、技术栈、依赖与体积
+| 平台 | 源码目录 | 技术栈 | 系统依赖 | 产物与体积 |
+| --- | --- | --- | --- | --- |
+| **Windows** | `tools/login-helper/windows/` | Win32 C++20 + WebView2 COM（`/MT` 静态 CRT + `WebView2LoaderStatic.lib`） | 系统 Microsoft Edge WebView2 Evergreen 运行时（仅依赖 6 个 Windows 系统 DLL） | `dist/picharbor-login-helper.exe` — 本机实测 **217,088 字节（212.0 KB）** |
+| **macOS** | `tools/login-helper/macos/` | Swift + Cocoa + `WKWebView` + `WKHTTPCookieStore`（ad-hoc 签名 `.app`） | macOS 12+ 系统内置框架（无第三方依赖；`--proxy` 需 macOS 14+） | `dist/PicHarborLoginHelper.app` — 预期 < 500 KB（待 GitHub Actions `macos-latest` 构建报告实测字节数） |
+| **Linux** | `tools/login-helper/linux/` | C11 + GTK3 + WebKit2GTK（`WebKitCookieManager`） | 系统运行时 `libwebkit2gtk-4.1`（或 `libwebkit2gtk-4.0`）与 `libgtk-3` | `dist/picharbor-login-helper` — 预期 < 100 KB（待 GitHub Actions `ubuntu-latest` 构建报告实测字节数） |
 
-### 2. 构建方式
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File tools\login-helper\windows\build.ps1
-```
-可选参数：`-Arch x64|arm64`、`-WebView2Version 1.0.4258.31`、`-Proxy http://127.0.0.1:7890`、`-OutDir <path>`。
-
-### 3. 使用流程与行为
-- 双击运行（GUI 子系统 `/SUBSYSTEM:WINDOWS`，无控制台黑窗），或命令行传入代理：`picharbor-login-helper.exe --proxy http://127.0.0.1:7890`。
-- 窗口按当前鼠标所在屏幕工作区 **48% × 84%** 比例居中打开（支持 `PerMonitorV2` 高 DPI 钳制），加载 `https://accounts.google.com/EmbeddedSetup`，自动移除 UA 中的 `WebView2/...` 标记，并通过事件监听 + 1 秒轮询捕获 `oauth_token`。
-- **登录成功后**：
-  - 窗口内切换为结果页，在只读文本框中展示 `oauth_token`，并提示令牌为一次性且有时效限制；
+### 2. 三端统一行为
+- **登录流程**：启动后按当前屏幕工作区 **48% × 84%** 比例居中打开（支持高 DPI 钳制，最小 `560×660`、最大 `1100×1050` 逻辑像素），打开 `https://accounts.google.com/EmbeddedSetup`，支持可选 `--proxy <url>` 参数，使用干净桌面浏览器 UA（Windows 移除 `WebView2/...`，macOS/Linux 使用标准 Safari 桌面 UA），通过导航/响应头监听 + 1 秒 Cookie 轮询捕获 `oauth_token`。
+- **结果页与安全策略**：
+  - 登录成功后在窗口内切换为结果页，以只读文本框展示 `oauth_token`，并提示令牌为一次性凭证且有时效限制；
   - **默认不写盘**、不写日志；
-  - 提供「复制令牌」按钮（带重试复制与成功/失败反馈）与「保存到文件」按钮（用户主动点击后才覆盖保存至 exe 同目录的 `picharbor-token.txt`，并在页面展示完整保存路径与成功/失败状态）；
-  - **窗口仅由用户点击右上角关闭按钮退出**：复制与保存按钮均不关闭窗口；退出时自动清理 `%TEMP%\PicHarbor-LoginHelper-*` 临时用户数据目录。
+  - 提供「复制令牌」按钮（带成功/失败反馈）与「保存到文件」按钮（用户点击后才以 `0600` / 覆盖写入同目录 `picharbor-token.txt`；macOS/Linux 在同目录不可写时自动回退至用户主目录 `~/picharbor-token.txt` 并在页面展示实际路径）；
+  - **窗口仅由用户点击关闭按钮退出**：复制与保存按钮均不关闭窗口；退出时自动清理临时用户数据目录（macOS 使用 `WKWebsiteDataStore.nonPersistent()` 并清理临时目录，Windows/Linux 递归删除各自临时目录）。
 
-### 4. 已知限制
-- 仅支持 Windows（依赖系统级 Microsoft Edge WebView2 Evergreen 运行时；缺失时弹窗提示安装）。
-- 目前仅作为独立原型位于 `tools/login-helper/windows/`，尚未接入打包脚本自动随 Server 发行包分发；macOS / Linux 独立桌面小工具留待后续阶段。
+### 3. 本地构建与 CI 工作流
+- **Windows**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools\login-helper\windows\build.ps1`
+- **macOS**：`bash tools/login-helper/macos/build.sh`
+- **Linux**：安装 `libwebkit2gtk-4.1-dev`（或 `libwebkit2gtk-4.0-dev`）与 `pkg-config` 后运行 `bash tools/login-helper/linux/build.sh`
+- **GitHub Actions**：新增 `.github/workflows/login-helper.yml`，在 `windows-latest` / `macos-latest` / `ubuntu-latest` 三端分别构建、校验体积 < 5 MB、输出字节数摘要、在 Linux 上通过 `xvfb-run` 执行窗口启动与退出冒烟测试，并上传三端产物。
+
+### 4. 已知限制与待验证项
+- **本机验证边界**：本机为 Windows 环境，已实测编译 Windows 版（212.0 KB）并完成启动/窗口/临时目录清理冒烟；macOS 与 Linux 的编译体积与 `xvfb` 冒烟需推送触发 `.github/workflows/login-helper.yml` 后查看 CI 结果。
+- **真人登录验证**：三端完整 Google 账号登录、复制、保存到文件与关窗流程需由人工在对应桌面环境实测（不输入真实账号到自动化脚本）。
+- **分发集成**：目前三端小工具位于 `tools/login-helper/` 独立目录，尚未接入主打包脚本自动随 Server 发行包分发。
 
 
 

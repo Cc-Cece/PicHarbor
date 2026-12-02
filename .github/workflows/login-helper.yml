@@ -1,0 +1,144 @@
+name: Login Helper (Windows / macOS / Linux)
+
+on:
+  push:
+    branches: [main, refactor/appservices-stage1]
+    paths:
+      - 'tools/login-helper/**'
+      - '.github/workflows/login-helper.yml'
+  pull_request:
+    paths:
+      - 'tools/login-helper/**'
+      - '.github/workflows/login-helper.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-windows:
+    name: login-helper (windows-x64)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build Windows native login helper
+        shell: pwsh
+        run: |
+          & tools/login-helper/windows/build.ps1 -Proxy ""
+          $item = Get-Item tools/login-helper/windows/dist/picharbor-login-helper.exe
+          $bytes = $item.Length
+          $kb = [Math]::Round($bytes / 1KB, 1)
+          Write-Host "Windows binary size: $bytes bytes ($kb KB)"
+          "### Windows (x64)`n- File: ``picharbor-login-helper.exe```n- Size: **$bytes bytes ($kb KB)**" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          if ($bytes -ge 5MB) {
+            throw "Binary exceeds 5 MB limit: $bytes bytes"
+          }
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: picharbor-login-helper-windows-x64
+          path: tools/login-helper/windows/dist/picharbor-login-helper.exe
+          if-no-files-found: error
+
+  build-macos:
+    name: login-helper (macos)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build macOS native login helper (.app)
+        run: |
+          chmod +x tools/login-helper/macos/build.sh
+          bash tools/login-helper/macos/build.sh
+          codesign --verify --deep --strict --verbose=2 tools/login-helper/macos/dist/PicHarborLoginHelper.app
+          BIN_BYTES=$(stat -f%z tools/login-helper/macos/dist/PicHarborLoginHelper.app/Contents/MacOS/PicHarborLoginHelper)
+          APP_KB=$(du -sk tools/login-helper/macos/dist/PicHarborLoginHelper.app | awk '{print $1}')
+          echo "macOS binary size: $BIN_BYTES bytes, bundle size: ${APP_KB} KB"
+          {
+            echo "### macOS"
+            echo "- Bundle: \`PicHarborLoginHelper.app\`"
+            echo "- Executable size: **${BIN_BYTES} bytes**"
+            echo "- Bundle size: **${APP_KB} KB**"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$BIN_BYTES" -ge 5242880 ]; then
+            echo "Binary exceeds 5 MB limit: $BIN_BYTES bytes" >&2
+            exit 1
+          fi
+          ditto -c -k --sequesterRsrc --keepParent \
+            tools/login-helper/macos/dist/PicHarborLoginHelper.app \
+            tools/login-helper/macos/dist/PicHarborLoginHelper-macos.zip
+
+      - name: Upload macOS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: picharbor-login-helper-macos
+          path: tools/login-helper/macos/dist/PicHarborLoginHelper-macos.zip
+          if-no-files-found: error
+
+  build-linux:
+    name: login-helper (linux-x64)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install WebKitGTK and xvfb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            pkg-config \
+            xvfb \
+            xdotool
+
+      - name: Build Linux native login helper
+        run: |
+          chmod +x tools/login-helper/linux/build.sh
+          bash tools/login-helper/linux/build.sh
+          BYTES=$(stat -c%s tools/login-helper/linux/dist/picharbor-login-helper)
+          KB=$(awk "BEGIN { printf \"%.1f\", $BYTES / 1024 }")
+          echo "Linux binary size: $BYTES bytes (${KB} KB)"
+          {
+            echo "### Linux (x64)"
+            echo "- File: \`picharbor-login-helper\`"
+            echo "- Size: **${BYTES} bytes (${KB} KB)**"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$BYTES" -ge 5242880 ]; then
+            echo "Binary exceeds 5 MB limit: $BYTES bytes" >&2
+            exit 1
+          fi
+
+      - name: Smoke-test launch under xvfb
+        run: |
+          xvfb-run -a -s "-screen 0 1280x900x24" bash -c '
+            ./tools/login-helper/linux/dist/picharbor-login-helper &
+            PID=$!
+            sleep 3
+            if ! kill -0 "$PID" 2>/dev/null; then
+              echo "Process exited prematurely" >&2
+              exit 1
+            fi
+            WIN_ID=$(xdotool search --name "PicHarbor - Google Sign-in" | head -n 1 || true)
+            echo "Detected window id: ${WIN_ID:-none}"
+            if [ -n "$WIN_ID" ]; then
+              xdotool windowclose "$WIN_ID" || kill "$PID"
+            else
+              kill "$PID"
+            fi
+            wait "$PID" || true
+          '
+          sleep 1
+          LEFT=$(find /tmp -maxdepth 1 -type d -name "picharbor-login-helper-*" | wc -l)
+          echo "Remaining temp dirs after exit: $LEFT"
+
+      - name: Upload Linux artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: picharbor-login-helper-linux-x64
+          path: tools/login-helper/linux/dist/picharbor-login-helper
+          if-no-files-found: error
