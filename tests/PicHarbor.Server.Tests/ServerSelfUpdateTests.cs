@@ -320,4 +320,119 @@ public sealed class ServerSelfUpdateTests : IDisposable
         Assert.False(ok);
         Assert.Equal("UPDATE_DEV_BUILD_UNSUPPORTED", errCode);
     }
+
+    [Fact]
+    public void ServerSemVer_OrdersPrereleaseAndStableCorrectly()
+    {
+        string[] ordered = ["2.8.0-alpha1", "2.8.0-alpha2", "2.8.0-alpha10", "2.8.0-beta1", "2.8.0-rc1", "2.8.0", "2.8.1-alpha1"];
+        for (int i = 0; i < ordered.Length - 1; i++)
+        {
+            ServerSemVer a = ServerSemVer.TryParse(ordered[i])!;
+            ServerSemVer b = ServerSemVer.TryParse(ordered[i + 1])!;
+            Assert.True(a.CompareTo(b) < 0, $"Expected {ordered[i]} < {ordered[i + 1]}");
+            Assert.True(b.CompareTo(a) > 0, $"Expected {ordered[i + 1]} > {ordered[i]}");
+        }
+
+        ServerSemVer withMeta = ServerSemVer.TryParse("v2.8.0-alpha1+g1234567")!;
+        ServerSemVer plain = ServerSemVer.TryParse("2.8.0-alpha1")!;
+        Assert.Equal(0, withMeta.CompareTo(plain));
+        Assert.True(withMeta.IsPrerelease);
+        Assert.Equal("2.8.0-alpha1", withMeta.Normalized);
+    }
+
+    [Fact]
+    public async Task PrereleaseChannel_AlphaReceivesAlpha2AndStable_WhileStableIgnoresPrerelease()
+    {
+        string prereleaseOnlyJson = JsonSerializer.Serialize(new[]
+        {
+            new
+            {
+                tag_name = "v2.8.0-alpha2",
+                draft = false,
+                prerelease = true,
+                html_url = "https://github.com/Cc-Cece/PicHarbor/releases/tag/v2.8.0-alpha2",
+                assets = new[]
+                {
+                    new { name = "PicHarbor.Server-win-x64.exe", size = 4096L, browser_download_url = "https://github.com/Cc-Cece/PicHarbor/releases/download/v2.8.0-alpha2/PicHarbor.Server-win-x64.exe" },
+                    new { name = "PicHarbor.Server-win-x64.exe.sha256", size = 95L, browser_download_url = "https://github.com/Cc-Cece/PicHarbor/releases/download/v2.8.0-alpha2/PicHarbor.Server-win-x64.exe.sha256" }
+                }
+            }
+        });
+
+        // 1. Stable user (2.7.1) ignores prerelease v2.8.0-alpha2
+        var (opts1, store1) = CreateSettingsStore();
+        var stableSvc = new ServerSelfUpdateService(opts1, store1, new ServerUpdateEnvironment(
+            CurrentRidOverride: "win-x64",
+            CurrentVersionOverride: "2.7.1",
+            IsPackagedOverride: true,
+            EnableStartupAutoCheck: false,
+            MessageHandlerFactory: () => new StubHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(prereleaseOnlyJson, Encoding.UTF8, "application/json")
+            })));
+        ServerUpdateStatusDto stableCheck = await stableSvc.CheckAsync(isAuto: false, TestContext.Current.CancellationToken);
+        Assert.Equal("up_to_date", stableCheck.Status);
+        Assert.False(stableCheck.HasUpdate);
+        Assert.False(stableCheck.ServerPublished);
+
+        // 2. Alpha1 user (2.8.0-alpha1) receives v2.8.0-alpha2
+        var (opts2, store2) = CreateSettingsStore();
+        var alpha1Svc = new ServerSelfUpdateService(opts2, store2, new ServerUpdateEnvironment(
+            CurrentRidOverride: "win-x64",
+            CurrentVersionOverride: "2.8.0-alpha1",
+            IsPackagedOverride: true,
+            EnableStartupAutoCheck: false,
+            MessageHandlerFactory: () => new StubHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(prereleaseOnlyJson, Encoding.UTF8, "application/json")
+            })));
+        ServerUpdateStatusDto alpha1Check = await alpha1Svc.CheckAsync(isAuto: false, TestContext.Current.CancellationToken);
+        Assert.Equal("update_available", alpha1Check.Status);
+        Assert.True(alpha1Check.HasUpdate);
+        Assert.True(alpha1Check.ShowBadge);
+        Assert.Equal("2.8.0-alpha2", alpha1Check.LatestVersion);
+
+        // 3. Alpha2 user (2.8.0-alpha2) receives stable v2.8.0
+        string withStableJson = JsonSerializer.Serialize(new object[]
+        {
+            new
+            {
+                tag_name = "v2.8.0",
+                draft = false,
+                prerelease = false,
+                html_url = "https://github.com/Cc-Cece/PicHarbor/releases/tag/v2.8.0",
+                assets = new[]
+                {
+                    new { name = "PicHarbor.Server-win-x64.exe", size = 4096L, browser_download_url = "https://github.com/Cc-Cece/PicHarbor/releases/download/v2.8.0/PicHarbor.Server-win-x64.exe" },
+                    new { name = "PicHarbor.Server-win-x64.exe.sha256", size = 95L, browser_download_url = "https://github.com/Cc-Cece/PicHarbor/releases/download/v2.8.0/PicHarbor.Server-win-x64.exe.sha256" }
+                }
+            },
+            new
+            {
+                tag_name = "v2.8.0-alpha2",
+                draft = false,
+                prerelease = true,
+                html_url = "https://github.com/Cc-Cece/PicHarbor/releases/tag/v2.8.0-alpha2",
+                assets = new[]
+                {
+                    new { name = "PicHarbor.Server-win-x64.exe", size = 4096L, browser_download_url = "https://github.com/Cc-Cece/PicHarbor/releases/download/v2.8.0-alpha2/PicHarbor.Server-win-x64.exe" },
+                    new { name = "PicHarbor.Server-win-x64.exe.sha256", size = 95L, browser_download_url = "https://github.com/Cc-Cece/PicHarbor/releases/download/v2.8.0-alpha2/PicHarbor.Server-win-x64.exe.sha256" }
+                }
+            }
+        });
+        var (opts3, store3) = CreateSettingsStore();
+        var alpha2Svc = new ServerSelfUpdateService(opts3, store3, new ServerUpdateEnvironment(
+            CurrentRidOverride: "win-x64",
+            CurrentVersionOverride: "2.8.0-alpha2",
+            IsPackagedOverride: true,
+            EnableStartupAutoCheck: false,
+            MessageHandlerFactory: () => new StubHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(withStableJson, Encoding.UTF8, "application/json")
+            })));
+        ServerUpdateStatusDto alpha2Check = await alpha2Svc.CheckAsync(isAuto: false, TestContext.Current.CancellationToken);
+        Assert.Equal("update_available", alpha2Check.Status);
+        Assert.True(alpha2Check.HasUpdate);
+        Assert.Equal("2.8.0", alpha2Check.LatestVersion);
+    }
 }

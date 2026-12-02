@@ -116,8 +116,15 @@ jobs:
           cd release-assets
           cat *.sha256 > PicHarbor-Desktop-CLI-SHA256SUMS.txt
           TAG="${GITHUB_REF_NAME}"
+          PRERELEASE_FLAG=()
+          if [[ "$TAG" == *-* ]]; then
+            PRERELEASE_FLAG=(--prerelease)
+          fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" * --clobber
+            if [[ "$TAG" == *-* ]]; then
+              gh release edit "$TAG" --prerelease
+            fi
           else
-            gh release create "$TAG" * --title "$TAG" --notes "PicHarbor $TAG: Windows Desktop GUI (win-x64) + 5-platform single-file CLI (win-x64, linux-x64, linux-arm64, osx-x64, osx-arm64)." --verify-tag
+            gh release create "$TAG" * --title "$TAG" --notes "PicHarbor $TAG: Windows Desktop GUI (win-x64) + 5-platform single-file CLI (win-x64, linux-x64, linux-arm64, osx-x64, osx-arm64)." --verify-tag "${PRERELEASE_FLAG[@]}"
           fi

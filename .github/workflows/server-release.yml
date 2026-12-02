@@ -161,8 +161,15 @@ jobs:
           cd dist-server
           cat *.sha256 > PicHarbor.Server-SHA256SUMS.txt
           TAG="${GITHUB_REF_NAME}"
+          PRERELEASE_FLAG=()
+          if [[ "$TAG" == *-* ]]; then
+            PRERELEASE_FLAG=(--prerelease)
+          fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" PicHarbor.Server-* --clobber
+            if [[ "$TAG" == *-* ]]; then
+              gh release edit "$TAG" --prerelease
+            fi
           else
-            gh release create "$TAG" PicHarbor.Server-* --title "$TAG" --notes "PicHarbor Server 5-platform true single-file binaries for $TAG." --verify-tag
+            gh release create "$TAG" PicHarbor.Server-* --title "$TAG" --notes "PicHarbor Server 5-platform true single-file binaries for $TAG." --verify-tag "${PRERELEASE_FLAG[@]}"
           fi

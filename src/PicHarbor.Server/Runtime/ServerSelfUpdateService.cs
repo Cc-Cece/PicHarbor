@@ -25,14 +25,87 @@ public sealed record ServerUpdateEnvironment(
     Action<string, IReadOnlyList<string>>? ProcessStarter = null,
     Action? ShutdownTrigger = null);
 
+public sealed record ServerSemVer(Version Core, string? Prerelease) : IComparable<ServerSemVer>
+{
+    public bool IsPrerelease => !string.IsNullOrEmpty(Prerelease);
+
+    public string Normalized =>
+        IsPrerelease ? $"{Core.ToString(3)}-{Prerelease}" : Core.ToString(3);
+
+    public static ServerSemVer? TryParse(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        string trimmed = value.Trim();
+        int plusIdx = trimmed.IndexOf('+');
+        if (plusIdx >= 0) trimmed = trimmed[..plusIdx];
+
+        Match m = Regex.Match(
+            trimmed,
+            @"^v?(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?$",
+            RegexOptions.CultureInvariant);
+        if (!m.Success) return null;
+
+        string numeric = string.Join(".", Enumerable.Range(1, 4)
+            .Select(i => m.Groups[i].Success ? m.Groups[i].Value : "0"));
+        if (!Version.TryParse(numeric, out Version? core)) return null;
+
+        string? pre = m.Groups[5].Success ? m.Groups[5].Value : null;
+        return new ServerSemVer(core, pre);
+    }
+
+    public int CompareTo(ServerSemVer? other)
+    {
+        if (other is null) return 1;
+        int coreCmp = Core.CompareTo(other.Core);
+        if (coreCmp != 0) return coreCmp;
+
+        if (!IsPrerelease && !other.IsPrerelease) return 0;
+        if (IsPrerelease && !other.IsPrerelease) return -1; // prerelease < stable
+        if (!IsPrerelease && other.IsPrerelease) return 1;
+
+        string[] aParts = Prerelease!.Split('.');
+        string[] bParts = other.Prerelease!.Split('.');
+        int len = Math.Min(aParts.Length, bParts.Length);
+        for (int i = 0; i < len; i++)
+        {
+            int c = CompareIdentifier(aParts[i], bParts[i]);
+            if (c != 0) return c;
+        }
+        return aParts.Length.CompareTo(bParts.Length);
+    }
+
+    private static int CompareIdentifier(string a, string b)
+    {
+        if (int.TryParse(a, out int ai) && int.TryParse(b, out int bi))
+        {
+            return ai.CompareTo(bi);
+        }
+
+        Match am = Regex.Match(a, @"^([A-Za-z]+)(\d+)$");
+        Match bm = Regex.Match(b, @"^([A-Za-z]+)(\d+)$");
+        if (am.Success && bm.Success)
+        {
+            int prefixCmp = StringComparer.OrdinalIgnoreCase.Compare(am.Groups[1].Value, bm.Groups[1].Value);
+            if (prefixCmp != 0) return prefixCmp;
+            if (int.TryParse(am.Groups[2].Value, out int an) && int.TryParse(bm.Groups[2].Value, out int bn))
+            {
+                return an.CompareTo(bn);
+            }
+        }
+
+        return StringComparer.OrdinalIgnoreCase.Compare(a, b);
+    }
+}
+
 public sealed record ServerReleaseCandidate(
     string Tag,
-    Version Version,
+    ServerSemVer SemVer,
     string AssetName,
     Uri DownloadUrl,
     Uri ChecksumUrl,
     long AssetSize,
-    string ReleasePageUrl);
+    string ReleasePageUrl,
+    bool IsPrerelease = false);
 
 public sealed record ServerUpdateStatusDto(
     string CurrentVersion,
@@ -112,9 +185,18 @@ public sealed class ServerSelfUpdateService
     public string CurrentRid => env.CurrentRidOverride ?? ResolveCurrentRid();
 
     public string CurrentVersionString =>
-        env.CurrentVersionOverride
-        ?? Assembly.GetExecutingAssembly().GetName().Version?.ToString(3)
-        ?? "0.0.0";
+        env.CurrentVersionOverride ?? ResolveAssemblyVersionString();
+
+    public static string ResolveAssemblyVersionString()
+    {
+        Assembly asm = Assembly.GetExecutingAssembly();
+        string? infoVer = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        if (ServerSemVer.TryParse(infoVer) is { } parsedInfo)
+        {
+            return parsedInfo.Normalized;
+        }
+        return asm.GetName().Version?.ToString(3) ?? "0.0.0";
+    }
 
     public string ExecutablePath => env.ExecutablePathOverride ?? Environment.ProcessPath ?? "";
 
@@ -202,7 +284,12 @@ public sealed class ServerSelfUpdateService
 
             string jsonText = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             using JsonDocument doc = JsonDocument.Parse(jsonText);
-            ServerReleaseCandidate? found = FindLatestServerRelease(doc.RootElement, expectedAsset, env.AllowCustomDownloadOrigin);
+            bool includePrerelease = ServerSemVer.TryParse(CurrentVersionString)?.IsPrerelease == true;
+            ServerReleaseCandidate? found = FindLatestServerRelease(
+                doc.RootElement,
+                expectedAsset,
+                env.AllowCustomDownloadOrigin,
+                includePrerelease);
 
             lock (sync)
             {
@@ -264,8 +351,8 @@ public sealed class ServerSelfUpdateService
             }
         }
 
-        Version? curVer = UpdatePolicy.ParseVersion(CurrentVersionString, stableOnly: false);
-        if (candidate is null || curVer is null || candidate.Version <= curVer)
+        ServerSemVer? curVer = ServerSemVer.TryParse(CurrentVersionString);
+        if (candidate is null || curVer is null || candidate.SemVer.CompareTo(curVer) <= 0)
         {
             lock (sync)
             {
@@ -479,7 +566,8 @@ public sealed class ServerSelfUpdateService
     public static ServerReleaseCandidate? FindLatestServerRelease(
         JsonElement root,
         string expectedAssetName,
-        bool allowCustomDownloadOrigin = false)
+        bool allowCustomDownloadOrigin = false,
+        bool includePrerelease = false)
     {
         IEnumerable<JsonElement> releases = root.ValueKind == JsonValueKind.Array
             ? root.EnumerateArray()
@@ -492,11 +580,13 @@ public sealed class ServerSelfUpdateService
         {
             if (rel.ValueKind != JsonValueKind.Object) continue;
             if (rel.TryGetProperty("draft", out JsonElement draftEl) && draftEl.ValueKind == JsonValueKind.True) continue;
-            if (rel.TryGetProperty("prerelease", out JsonElement preEl) && preEl.ValueKind == JsonValueKind.True) continue;
+            bool relPrerelease = rel.TryGetProperty("prerelease", out JsonElement preEl) && preEl.ValueKind == JsonValueKind.True;
+            if (!includePrerelease && relPrerelease) continue;
 
             string? tag = rel.TryGetProperty("tag_name", out JsonElement tagEl) ? tagEl.GetString() : null;
-            Version? version = UpdatePolicy.ParseVersion(tag);
-            if (string.IsNullOrWhiteSpace(tag) || version is null) continue;
+            ServerSemVer? semVer = ServerSemVer.TryParse(tag);
+            if (string.IsNullOrWhiteSpace(tag) || semVer is null) continue;
+            if (!includePrerelease && semVer.IsPrerelease) continue;
 
             if (!rel.TryGetProperty("assets", out JsonElement assetsEl) || assetsEl.ValueKind != JsonValueKind.Array)
             {
@@ -533,8 +623,16 @@ public sealed class ServerSelfUpdateService
                 ? htmlEl.GetString()!
                 : DefaultReleasesPageUrl;
 
-            var candidate = new ServerReleaseCandidate(tag, version, expectedAssetName, exeUrl!, shaUrl!, size, releasePageUrl);
-            if (best is null || candidate.Version > best.Version)
+            var candidate = new ServerReleaseCandidate(
+                tag,
+                semVer,
+                expectedAssetName,
+                exeUrl!,
+                shaUrl!,
+                size,
+                releasePageUrl,
+                relPrerelease || semVer.IsPrerelease);
+            if (best is null || candidate.SemVer.CompareTo(best.SemVer) > 0)
             {
                 best = candidate;
             }
@@ -667,17 +765,17 @@ public sealed class ServerSelfUpdateService
             if (OperatingSystem.IsWindows())
             {
                 string? embeddedProductVer = FileVersionInfo.GetVersionInfo(tempPath).ProductVersion;
-                Version? parsedEmbedded = UpdatePolicy.ParseVersion(embeddedProductVer, stableOnly: false);
-                if (parsedEmbedded is not null && parsedEmbedded != candidate.Version)
+                ServerSemVer? parsedEmbedded = ServerSemVer.TryParse(embeddedProductVer);
+                if (parsedEmbedded is not null && parsedEmbedded.CompareTo(candidate.SemVer) != 0)
                 {
-                    throw new InvalidDataException($"Update executable version mismatch ({parsedEmbedded} != {candidate.Version}).");
+                    throw new InvalidDataException($"Update executable version mismatch ({parsedEmbedded.Normalized} != {candidate.SemVer.Normalized}).");
                 }
             }
 
             lock (sync)
             {
                 stagedPath = tempPath;
-                stagedVersion = candidate.Version.ToString(3);
+                stagedVersion = candidate.SemVer.Normalized;
                 downloadState = "ready";
                 downloadPercent = 100;
                 downloadError = null;
@@ -797,11 +895,11 @@ public sealed class ServerSelfUpdateService
     private ServerUpdateStatusDto BuildStatusLocked()
     {
         string curVerStr = CurrentVersionString;
-        Version? curVer = UpdatePolicy.ParseVersion(curVerStr, stableOnly: false);
+        ServerSemVer? curVer = ServerSemVer.TryParse(curVerStr);
         string? skipped = settingsStore.Snapshot().ServerOnly?.SkippedUpdateVersion;
 
-        bool hasUpdate = latestCandidate is not null && curVer is not null && latestCandidate.Version > curVer;
-        string? latestVerStr = latestCandidate?.Version.ToString(3);
+        bool hasUpdate = latestCandidate is not null && curVer is not null && latestCandidate.SemVer.CompareTo(curVer) > 0;
+        string? latestVerStr = latestCandidate?.SemVer.Normalized;
         bool isSkipped = hasUpdate
             && !string.IsNullOrWhiteSpace(skipped)
             && string.Equals(skipped, latestVerStr, StringComparison.OrdinalIgnoreCase);
