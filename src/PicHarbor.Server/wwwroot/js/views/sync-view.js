@@ -1160,7 +1160,7 @@ function renderAndroidSyncTab(canvas) {
     });
     actionRow.appendChild(stopBtn);
   } else {
-    const primaryRoot = store.getPrimaryRoot();
+    const primaryRoot = store.primaryRoot;
     const startBtn = document.createElement("button");
     startBtn.type = "button";
     startBtn.className = "tool-btn primary";

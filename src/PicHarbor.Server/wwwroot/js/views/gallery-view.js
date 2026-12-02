@@ -304,7 +304,7 @@ export function initGalleryView() {
 
   function renderLibrarySwitcher() {
     if (!els.libSwitcherWrap || !els.libSelect) return;
-    const roots = store.roots || [];
+    const roots = store.settings.roots || [];
     if (roots.length <= 1) {
       els.libSwitcherWrap.classList.add("hidden");
       return;
@@ -500,7 +500,7 @@ export function initGalleryView() {
         id: "ctx-reveal",
         label: t("BtnRevealInExplorer"),
         onClick: () => {
-          const root = (store.roots || []).find((r) => r.id === state.libraryId) || store.getPrimaryRoot();
+          const root = (store.settings.roots || []).find((r) => r.id === state.libraryId) || store.primaryRoot;
           if (!root?.rootPath) return;
           const sep = root.rootPath.includes("\\") ? "\\" : "/";
           const full = `${root.rootPath.replace(/[\\/]+$/, "")}${sep}${item.relativePath.replace(/[\\/]/g, sep)}`;
