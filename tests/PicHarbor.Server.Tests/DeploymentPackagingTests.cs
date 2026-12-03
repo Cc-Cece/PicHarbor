@@ -72,6 +72,12 @@ public sealed class DeploymentPackagingTests
         macHelperText.ShouldContain("arm64-apple-macosx11.0");
         macHelperText.ShouldContain("x86_64-apple-macosx11.0");
 
+        string macHelperPlist = Path.Combine(repoRoot, "tools", "login-helper", "macos", "Info.plist");
+        File.Exists(macHelperPlist).ShouldBeTrue();
+        string macHelperPlistText = File.ReadAllText(macHelperPlist);
+        macHelperPlistText.ShouldContain("CFBundleSupportedPlatforms");
+        macHelperPlistText.ShouldContain("<string>11.0</string>");
+
         string macAppScript = Path.Combine(repoRoot, "scripts", "package-macos-app.sh");
         File.Exists(macAppScript).ShouldBeTrue();
         string macAppText = File.ReadAllText(macAppScript);
@@ -81,6 +87,9 @@ public sealed class DeploymentPackagingTests
         macAppText.ShouldContain("picharbor-launcher");
         macAppText.ShouldContain("hdiutil create");
         macAppText.ShouldContain("/Applications");
+        // LaunchServices on macOS 15 rejects bundles without
+        // CFBundleSupportedPlatforms (-10825) at registration time.
+        macAppText.ShouldContain("CFBundleSupportedPlatforms");
 
         string dockerfilePath = Path.Combine(repoRoot, "Dockerfile");
         File.Exists(dockerfilePath).ShouldBeTrue();
