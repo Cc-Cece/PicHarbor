@@ -1232,6 +1232,49 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
   text-decoration: none;
 }
 
+.lb-fs-btn {
+  padding: 0 9px;
+  min-width: 34px;
+  justify-content: center;
+}
+
+.lightbox-overlay.is-fullscreen,
+.lightbox-overlay:fullscreen,
+.lightbox-overlay:-webkit-full-screen {
+  background: #000000;
+}
+
+.lightbox-overlay.is-fullscreen .lb-filmstrip,
+.lightbox-overlay:fullscreen .lb-filmstrip,
+.lightbox-overlay:-webkit-full-screen .lb-filmstrip {
+  display: none;
+}
+
+.lightbox-overlay.is-fullscreen .lb-stage,
+.lightbox-overlay:fullscreen .lb-stage,
+.lightbox-overlay:-webkit-full-screen .lb-stage {
+  padding: 12px 48px 68px;
+}
+
+.lightbox-overlay.is-fullscreen .lb-img,
+.lightbox-overlay.is-fullscreen .lb-video,
+.lightbox-overlay:fullscreen .lb-img,
+.lightbox-overlay:fullscreen .lb-video,
+.lightbox-overlay:-webkit-full-screen .lb-img,
+.lightbox-overlay:-webkit-full-screen .lb-video {
+  max-width: 100%;
+  max-height: calc(100vh - 116px);
+  object-fit: contain;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.lightbox-overlay.is-fullscreen .lb-video.is-live-overlay,
+.lightbox-overlay:fullscreen .lb-video.is-live-overlay,
+.lightbox-overlay:-webkit-full-screen .lb-video.is-live-overlay {
+  max-height: none;
+}
+
 .lb-live-btn.active {
   background: var(--blue);
   border-color: var(--blue);

@@ -19,6 +19,41 @@ const ICON_ROTATE_LEFT = icon("rotate-l", "sm");
 const ICON_ROTATE_RIGHT = icon("rotate-r", "sm");
 const ICON_ZOOM_OUT = icon("zoom-out", "sm");
 const ICON_ZOOM_IN = icon("zoom-in", "sm");
+const ICON_FULLSCREEN = icon("fullscreen", "sm");
+const ICON_FULLSCREEN_EXIT = icon("fullscreen-exit", "sm");
+
+function getFullscreenElement() {
+  return document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement || null;
+}
+
+function supportsElementFullscreen(el) {
+  if (!el) return false;
+  const enabled = document.fullscreenEnabled ?? document.webkitFullscreenEnabled ?? document.msFullscreenEnabled;
+  if (enabled === false) return false;
+  return typeof (el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen) === "function";
+}
+
+function requestElementFullscreen(el) {
+  const fn = el?.requestFullscreen || el?.webkitRequestFullscreen || el?.msRequestFullscreen;
+  if (typeof fn !== "function") return Promise.reject(new Error("Fullscreen API unavailable"));
+  try {
+    const result = fn.call(el);
+    return result && typeof result.then === "function" ? result : Promise.resolve();
+  } catch (err) {
+    return Promise.reject(err);
+  }
+}
+
+function exitDocumentFullscreen() {
+  const fn = document.exitFullscreen || document.webkitExitFullscreen || document.msExitFullscreen;
+  if (typeof fn !== "function") return Promise.resolve();
+  try {
+    const result = fn.call(document);
+    return result && typeof result.then === "function" ? result : Promise.resolve();
+  } catch (_) {
+    return Promise.resolve();
+  }
+}
 
 let cachedHevcSupport = null;
 
@@ -101,13 +136,25 @@ class LightboxController {
     this.panStartY = 0;
     this.panOriginX = 0;
     this.panOriginY = 0;
+    this.pseudoFullscreen = false;
+    this.nativeVideoFullscreen = false;
     this.unsubPending = null;
     this.unsubLang = null;
     this.onKeyDown = (e) => this.#handleKeyDown(e);
+    this.onFullscreenChange = () => this.#handleFullscreenChange();
   }
 
   get isOpen() {
     return this.root !== null && !this.root.classList.contains("hidden");
+  }
+
+  get isFullscreen() {
+    const fsEl = getFullscreenElement();
+    return Boolean(
+      this.pseudoFullscreen ||
+      this.nativeVideoFullscreen ||
+      (this.root && fsEl && (fsEl === this.root || this.root.contains(fsEl)))
+    );
   }
 
   open({ libraryId, items, index = 0 }) {
@@ -122,6 +169,9 @@ class LightboxController {
       try { window.history.pushState({ mobileLightbox: true }, ""); } catch (_) {}
     }
     window.addEventListener("keydown", this.onKeyDown);
+    document.addEventListener("fullscreenchange", this.onFullscreenChange);
+    document.addEventListener("webkitfullscreenchange", this.onFullscreenChange);
+    document.addEventListener("MSFullscreenChange", this.onFullscreenChange);
     if (!this.unsubPending) {
       this.unsubPending = store.on("pending", () => this.#updatePendingButton());
     }
@@ -130,13 +180,21 @@ class LightboxController {
     }
     this.#renderFilmstrip();
     this.#renderCurrent();
+    this.#syncFullscreenChrome();
   }
 
   close() {
     if (!this.isOpen) return;
+    if (this.isFullscreen) {
+      this.#exitFullscreen();
+    }
     this.#stopMedia();
     this.root.classList.add("hidden");
+    this.root.classList.remove("is-fullscreen");
     window.removeEventListener("keydown", this.onKeyDown);
+    document.removeEventListener("fullscreenchange", this.onFullscreenChange);
+    document.removeEventListener("webkitfullscreenchange", this.onFullscreenChange);
+    document.removeEventListener("MSFullscreenChange", this.onFullscreenChange);
     store.closeModal("lightbox");
   }
 
@@ -173,6 +231,7 @@ class LightboxController {
           <button type="button" class="tool-btn lb-btn" data-lb="pending"></button>
           <a class="tool-btn lb-btn" data-lb="download" download></a>
           <button type="button" class="tool-btn lb-btn" data-lb="copyPath"></button>
+          <button type="button" class="tool-btn lb-btn lb-fs-btn" data-lb="fullscreen">${ICON_FULLSCREEN}</button>
           <button type="button" class="tool-btn lb-btn" data-lb="propsToggle"></button>
         </div>
       </div>
@@ -198,6 +257,8 @@ class LightboxController {
               <span class="lb-bar-sep"></span>
               <button type="button" class="lb-bar-text-btn" data-lb="actualSize">1:1</button>
               <button type="button" class="lb-bar-text-btn" data-lb="fit"></button>
+              <span class="lb-bar-sep"></span>
+              <button type="button" class="lb-bar-btn" data-lb="toolsFullscreen">${ICON_FULLSCREEN}</button>
             </div>
 
             <div class="lb-bar lb-transport hidden" data-lb="transportBar">
@@ -205,6 +266,7 @@ class LightboxController {
               <button type="button" class="lb-bar-btn" data-lb="transportMute"></button>
               <input type="range" class="lb-scrub" data-lb="scrub" min="0" max="1" step="0.01" value="0" />
               <span class="lb-time mono" data-lb="time">0:00 / 0:00</span>
+              <button type="button" class="lb-bar-btn" data-lb="transportFullscreen">${ICON_FULLSCREEN}</button>
             </div>
           </div>
         </div>
@@ -230,6 +292,7 @@ class LightboxController {
       pending: q("pending"),
       download: q("download"),
       copyPath: q("copyPath"),
+      fullscreen: q("fullscreen"),
       propsToggle: q("propsToggle"),
       stage: q("stage"),
       mediaWrap: q("mediaWrap"),
@@ -247,11 +310,13 @@ class LightboxController {
       zoomIn: q("zoomIn"),
       actualSize: q("actualSize"),
       fit: q("fit"),
+      toolsFullscreen: q("toolsFullscreen"),
       transportBar: q("transportBar"),
       playPause: q("playPause"),
       transportMute: q("transportMute"),
       scrub: q("scrub"),
       time: q("time"),
+      transportFullscreen: q("transportFullscreen"),
       propsPanel: q("propsPanel"),
       mobileActions: q("mobileActions"),
       mLive: q("mLive"),
@@ -373,6 +438,9 @@ class LightboxController {
     this.els.zoomIn.addEventListener("click", () => this.#setScale(this.scale * ZOOM_STEP));
     this.els.actualSize.addEventListener("click", () => this.#zoomActualPixels());
     this.els.fit.addEventListener("click", () => this.#resetTransform());
+    this.els.fullscreen.addEventListener("click", () => this.#toggleFullscreen());
+    this.els.toolsFullscreen.addEventListener("click", () => this.#toggleFullscreen());
+    this.els.transportFullscreen.addEventListener("click", () => this.#toggleFullscreen());
 
     // Wheel zoom & drag-to-pan on stage (Still / Live modes)
     this.els.stage.addEventListener(
@@ -461,6 +529,88 @@ class LightboxController {
         this.#stopLivePlayback();
       }
     });
+    v.addEventListener("webkitbeginfullscreen", () => {
+      this.nativeVideoFullscreen = true;
+      this.#handleFullscreenChange();
+    });
+    v.addEventListener("webkitendfullscreen", () => {
+      this.nativeVideoFullscreen = false;
+      this.#handleFullscreenChange();
+    });
+  }
+
+  #toggleFullscreen() {
+    if (!this.root) return;
+    if (this.isFullscreen) {
+      this.#exitFullscreen();
+      return;
+    }
+
+    const v = this.els?.video;
+    const isVideoActive = this.mode === "video" || (this.mode === "live" && this.livePlaying);
+
+    if (supportsElementFullscreen(this.root)) {
+      requestElementFullscreen(this.root).catch(() => {
+        if (isVideoActive && typeof v?.webkitEnterFullscreen === "function") {
+          try {
+            v.webkitEnterFullscreen();
+            return;
+          } catch (_) {}
+        }
+        this.pseudoFullscreen = true;
+        this.#handleFullscreenChange();
+      });
+      return;
+    }
+
+    if (isVideoActive && typeof v?.webkitEnterFullscreen === "function") {
+      try {
+        v.webkitEnterFullscreen();
+        return;
+      } catch (_) {}
+    }
+
+    this.pseudoFullscreen = true;
+    this.#handleFullscreenChange();
+  }
+
+  #exitFullscreen() {
+    this.pseudoFullscreen = false;
+    if (getFullscreenElement()) {
+      exitDocumentFullscreen().catch(() => {});
+    }
+    if (this.nativeVideoFullscreen && typeof this.els?.video?.webkitExitFullscreen === "function") {
+      try {
+        this.els.video.webkitExitFullscreen();
+      } catch (_) {}
+    }
+    this.nativeVideoFullscreen = false;
+    this.#handleFullscreenChange();
+  }
+
+  #handleFullscreenChange() {
+    if (!this.root || !this.els) return;
+    const active = this.isFullscreen;
+    this.root.classList.toggle("is-fullscreen", active);
+    this.#syncFullscreenChrome();
+    if (this.mode !== "video") {
+      this.#resetTransform();
+    }
+  }
+
+  #syncFullscreenChrome() {
+    if (!this.els) return;
+    const active = this.isFullscreen;
+    const html = active ? ICON_FULLSCREEN_EXIT : ICON_FULLSCREEN;
+    const tip = active ? t("PlayerExitFullscreen") : t("PlayerFullscreen");
+    for (const btn of [this.els.fullscreen, this.els.toolsFullscreen, this.els.transportFullscreen]) {
+      if (!btn) continue;
+      btn.innerHTML = html;
+      btn.title = tip;
+      btn.setAttribute("aria-label", tip);
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
+      btn.classList.toggle("active", active);
+    }
   }
 
   #resetTransform() {
@@ -664,6 +814,7 @@ class LightboxController {
     this.els.transportBar.classList.toggle("hidden", !isVideo);
 
     this.#applyMuteChrome();
+    this.#syncFullscreenChrome();
     this.#updatePendingButton();
 
     if (isVideo) {
@@ -839,7 +990,14 @@ class LightboxController {
     if (!this.isOpen) return;
     if (e.key === "Escape") {
       e.preventDefault();
-      this.close();
+      if (this.isFullscreen) {
+        this.#exitFullscreen();
+      } else {
+        this.close();
+      }
+    } else if ((e.key === "f" || e.key === "F") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      this.#toggleFullscreen();
     } else if (e.key === "ArrowLeft") {
       e.preventDefault();
       this.go(-1);

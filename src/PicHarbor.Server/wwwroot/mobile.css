@@ -598,9 +598,12 @@
     white-space: nowrap;
   }
 
-  /* Keep only Info toggle on right; move Pending/Download/Copy/Live to bottom bar */
+  /* Keep Fullscreen + Info toggle on right; move Pending/Download/Copy/Live to bottom bar */
   #lightboxOverlay .lb-top-right {
     flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
   }
 
   #lightboxOverlay .lb-top-right [data-lb="pending"],
@@ -682,7 +685,25 @@
     padding: 0 8px;
   }
 
+  #lightboxOverlay .lb-chrome {
+    left: 10px;
+    right: 10px;
+    bottom: calc(68px + var(--safe-bottom));
+  }
+
+  #lightboxOverlay .lb-transport {
+    background: rgba(15, 23, 42, 0.82);
+    border-color: rgba(255, 255, 255, 0.18);
+    color: #f8fafc;
+  }
+
+  #lightboxOverlay .lb-transport .lb-bar-btn,
+  #lightboxOverlay .lb-transport .lb-time {
+    color: #f8fafc;
+  }
+
   #lightboxOverlay.lb-chrome-hidden .lb-top,
+  #lightboxOverlay.lb-chrome-hidden .lb-chrome,
   #lightboxOverlay.lb-chrome-hidden .lb-mobile-actions {
     opacity: 0;
     pointer-events: none;

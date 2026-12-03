@@ -190,6 +190,10 @@ internal static class AppWindowHost
         private bool showingStoppedPage;
         private bool allowCloseWithoutPrompt;
         private bool coreReady;
+        private bool isFullScreen;
+        private FormBorderStyle savedBorderStyle = FormBorderStyle.Sizable;
+        private FormWindowState savedWindowState = FormWindowState.Normal;
+        private Rectangle savedBounds;
 
         public AppWindowForm(string url, string dataDir, string? serverExe, string[] serverArgs, string lang)
         {
@@ -292,6 +296,7 @@ internal static class AppWindowHost
                 core.NewWindowRequested += OnNewWindowRequested;
                 core.NavigationCompleted += OnNavigationCompleted;
                 core.WebMessageReceived += OnWebMessageReceived;
+                core.ContainsFullScreenElementChanged += OnContainsFullScreenElementChanged;
 
                 core.Navigate(targetUrl);
             }
@@ -320,6 +325,41 @@ internal static class AppWindowHost
 
             return string.Equals(uri.Host, targetUri.Host, StringComparison.OrdinalIgnoreCase)
                 && uri.Port == targetUri.Port;
+        }
+
+        private void OnContainsFullScreenElementChanged(object? sender, object e)
+        {
+            if (webView.CoreWebView2 is null)
+            {
+                return;
+            }
+
+            bool wantFullScreen = webView.CoreWebView2.ContainsFullScreenElement;
+            if (wantFullScreen == isFullScreen)
+            {
+                return;
+            }
+
+            isFullScreen = wantFullScreen;
+            if (wantFullScreen)
+            {
+                savedBorderStyle = FormBorderStyle;
+                savedWindowState = WindowState;
+                savedBounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+
+                FormBorderStyle = FormBorderStyle.None;
+                WindowState = FormWindowState.Normal;
+                Bounds = Screen.FromControl(this).Bounds;
+            }
+            else
+            {
+                FormBorderStyle = savedBorderStyle;
+                WindowState = savedWindowState;
+                if (savedWindowState == FormWindowState.Normal && !savedBounds.IsEmpty)
+                {
+                    Bounds = savedBounds;
+                }
+            }
         }
 
         private void OnNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
