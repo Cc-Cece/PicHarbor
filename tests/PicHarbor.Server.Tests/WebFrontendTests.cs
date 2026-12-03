@@ -411,7 +411,8 @@ public sealed class WebFrontendTests
         string css = await (await client.GetAsync("/app.css", ct)).Content.ReadAsStringAsync(ct);
         string updateCardJs = await (await client.GetAsync("/js/components/server-update-card.js", ct)).Content.ReadAsStringAsync(ct);
 
-        // Hamburger button hidden by default and only revealed at <=768px (not <=820px)
+        // Hamburger button hidden by default with higher specificity than .tb-ctrl, and only revealed at <=768px
+        css.ShouldContain(".tb-ctrl.sidebar-toggle-btn");
         int media820Idx = css.IndexOf("@media (max-width: 820px)", StringComparison.Ordinal);
         int media768Idx = css.IndexOf("@media (max-width: 768px)", StringComparison.Ordinal);
         media820Idx.ShouldBeGreaterThan(0);
@@ -420,8 +421,10 @@ public sealed class WebFrontendTests
         between820And768.ShouldNotContain(".sidebar-toggle-btn");
         string after768 = css[media768Idx..];
         after768.ShouldContain(".sidebar-toggle-btn");
+        after768.ShouldContain("display: inline-flex !important");
 
-        // Server update container lives inside settings-sec-other (below version info) and NOT inside settings-sec-more
+        // Server update container lives inside settings-sec-other (below port/bind info) and NOT inside settings-sec-more;
+        // duplicate legacy version/latest rows and check button are removed while rerun-wizard button remains.
         int otherIdx = html.IndexOf("id=\"settings-sec-other\"", StringComparison.Ordinal);
         int serverIdx = html.IndexOf("id=\"settings-sec-server\"", StringComparison.Ordinal);
         int moreIdx = html.IndexOf("id=\"settings-sec-more\"", StringComparison.Ordinal);
@@ -431,9 +434,15 @@ public sealed class WebFrontendTests
 
         string otherSection = html[otherIdx..serverIdx];
         string moreSection = html[moreIdx..];
+        otherSection.ShouldContain("id=\"aboutRerunWizardBtn\"");
+        otherSection.ShouldNotContain("id=\"aboutCheckLatestBtn\"");
+        otherSection.ShouldNotContain("id=\"aboutVersion\"");
+        otherSection.ShouldNotContain("id=\"aboutLatestStatus\"");
+        otherSection.ShouldContain("id=\"aboutBindMode\"");
+        otherSection.ShouldContain("id=\"aboutPort\"");
         otherSection.ShouldContain("id=\"settingsServerUpdateCard\"");
         otherSection.IndexOf("id=\"settingsServerUpdateCard\"", StringComparison.Ordinal)
-            .ShouldBeGreaterThan(otherSection.IndexOf("id=\"aboutVersion\"", StringComparison.Ordinal));
+            .ShouldBeGreaterThan(otherSection.IndexOf("id=\"aboutPort\"", StringComparison.Ordinal));
         moreSection.ShouldNotContain("id=\"settingsServerUpdateCard\"");
 
         // Update badge attaches to topbar settings tab + sidebar "other" entry (not "more")

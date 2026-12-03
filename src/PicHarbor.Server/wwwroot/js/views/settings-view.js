@@ -86,9 +86,7 @@ export function initSettingsView() {
   const toolSyncFoldersStatus = document.getElementById("toolSyncFoldersStatus");
   const toolSyncFoldersList = document.getElementById("toolSyncFoldersList");
 
-  // About links & latest version
-  const aboutCheckLatestBtn = document.getElementById("aboutCheckLatestBtn");
-  const aboutLatestStatus = document.getElementById("aboutLatestStatus");
+  // About links
   const aboutGithubLink = document.getElementById("aboutGithubLink");
   const aboutWebsiteLink = document.getElementById("aboutWebsiteLink");
   const aboutLicenseLink = document.getElementById("aboutLicenseLink");
@@ -174,7 +172,6 @@ export function initSettingsView() {
   // Other (Language, Theme, About)
   const langBtns = screen.querySelectorAll("[data-set-lang]");
   const themeBtns = screen.querySelectorAll("[data-set-theme]");
-  const aboutVersion = document.getElementById("aboutVersion");
   const aboutBindMode = document.getElementById("aboutBindMode");
   const aboutPort = document.getElementById("aboutPort");
   const aboutReleasesLink = document.getElementById("aboutReleasesLink");
@@ -193,8 +190,7 @@ export function initSettingsView() {
   }
 
   function renderRoots() {
-    const { roots, version, bindMode, port, platform } = store.settings;
-    aboutVersion.textContent = version || "—";
+    const { roots, bindMode, port, platform } = store.settings;
     aboutBindMode.textContent = bindMode || "—";
     aboutPort.textContent = port ? String(port) : "—";
 
@@ -973,28 +969,6 @@ export function initSettingsView() {
           await serverPanel.reload();
         }
       });
-    });
-  }
-
-  if (aboutCheckLatestBtn) {
-    aboutCheckLatestBtn.addEventListener("click", () => {
-      runCommand(
-        aboutCheckLatestBtn,
-        async () => {
-          if (aboutLatestStatus) aboutLatestStatus.textContent = t("Loading");
-          const res = await settingsApi.latestVersion();
-          if (aboutLatestStatus) {
-            aboutLatestStatus.textContent = res?.error
-              ? `${t("LatestCheckFailed")}: ${res.error}`
-              : res?.hasUpdate
-                ? t("LatestVersionUpdateAvailable", res.latestVersion)
-                : t("LatestVersionUpToDate", res?.latestVersion || res?.currentVersion || "—");
-          }
-        },
-        (err) => {
-          if (aboutLatestStatus) aboutLatestStatus.textContent = err.message || tError(err.code);
-        }
-      );
     });
   }
 
