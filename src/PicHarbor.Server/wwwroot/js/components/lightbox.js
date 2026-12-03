@@ -351,23 +351,40 @@ class LightboxController {
       navigator.clipboard?.writeText(item.relativePath).then(() => showToast(t("CopiedToast"), "ok")).catch(() => {});
     });
 
-    // Touch gestures: swipe left/right to navigate + 2-finger pinch to zoom + single-tap chrome toggle + double-tap zoom
+    // Touch gestures: animated swipe left/right to navigate + 2-finger pinch to zoom + single-tap chrome toggle + double-tap zoom
     let touchStartX = 0;
     let touchStartY = 0;
+    let swipeAxis = null;
+    let swipeOffsetX = 0;
     let pinchStartDist = 0;
     let pinchStartScale = 1;
     let lastTapTime = 0;
     let tapTimer = null;
+
+    const clearSwipeTimer = () => {
+      if (this.swipeAnimTimer) {
+        clearTimeout(this.swipeAnimTimer);
+        this.swipeAnimTimer = null;
+      }
+    };
+
     this.els.stage.addEventListener("touchstart", (e) => {
       if (e.touches.length === 2) {
+        swipeAxis = null;
+        swipeOffsetX = 0;
+        this.els.mediaWrap.classList.remove("lb-swiping", "lb-slide-anim");
         const dx = e.touches[0].clientX - e.touches[1].clientX;
         const dy = e.touches[0].clientY - e.touches[1].clientY;
         pinchStartDist = Math.hypot(dx, dy);
         pinchStartScale = this.scale || 1;
       } else if (e.touches.length === 1) {
+        clearSwipeTimer();
         touchStartX = e.touches[0].clientX;
         touchStartY = e.touches[0].clientY;
+        swipeAxis = null;
+        swipeOffsetX = 0;
         pinchStartDist = 0;
+        this.els.mediaWrap.classList.remove("lb-slide-anim");
       }
     }, { passive: true });
 
@@ -380,21 +397,81 @@ class LightboxController {
           this.scale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, pinchStartScale * (dist / pinchStartDist)));
           this.#applyTransform();
         }
+        return;
+      }
+      if (e.touches.length === 1 && (this.scale || 1) <= 1.05 && !e.target?.closest?.("input[type='range']")) {
+        const dx = e.touches[0].clientX - touchStartX;
+        const dy = e.touches[0].clientY - touchStartY;
+        if (!swipeAxis && Math.hypot(dx, dy) > 8) {
+          swipeAxis = Math.abs(dx) > Math.abs(dy) * 1.15 ? "x" : "y";
+        }
+        if (swipeAxis === "x") {
+          const atEdge = (dx > 0 && this.index <= 0) || (dx < 0 && this.index >= this.items.length - 1);
+          swipeOffsetX = atEdge ? dx * 0.35 : dx;
+          this.els.mediaWrap.classList.add("lb-swiping");
+          this.els.mediaWrap.style.transform = `translate3d(${swipeOffsetX}px, 0, 0) scale(${this.scale}) rotate(${this.rotation}deg)`;
+        }
       }
     }, { passive: true });
 
-    this.els.stage.addEventListener("touchend", (e) => {
+    const finishSwipe = (e, cancelled = false) => {
       if (pinchStartDist > 0) {
         if (e.touches.length < 2) pinchStartDist = 0;
         return;
       }
-      if (e.changedTouches.length === 1) {
+      if (swipeAxis === "x") {
+        const mw = this.els.mediaWrap;
+        const stageW = this.els.stage.clientWidth || window.innerWidth || 390;
+        const threshold = Math.max(44, Math.min(72, stageW * 0.16));
+        const rawDx = cancelled ? 0 : (e.changedTouches?.[0]?.clientX ?? touchStartX) - touchStartX;
+        const dir = rawDx < 0 ? 1 : -1;
+        const nextIdx = this.index + dir;
+        const canSwitch = !cancelled && Math.abs(rawDx) >= threshold && nextIdx >= 0 && nextIdx < this.items.length;
+
+        mw.classList.remove("lb-swiping");
+        mw.classList.add("lb-slide-anim");
+        swipeAxis = null;
+        swipeOffsetX = 0;
+
+        if (canSwitch) {
+          mw.style.transform = `translate3d(${dir > 0 ? -stageW : stageW}px, 0, 0)`;
+          mw.style.opacity = "0.25";
+          clearSwipeTimer();
+          this.swipeAnimTimer = setTimeout(() => {
+            this.swipeAnimTimer = null;
+            this.index = nextIdx;
+            this.#renderCurrent();
+            mw.classList.remove("lb-slide-anim");
+            mw.classList.add("lb-swiping");
+            mw.style.transform = `translate3d(${dir > 0 ? stageW * 0.38 : -stageW * 0.38}px, 0, 0)`;
+            mw.style.opacity = "0.35";
+            void mw.offsetWidth;
+            mw.classList.remove("lb-swiping");
+            mw.classList.add("lb-slide-anim");
+            mw.style.transform = "translate3d(0, 0, 0)";
+            mw.style.opacity = "1";
+            this.swipeAnimTimer = setTimeout(() => {
+              this.swipeAnimTimer = null;
+              mw.classList.remove("lb-slide-anim");
+              mw.style.opacity = "";
+              this.#applyTransform();
+            }, 230);
+          }, 180);
+        } else {
+          mw.style.transform = `translate3d(0, 0, 0) scale(${this.scale}) rotate(${this.rotation}deg)`;
+          clearSwipeTimer();
+          this.swipeAnimTimer = setTimeout(() => {
+            this.swipeAnimTimer = null;
+            mw.classList.remove("lb-slide-anim");
+            this.#applyTransform();
+          }, 230);
+        }
+        return;
+      }
+
+      if (!cancelled && e.changedTouches.length === 1) {
         const dx = e.changedTouches[0].clientX - touchStartX;
         const dy = e.changedTouches[0].clientY - touchStartY;
-        if ((this.scale || 1) <= 1.05 && Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.4) {
-          this.go(dx < 0 ? 1 : -1);
-          return;
-        }
         if (Math.abs(dx) < 12 && Math.abs(dy) < 12 && !e.target?.closest?.("button, a, input")) {
           const now = Date.now();
           if (now - lastTapTime < 280) {
@@ -410,7 +487,10 @@ class LightboxController {
           }
         }
       }
-    }, { passive: true });
+    };
+
+    this.els.stage.addEventListener("touchend", (e) => finishSwipe(e, false), { passive: true });
+    this.els.stage.addEventListener("touchcancel", (e) => finishSwipe(e, true), { passive: true });
     this.els.propsToggle.addEventListener("click", () => {
       this.propsOpen = !this.propsOpen;
       this.els.propsPanel.classList.toggle("hidden", !this.propsOpen);
@@ -619,6 +699,10 @@ class LightboxController {
     this.panX = 0;
     this.panY = 0;
     this.panning = false;
+    if (this.els?.mediaWrap) {
+      this.els.mediaWrap.classList.remove("lb-swiping", "lb-slide-anim");
+      this.els.mediaWrap.style.opacity = "";
+    }
     this.#applyTransform();
   }
 

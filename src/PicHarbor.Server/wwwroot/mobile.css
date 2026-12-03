@@ -34,6 +34,14 @@
   body {
     overflow-x: hidden;
     -webkit-tap-highlight-color: transparent;
+    touch-action: pan-x pan-y;
+  }
+
+  /* Prevent mobile browser auto-zoom on input focus */
+  input,
+  select,
+  textarea {
+    font-size: 16px;
   }
 
   /* ---- ISSUE #8: HIDE MOBILE CHROME ON LOGIN / UNLOCK / WIZARD ---- */
@@ -286,9 +294,10 @@
     width: 100%;
   }
 
-  /* ---- WAVE 0 & 1: MODALS -> BOTTOM SHEETS (FIX 560px OVERFLOW) ---- */
+  /* ---- WAVE 0 & 1: MODALS -> BOTTOM SHEETS ABOVE TAB BAR (FIX Z-INDEX & 560px OVERFLOW) ---- */
   .modal-host,
   .modal-stack-layer {
+    z-index: 1100 !important;
     align-items: flex-end !important;
     justify-content: center !important;
     padding: 0 !important;
@@ -329,6 +338,7 @@
 
   /* Login & Wizard cards fit cleanly inside 360px/390px + keyboard open */
   .login-overlay {
+    z-index: 1200 !important;
     padding: 12px;
     align-items: center;
     overflow-y: auto;
@@ -364,6 +374,23 @@
     z-index: 960 !important;
     background: var(--panel-bg);
     color: var(--text);
+  }
+
+  /* Keep device card helper buttons (Refresh / Connection / Rescan / Bind Identity) always visible on touch screens */
+  .hero-hover-menu {
+    max-height: none !important;
+    opacity: 1 !important;
+    overflow: visible !important;
+    pointer-events: auto !important;
+    margin-top: 10px !important;
+    gap: 8px !important;
+  }
+
+  .hero-mini-btn {
+    min-height: 44px !important;
+    height: auto !important;
+    padding: 8px 14px !important;
+    font-size: 13px !important;
   }
 
   /* ---- WAVE 1: SYNC SUB-TAB PILLS (DARK-MODE SAFE) ---- */
@@ -637,6 +664,7 @@
     background: #000;
     height: 100%;
     padding: 0 !important;
+    touch-action: none;
   }
 
   #lightboxOverlay .lb-media-wrap {

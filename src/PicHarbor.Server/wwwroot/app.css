@@ -1315,6 +1315,16 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
   transform-origin: center center;
 }
 
+.lb-media-wrap.lb-swiping {
+  transition: none !important;
+  will-change: transform;
+}
+
+.lb-media-wrap.lb-slide-anim {
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease !important;
+  will-change: transform, opacity;
+}
+
 .lb-img,
 .lb-video {
   max-width: 100%;
