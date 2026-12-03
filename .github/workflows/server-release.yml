@@ -41,11 +41,26 @@ jobs:
           if [ -f tools/login-helper/macos/build.sh ]; then
             bash tools/login-helper/macos/build.sh
           fi
+      - name: Verify helper DMG (mount, platforms, universal archs)
+        run: |
+          DMG="tools/login-helper/macos/dist/PicHarborLoginHelper-macos.dmg"
+          test -f "$DMG"
+          MNT="$(mktemp -d)"
+          hdiutil attach "$DMG" -mountpoint "$MNT" -nobrowse -readonly >/dev/null
+          trap 'hdiutil detach "$MNT" -force >/dev/null 2>&1 || true' EXIT
+          test -L "$MNT/Applications"
+          plutil -lint "$MNT/PicHarborLoginHelper.app/Contents/Info.plist"
+          plutil -extract CFBundleSupportedPlatforms.0 raw "$MNT/PicHarborLoginHelper.app/Contents/Info.plist" | grep -qx MacOSX
+          test -f "$MNT/PicHarborLoginHelper.app/Contents/Resources/AppIcon.icns"
+          codesign --verify --deep --strict "$MNT/PicHarborLoginHelper.app"
+          ARCHS="$(lipo -archs "$MNT/PicHarborLoginHelper.app/Contents/MacOS/PicHarborLoginHelper")"
+          echo "Helper architectures: $ARCHS"
+          case "$ARCHS" in *arm64*x86_64*|*x86_64*arm64*) ;; *) echo "Helper is not universal: $ARCHS" >&2; exit 1 ;; esac
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: login-helper-macos
-          path: tools/login-helper/macos/dist/PicHarborLoginHelper-macos.zip
+          path: tools/login-helper/macos/dist/PicHarborLoginHelper-macos.dmg
           if-no-files-found: error
 
   login-helper-linux:
@@ -342,7 +357,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          HELPER_FILES=(picharbor-login-helper.exe PicHarborLoginHelper-macos.zip picharbor-login-helper)
+          HELPER_FILES=(picharbor-login-helper.exe PicHarborLoginHelper-macos.dmg picharbor-login-helper)
           for f in "${HELPER_FILES[@]}"; do
             test -f "dist-helpers/$f"
             cp "dist-helpers/$f" dist-server/
@@ -358,10 +373,10 @@ jobs:
             PRERELEASE_FLAG=(--prerelease)
           fi
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" PicHarbor.Server-* PicHarbor-*.dmg PicHarbor-*.dmg.sha256 "${HELPER_FILES[@]}" picharbor-login-helper.exe.sha256 PicHarborLoginHelper-macos.zip.sha256 picharbor-login-helper.sha256 --clobber
+            gh release upload "$TAG" PicHarbor.Server-* PicHarbor-*.dmg PicHarbor-*.dmg.sha256 "${HELPER_FILES[@]}" picharbor-login-helper.exe.sha256 PicHarborLoginHelper-macos.dmg.sha256 picharbor-login-helper.sha256 --clobber
             if [[ "$TAG" == *-* ]]; then
               gh release edit "$TAG" --prerelease
             fi
           else
-            gh release create "$TAG" PicHarbor.Server-* PicHarbor-*.dmg PicHarbor-*.dmg.sha256 "${HELPER_FILES[@]}" picharbor-login-helper.exe.sha256 PicHarborLoginHelper-macos.zip.sha256 picharbor-login-helper.sha256 --title "$TAG" --notes "PicHarbor Server 5-platform true single-file binaries for $TAG, plus double-clickable macOS .app bundles (ad-hoc signed; first launch needs Open Anyway in Privacy & Security) and the 3-platform headless login helpers." --verify-tag "${PRERELEASE_FLAG[@]}"
+            gh release create "$TAG" PicHarbor.Server-* PicHarbor-*.dmg PicHarbor-*.dmg.sha256 "${HELPER_FILES[@]}" picharbor-login-helper.exe.sha256 PicHarborLoginHelper-macos.dmg.sha256 picharbor-login-helper.sha256 --title "$TAG" --notes "PicHarbor Server 5-platform true single-file binaries for $TAG, plus double-clickable macOS .app bundles (ad-hoc signed; first launch needs Open Anyway in Privacy & Security) and the 3-platform headless login helpers." --verify-tag "${PRERELEASE_FLAG[@]}"
           fi

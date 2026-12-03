@@ -72,11 +72,26 @@ exec "$SERVER" --port "$PORT"
 EOF
 chmod +x "$MACOS_DIR/picharbor-launcher"
 
-# Icon: build AppIcon.icns from the largest PNG inside the Gui .ico.
+# Icon: build AppIcon.icns from the padded macOS master PNG. The Gui .ico
+# artwork is full-bleed; macOS icons inset artwork to 824 of 1024 (80.5%)
+# with a 100px transparent margin, so the full-bleed source rendered
+# visibly larger than neighboring apps. PicHarbor-mac-1024.png carries the
+# artwork on that grid. Fall back to the .ico extraction if it is missing.
 # iconutil/sips exist on macOS runners; elsewhere the bundle ships icon-less
 # (structure tests only) and the warning makes the gap visible.
 ICO_PATH="$REPO_ROOT/src/PicHarbor.Gui/Assets/PicHarbor.ico"
-if command -v iconutil >/dev/null 2>&1 && command -v sips >/dev/null 2>&1 && [[ -f "$ICO_PATH" ]]; then
+MAC_ICON_MASTER="$REPO_ROOT/src/PicHarbor.Gui/Assets/PicHarbor-mac-1024.png"
+if command -v iconutil >/dev/null 2>&1 && command -v sips >/dev/null 2>&1 && [[ -f "$MAC_ICON_MASTER" ]]; then
+  ICONSET_DIR="$STAGE_DIR/AppIcon.iconset"
+  mkdir -p "$ICONSET_DIR"
+  for size in 16 32 64 128 256 512; do
+    sips -z "$size" "$size" "$MAC_ICON_MASTER" --out "$ICONSET_DIR/icon_${size}x${size}.png" >/dev/null
+  done
+  sips -z 512 512 "$MAC_ICON_MASTER" --out "$ICONSET_DIR/icon_256x256@2x.png" >/dev/null
+  sips -z 1024 1024 "$MAC_ICON_MASTER" --out "$ICONSET_DIR/icon_512x512@2x.png" >/dev/null
+  iconutil -c icns "$ICONSET_DIR" -o "$RESOURCES_DIR/AppIcon.icns"
+  rm -rf "$ICONSET_DIR"
+elif command -v iconutil >/dev/null 2>&1 && command -v sips >/dev/null 2>&1 && [[ -f "$ICO_PATH" ]]; then
   ICONSET_DIR="$STAGE_DIR/AppIcon.iconset"
   mkdir -p "$ICONSET_DIR"
   python3 - "$ICO_PATH" "$STAGE_DIR/icon-256.png" <<'PYEOF'

@@ -110,7 +110,7 @@ public sealed class UiParityTests
         foreach ((string platform, string fileName) in new[]
         {
             ("windows", "picharbor-login-helper.exe"),
-            ("macos", "PicHarborLoginHelper-macos.zip"),
+            ("macos", "PicHarborLoginHelper-macos.dmg"),
             ("linux", "picharbor-login-helper")
         })
         {

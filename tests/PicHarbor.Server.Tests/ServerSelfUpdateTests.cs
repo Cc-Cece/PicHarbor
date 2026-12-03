@@ -438,19 +438,19 @@ public sealed class ServerSelfUpdateTests : IDisposable
     }
 
     [Theory]
-    [InlineData("2.8.0-alpha6", "https://github.com/Cc-Cece/PicHarbor/releases/download/v2.8.0-alpha6/PicHarborLoginHelper-macos.zip")]
-    [InlineData("2.8.0", "https://github.com/Cc-Cece/PicHarbor/releases/download/v2.8.0/PicHarborLoginHelper-macos.zip")]
-    [InlineData("2.8.0-rc1+abc123", "https://github.com/Cc-Cece/PicHarbor/releases/download/v2.8.0-rc1/PicHarborLoginHelper-macos.zip")]
+    [InlineData("2.8.0-alpha6", "https://github.com/Cc-Cece/PicHarbor/releases/download/v2.8.0-alpha6/PicHarborLoginHelper-macos.dmg")]
+    [InlineData("2.8.0", "https://github.com/Cc-Cece/PicHarbor/releases/download/v2.8.0/PicHarborLoginHelper-macos.dmg")]
+    [InlineData("2.8.0-rc1+abc123", "https://github.com/Cc-Cece/PicHarbor/releases/download/v2.8.0-rc1/PicHarborLoginHelper-macos.dmg")]
     // MinVer dev height versions have no matching tag: /latest/ is the only
     // resolvable fallback, and /latest/ must never be used for prerelease
     // builds because GitHub resolves it to the newest stable release.
-    [InlineData("2.7.2-alpha.0.51+cdf010d", "https://github.com/Cc-Cece/PicHarbor/releases/latest/download/PicHarborLoginHelper-macos.zip")]
-    [InlineData("0.0.0", "https://github.com/Cc-Cece/PicHarbor/releases/latest/download/PicHarborLoginHelper-macos.zip")]
-    [InlineData(null, "https://github.com/Cc-Cece/PicHarbor/releases/latest/download/PicHarborLoginHelper-macos.zip")]
-    [InlineData("not-a-version", "https://github.com/Cc-Cece/PicHarbor/releases/latest/download/PicHarborLoginHelper-macos.zip")]
+    [InlineData("2.7.2-alpha.0.51+cdf010d", "https://github.com/Cc-Cece/PicHarbor/releases/latest/download/PicHarborLoginHelper-macos.dmg")]
+    [InlineData("0.0.0", "https://github.com/Cc-Cece/PicHarbor/releases/latest/download/PicHarborLoginHelper-macos.dmg")]
+    [InlineData(null, "https://github.com/Cc-Cece/PicHarbor/releases/latest/download/PicHarborLoginHelper-macos.dmg")]
+    [InlineData("not-a-version", "https://github.com/Cc-Cece/PicHarbor/releases/latest/download/PicHarborLoginHelper-macos.dmg")]
     public void LoginHelperFallbackUrl_PointsAtOwnReleaseTag_ForReleaseBuilds(string? version, string expected)
     {
-        string url = GooglePhotosEndpoints.BuildLoginHelperFallbackUrl("PicHarborLoginHelper-macos.zip", version);
+        string url = GooglePhotosEndpoints.BuildLoginHelperFallbackUrl("PicHarborLoginHelper-macos.dmg", version);
         Assert.Equal(expected, url);
     }
 }

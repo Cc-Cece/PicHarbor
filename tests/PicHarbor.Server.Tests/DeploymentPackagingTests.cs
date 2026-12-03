@@ -59,14 +59,15 @@ public sealed class DeploymentPackagingTests
         workflowText.ShouldContain("codesign --verify");
         workflowText.ShouldContain("hdiutil attach");
         workflowText.ShouldContain("if-no-files-found: error");
-        workflowText.ShouldContain("PicHarborLoginHelper-macos.zip");
+        workflowText.ShouldContain("PicHarborLoginHelper-macos.dmg");
         workflowText.ShouldContain("/api/google-photos/login-helper");
 
         string macHelperBuild = Path.Combine(repoRoot, "tools", "login-helper", "macos", "build.sh");
         File.Exists(macHelperBuild).ShouldBeTrue();
         string macHelperText = File.ReadAllText(macHelperBuild);
-        macHelperText.ShouldContain("PicHarborLoginHelper-macos.zip");
-        macHelperText.ShouldContain("ditto -c -k");
+        macHelperText.ShouldContain("PicHarborLoginHelper-macos.dmg");
+        macHelperText.ShouldContain("hdiutil create");
+        macHelperText.ShouldContain("PicHarbor-mac-1024.png");
         // One zip must serve Apple Silicon and Intel Macs alike.
         macHelperText.ShouldContain("lipo -create");
         macHelperText.ShouldContain("arm64-apple-macosx11.0");
@@ -90,6 +91,9 @@ public sealed class DeploymentPackagingTests
         // LaunchServices on macOS 15 rejects bundles without
         // CFBundleSupportedPlatforms (-10825) at registration time.
         macAppText.ShouldContain("CFBundleSupportedPlatforms");
+        // Padded 824-of-1024 icon master keeps the app the same visual
+        // size as neighboring macOS apps.
+        macAppText.ShouldContain("PicHarbor-mac-1024.png");
 
         string dockerfilePath = Path.Combine(repoRoot, "Dockerfile");
         File.Exists(dockerfilePath).ShouldBeTrue();

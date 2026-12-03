@@ -8,6 +8,8 @@
     <string>PicHarbor Login Helper</string>
     <key>CFBundleExecutable</key>
     <string>PicHarborLoginHelper</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
     <string>com.picharbor.loginhelper</string>
     <key>CFBundleInfoDictionaryVersion</key>

@@ -361,7 +361,7 @@ public static class GooglePhotosEndpoints
         string fileName = platform switch
         {
             "windows" => "picharbor-login-helper.exe",
-            "macos" => "PicHarborLoginHelper-macos.zip",
+            "macos" => "PicHarborLoginHelper-macos.dmg",
             "linux" => "picharbor-login-helper",
             _ => throw new ArgumentOutOfRangeException(nameof(platform))
         };

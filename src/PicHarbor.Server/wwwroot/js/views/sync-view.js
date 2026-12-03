@@ -266,7 +266,7 @@ function buildManualFallbackBlock() {
   helperRow.className = "action-row";
   for (const item of [
     { platform: "windows", label: "Windows", fileName: "picharbor-login-helper.exe" },
-    { platform: "macos", label: "macOS", fileName: "PicHarborLoginHelper-macos.zip" },
+    { platform: "macos", label: "macOS", fileName: "PicHarborLoginHelper-macos.dmg" },
     { platform: "linux", label: "Linux", fileName: "picharbor-login-helper" }
   ]) {
     const a = document.createElement("a");

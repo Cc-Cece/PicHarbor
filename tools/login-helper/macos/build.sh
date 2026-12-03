@@ -38,19 +38,49 @@ esac
 strip -x "$BIN_PATH"
 cp "$SCRIPT_DIR/Info.plist" "$APP_DIR/Contents/Info.plist"
 
+# Icon: same padded macOS master as the Server .app (824-of-1024 grid), so
+# the helper sits at the same visual size as neighboring apps.
+MAC_ICON_MASTER="$SCRIPT_DIR/../../../src/PicHarbor.Gui/Assets/PicHarbor-mac-1024.png"
+if command -v iconutil >/dev/null 2>&1 && command -v sips >/dev/null 2>&1 && [[ -f "$MAC_ICON_MASTER" ]]; then
+  mkdir -p "$APP_DIR/Contents/Resources"
+  ICONSET_DIR="$OUT_DIR/AppIcon.iconset"
+  mkdir -p "$ICONSET_DIR"
+  for size in 16 32 64 128 256 512; do
+    sips -z "$size" "$size" "$MAC_ICON_MASTER" --out "$ICONSET_DIR/icon_${size}x${size}.png" >/dev/null
+  done
+  sips -z 512 512 "$MAC_ICON_MASTER" --out "$ICONSET_DIR/icon_256x256@2x.png" >/dev/null
+  sips -z 1024 1024 "$MAC_ICON_MASTER" --out "$ICONSET_DIR/icon_512x512@2x.png" >/dev/null
+  iconutil -c icns "$ICONSET_DIR" -o "$APP_DIR/Contents/Resources/AppIcon.icns"
+  rm -rf "$ICONSET_DIR"
+else
+  echo "Warning: iconutil/sips or mac icon master unavailable; bundling without an icon." >&2
+fi
+
 # Ad-hoc codesign (matches project macOS distribution convention)
 codesign --force --deep --sign - "$APP_DIR"
 
-# The Server bundle and the GitHub release fallback both ship the helper as a
-# zip (a bare .app directory cannot be a release asset or a download).
-# ditto preserves the bundle structure, permissions, and signature.
-ZIP_PATH="$OUT_DIR/PicHarborLoginHelper-macos.zip"
-rm -f "$ZIP_PATH"
-ditto -c -k --keepParent "$APP_DIR" "$ZIP_PATH"
+# Ship as a DMG (same install gesture as the Server .app): open, drag to
+# Applications, run; delete the app afterwards to uninstall. Two-step
+# build with an explicit-size RW image, then UDZO convert.
+DMG_PATH="$OUT_DIR/PicHarborLoginHelper-macos.dmg"
+TMP_DMG="$OUT_DIR/tmp-helper.dmg"
+MNT_DIR="$OUT_DIR/mnt"
+mkdir -p "$MNT_DIR"
+APP_MB="$(du -sm "$APP_DIR" | cut -f1)"
+SIZE_MB=$((APP_MB + 32))
+rm -f "$DMG_PATH" "$TMP_DMG"
+hdiutil create -size "${SIZE_MB}m" -fs HFS+ -volname "PicHarbor Login Helper" -ov "$TMP_DMG" >/dev/null
+hdiutil attach "$TMP_DMG" -mountpoint "$MNT_DIR" -nobrowse >/dev/null
+ditto "$APP_DIR" "$MNT_DIR/PicHarborLoginHelper.app"
+ln -s /Applications "$MNT_DIR/Applications"
+hdiutil detach "$MNT_DIR" >/dev/null
+hdiutil convert "$TMP_DMG" -format UDZO -o "$DMG_PATH" >/dev/null
+rm -f "$TMP_DMG"
+test -f "$DMG_PATH"
 
 BIN_BYTES=$(stat -f%z "$BIN_PATH")
 APP_KB=$(du -sk "$APP_DIR" | awk '{print $1}')
-ZIP_BYTES=$(stat -f%z "$ZIP_PATH")
+DMG_BYTES=$(stat -f%z "$DMG_PATH")
 echo "Built binary: $BIN_PATH ($BIN_BYTES bytes)"
 echo "Built app bundle: $APP_DIR (${APP_KB} KB)"
-echo "Built zip: $ZIP_PATH ($ZIP_BYTES bytes)"
+echo "Built DMG: $DMG_PATH ($DMG_BYTES bytes)"

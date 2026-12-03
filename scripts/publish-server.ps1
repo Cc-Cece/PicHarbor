@@ -113,7 +113,7 @@ foreach ($rid in $Rids) {
     $helperStage = Join-Path $stageRoot "login-helper"
     $helperNames = @(
         "picharbor-login-helper.exe",
-        "PicHarborLoginHelper-macos.zip",
+        "PicHarborLoginHelper-macos.dmg",
         "picharbor-login-helper"
     )
     if ($LoginHelperDir) {
@@ -130,13 +130,13 @@ foreach ($rid in $Rids) {
     }
     $helperCandidates = @(
         (Join-Path $repoRoot "tools/login-helper/windows/dist/picharbor-login-helper.exe"),
-        (Join-Path $repoRoot "tools/login-helper/macos/dist/PicHarborLoginHelper-macos.zip"),
+        (Join-Path $repoRoot "tools/login-helper/macos/dist/PicHarborLoginHelper-macos.dmg"),
         (Join-Path $repoRoot "tools/login-helper/linux/dist/picharbor-login-helper")
     )
     if ($LoginHelperDir) {
         $helperCandidates += @(
             (Join-Path $LoginHelperDir "picharbor-login-helper.exe"),
-            (Join-Path $LoginHelperDir "PicHarborLoginHelper-macos.zip"),
+            (Join-Path $LoginHelperDir "PicHarborLoginHelper-macos.dmg"),
             (Join-Path $LoginHelperDir "picharbor-login-helper")
         )
     }

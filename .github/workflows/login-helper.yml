@@ -69,15 +69,24 @@ jobs:
             echo "Binary exceeds 5 MB limit: $BIN_BYTES bytes" >&2
             exit 1
           fi
-          ditto -c -k --sequesterRsrc --keepParent \
-            tools/login-helper/macos/dist/PicHarborLoginHelper.app \
-            tools/login-helper/macos/dist/PicHarborLoginHelper-macos.zip
+          # build.sh already produced the DMG; verify it mounts and carries a
+          # universal, LaunchServices-registrable app.
+          MNT=$(mktemp -d)
+          hdiutil attach tools/login-helper/macos/dist/PicHarborLoginHelper-macos.dmg -mountpoint "$MNT" -nobrowse -readonly >/dev/null
+          trap 'hdiutil detach "$MNT" -force >/dev/null 2>&1 || true' EXIT
+          test -L "$MNT/Applications"
+          plutil -lint "$MNT/PicHarborLoginHelper.app/Contents/Info.plist"
+          plutil -extract CFBundleSupportedPlatforms.0 raw "$MNT/PicHarborLoginHelper.app/Contents/Info.plist" | grep -qx MacOSX
+          test -f "$MNT/PicHarborLoginHelper.app/Contents/Resources/AppIcon.icns"
+          ARCHS=$(lipo -archs "$MNT/PicHarborLoginHelper.app/Contents/MacOS/PicHarborLoginHelper")
+          echo "DMG helper architectures: $ARCHS"
+          case "$ARCHS" in *arm64*x86_64*|*x86_64*arm64*) ;; *) echo "Helper is not universal: $ARCHS" >&2; exit 1 ;; esac
 
       - name: Upload macOS artifact
         uses: actions/upload-artifact@v4
         with:
           name: picharbor-login-helper-macos
-          path: tools/login-helper/macos/dist/PicHarborLoginHelper-macos.zip
+          path: tools/login-helper/macos/dist/PicHarborLoginHelper-macos.dmg
           if-no-files-found: error
 
   build-linux:
