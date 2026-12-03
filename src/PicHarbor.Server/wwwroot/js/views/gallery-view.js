@@ -361,9 +361,11 @@ export function initGalleryView() {
       const img = document.createElement("img");
       img.loading = "lazy";
       img.decoding = "async";
+      img.draggable = false;
       img.alt = item.fileName || "";
       img.src = item.thumbUrl || "";
       tile.appendChild(img);
+      tile.addEventListener("contextmenu", (e) => e.preventDefault());
 
       if (item.isLivePhoto) {
         const b = document.createElement("span");

@@ -2,7 +2,7 @@ import { getLocale, loadLocale, onLocaleChange, t } from "./i18n.js";
 import { store } from "./shell-store.js";
 import { isActiveState, taskRegistry } from "./task-registry.js";
 import { pushModal } from "./components/modal-stack.js";
-import { setDrawerOpen } from "./components/task-dock.js";
+import { isTaskDrawerOpen, setDrawerOpen } from "./components/task-dock.js";
 
 const MOBILE_MQ = "(max-width: 768px)";
 const LOCALE_CYCLE = ["zh-CN", "en-US", "zh-HK"];
@@ -41,8 +41,20 @@ export function initMobileShell({ onRestartServer, onStopServer } = {}) {
   const settingsMenu = document.getElementById("mobileSettingsMenu");
   const syncSubBar = document.getElementById("mobileSyncSubBar");
 
+  function syncAuthOverlayVisibility() {
+    const loginOverlay = document.getElementById("loginOverlay");
+    const vaultOverlay = document.getElementById("vaultOverlay");
+    const wizardOverlay = document.getElementById("setupWizardOverlay");
+    const loginVisible = Boolean(loginOverlay && !loginOverlay.classList.contains("hidden"));
+    const vaultVisible = Boolean(vaultOverlay && !vaultOverlay.classList.contains("hidden"));
+    const wizardVisible = Boolean(wizardOverlay && !wizardOverlay.classList.contains("hidden"));
+    const hideChrome = !store.authenticated || loginVisible || vaultVisible || wizardVisible;
+    document.documentElement.classList.toggle("mobile-auth-active", hideChrome);
+  }
+
   function syncViewportClass() {
     document.documentElement.classList.toggle("is-mobile", mq.matches);
+    syncAuthOverlayVisibility();
     renderHeader();
     renderSettingsDrillState();
   }
@@ -247,16 +259,26 @@ export function initMobileShell({ onRestartServer, onStopServer } = {}) {
     }
   });
 
-  // Wire mobile topbar Task Center & More buttons
+  // Wire mobile topbar Task Center & More buttons (Issue #3: force taskDock visible & toggle cleanly)
   taskBtn?.addEventListener("click", () => {
-    setDrawerOpen(true);
+    const dock = document.getElementById("taskDock");
+    if (dock) dock.classList.remove("hidden");
+    setDrawerOpen(!isTaskDrawerOpen());
   });
 
   moreBtn?.addEventListener("click", () => {
     openMobileMoreSheet();
   });
 
-  // Subscribe to store, locale, tasks, and live viewport resize
+  // Subscribe to store, auth, overlays, locale, tasks, and live viewport resize
+  store.on("auth", syncAuthOverlayVisibility);
+  const overlayObserver = new MutationObserver(syncAuthOverlayVisibility);
+  overlayObserver.observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ["class"]
+  });
   store.on("nav", () => {
     if (store.tab !== "settings") {
       settingsDetailOpen = false;

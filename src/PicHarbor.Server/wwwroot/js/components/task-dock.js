@@ -223,7 +223,8 @@ function renderDock() {
   if (!dock) return;
 
   const { showTaskBall } = store.navState();
-  if (!store.authenticated || !showTaskBall) {
+  const isMobile = Boolean(window.matchMedia?.("(max-width: 768px)").matches);
+  if (!store.authenticated || (!showTaskBall && !(isMobile && isDrawerOpen))) {
     isDrawerOpen = false;
     dock.classList.add("hidden");
     return;
@@ -308,8 +309,20 @@ function renderDock() {
   dock.appendChild(ball);
 }
 
+export function isTaskDrawerOpen() {
+  return isDrawerOpen;
+}
+
 export function setDrawerOpen(open) {
   isDrawerOpen = Boolean(open);
+  const dock = document.getElementById("taskDock");
+  if (dock) {
+    if (isDrawerOpen) {
+      dock.classList.remove("hidden");
+    } else if (!store.navState().showTaskBall) {
+      dock.classList.add("hidden");
+    }
+  }
   renderDock();
 }
 
