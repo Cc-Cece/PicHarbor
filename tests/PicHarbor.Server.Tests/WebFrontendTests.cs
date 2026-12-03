@@ -423,7 +423,11 @@ public sealed class WebFrontendTests
         html.ShouldContain("id=\"aboutInstallAppBtn\"");
         html.ShouldNotContain("id=\"aboutInstallAppStatus\"");
 
+        // Topbar logo uses the app icon asset
+        html.ShouldContain("class=\"tb-logo-img\" src=\"/icons/pwa-192.png\"");
+
         // Topbar right icon buttons in exact visual order (left-to-right: lang, theme, stop, logout, lock)
+        // all using unified 24x24 outline icons
         int tbRightStart = html.IndexOf("class=\"tb-right\"", StringComparison.Ordinal);
         int tbRightEnd = html.IndexOf("</header>", tbRightStart, StringComparison.Ordinal);
         tbRightStart.ShouldBeGreaterThan(0);
@@ -438,10 +442,23 @@ public sealed class WebFrontendTests
         stopIdx.ShouldBeGreaterThan(themeIdx);
         logoutIdx.ShouldBeGreaterThan(stopIdx);
         lockIdx.ShouldBeGreaterThan(logoutIdx);
-        tbRight.ShouldContain("#pcl-globe");
+        tbRight.ShouldContain("#pcl-tb-lang");
+        tbRight.ShouldContain("#pcl-tb-theme-system");
         tbRight.ShouldContain("#pcl-power");
         tbRight.ShouldContain("#pcl-logout");
-        tbRight.ShouldContain("#pcl-lock");
+        tbRight.ShouldContain("#pcl-tb-lock");
+
+        string mainJs = await (await client.GetAsync("/js/main.js", ct)).Content.ReadAsStringAsync(ct);
+        mainJs.ShouldContain("pcl-tb-theme-light");
+        mainJs.ShouldContain("pcl-tb-theme-dark");
+        mainJs.ShouldContain("pcl-tb-theme-system");
+
+        // Vault unlock transition reloads settings so backup-location inaccessible warning clears automatically
+        string settingsViewJs = await (await client.GetAsync("/js/views/settings-view.js", ct)).Content.ReadAsStringAsync(ct);
+        int vaultSubIdx = settingsViewJs.IndexOf("onVaultStatusChange(", StringComparison.Ordinal);
+        vaultSubIdx.ShouldBeGreaterThan(0);
+        string vaultSubBlock = settingsViewJs[vaultSubIdx..Math.Min(settingsViewJs.Length, vaultSubIdx + 450)];
+        vaultSubBlock.ShouldContain("store.loadSettings()");
 
         // Hamburger button hidden by default with higher specificity than .tb-ctrl, and only revealed at <=768px
         css.ShouldContain(".tb-ctrl.sidebar-toggle-btn");

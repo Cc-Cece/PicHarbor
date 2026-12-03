@@ -63,8 +63,14 @@ function renderThemeButton() {
   if (!btn) return;
   const labelKey =
     store.theme === "dark" ? "ThemeDark" : store.theme === "light" ? "ThemeLight" : "ThemeSystem";
+  const iconId =
+    store.theme === "dark"
+      ? "pcl-tb-theme-dark"
+      : store.theme === "light"
+        ? "pcl-tb-theme-light"
+        : "pcl-tb-theme-system";
   btn.title = `${t("ThemeToggle")}: ${t(labelKey)}`;
-  btn.textContent = store.theme === "dark" ? "☾" : store.theme === "light" ? "☀" : "◐";
+  btn.innerHTML = `<svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#${iconId}"></use></svg>`;
 }
 
 function renderAuthOverlay() {

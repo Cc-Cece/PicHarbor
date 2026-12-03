@@ -1169,7 +1169,21 @@ export function initSettingsView() {
       }, 4500);
     }
   });
-  onVaultStatusChange(renderVaultSecurityCard);
+  let lastVaultUnlocked = null;
+  onVaultStatusChange((vs) => {
+    renderVaultSecurityCard();
+    const isUnlocked = Boolean(vs?.isUnlocked);
+    const transitioned = lastVaultUnlocked !== null && lastVaultUnlocked !== isUnlocked;
+    lastVaultUnlocked = isUnlocked;
+    if (transitioned && store.authenticated) {
+      store.loadSettings().catch(() => {});
+      if (store.tab === "settings" && store.settingsSubTab === "tools") {
+        loadRecycledCopies();
+        refreshDbMetrics();
+        refreshOrganizeScheme();
+      }
+    }
+  });
   store.on("root", () => {
     if (store.authenticated && store.tab === "settings" && store.settingsSubTab === "tools") {
       loadRecycledCopies();
