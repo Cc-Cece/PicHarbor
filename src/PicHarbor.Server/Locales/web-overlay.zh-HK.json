@@ -268,6 +268,13 @@
   "ServerUpdateConfirmBody": "新版本 v{0} 已通過校驗。繼續會重新啟動 PicHarbor Server 服務（資料目錄、連接埠同設定維持不變），舊版會保留為 .bak 以便需要時還原。",
   "ServerUpdateConfirmAction": "重新啟動並更新",
   "ServerUpdateSkippedToast": "已略過版本 v{0}",
+  "ServerBtnStop": "停止服務",
+  "ServerStopConfirmTitle": "確認停止 PicHarbor Server",
+  "ServerStopConfirmBody": "停止服務後，所有瀏覽器同裝置連線都會斷開，正在進行嘅備份或同步工作會立即中斷，需要重新啟動 PicHarbor Server 先可以恢復使用。確定要停止嗎？",
+  "ServerStopConfirmAction": "確認停止",
+  "ServerStoppedTitle": "PicHarbor Server 已停止",
+  "ServerStoppedBody": "服務已安全關閉，目前頁面已斷開連線。如需繼續使用，請重新啟動 PicHarbor Server 後重新整理此頁面。",
+  "ServerStoppedReload": "重新整理頁面",
   "errors": {
     "ACCESS_DENIED": "無權存取該目錄",
     "ANDROID_FTP_ERROR": "Android FTP 連線或相簿掃描失敗",

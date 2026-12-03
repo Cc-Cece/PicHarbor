@@ -57,15 +57,61 @@ mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 cp "$BINARY" "$MACOS_DIR/PicHarbor.Server"
 chmod +x "$MACOS_DIR/PicHarbor.Server"
 
-# Launcher: if an instance is already running, just open the management page;
+# Launcher: if an instance is already running, prompt with a native macOS dialog
+# (matching the 4 options of ServerInstanceMenu: Open / Restart / Stop / Cancel,
+# falling back to silently opening the management page if no GUI session exists);
 # otherwise start the server (its headed detection opens the browser itself).
 cat > "$MACOS_DIR/picharbor-launcher" <<'EOF'
 #!/usr/bin/env bash
 APP_MACOS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SERVER="$APP_MACOS_DIR/PicHarbor.Server"
 PORT="${PICHARBOR_PORT:-5080}"
-if "$SERVER" --status --port "$PORT" >/dev/null 2>&1; then
-  open "http://127.0.0.1:${PORT}/" || true
+if STATUS_LINE="$("$SERVER" --status --port "$PORT" 2>/dev/null)"; then
+  URL="http://127.0.0.1:${PORT}/"
+  if [[ "$STATUS_LINE" =~ URL[[:space:]]+([^,[:space:]]+) ]]; then
+    URL="${BASH_REMATCH[1]}"
+  fi
+  PID_TEXT=""
+  if [[ "$STATUS_LINE" =~ PID[[:space:]]+([0-9]+) ]]; then
+    PID_TEXT="PID: ${BASH_REMATCH[1]}"
+  fi
+  PROMPT="PicHarbor Server 已在运行"
+  if [[ -n "$PID_TEXT" ]]; then
+    PROMPT="${PROMPT} (${PID_TEXT})"
+  fi
+  PROMPT="${PROMPT}
+地址: ${URL}
+请选择操作："
+
+  # Note: AppleScript display dialog allows at most 3 buttons; choose from list
+  # provides all 4 choices natively (Open default, Restart, Stop, Cancel).
+  if CHOICE="$(osascript - "$PROMPT" <<'APPLESCRIPT' 2>/dev/null
+on run argv
+  set promptText to item 1 of argv
+  set chosen to choose from list {"打开管理页面", "重启服务", "停止服务"} with title "PicHarbor Server 已在运行" with prompt promptText default items {"打开管理页面"} OK button name "确定" cancel button name "取消"
+  if chosen is false then
+    return "CANCEL"
+  end if
+  return item 1 of chosen
+end run
+APPLESCRIPT
+)"; then
+    case "$CHOICE" in
+      "打开管理页面")
+        open "$URL" || true
+        ;;
+      "重启服务")
+        "$SERVER" --restart --port "$PORT" >/dev/null 2>&1 || true
+        ;;
+      "停止服务")
+        "$SERVER" --stop --port "$PORT" >/dev/null 2>&1 || true
+        ;;
+      "CANCEL"|"")
+        ;;
+    esac
+  else
+    open "$URL" || true
+  fi
   exit 0
 fi
 exec "$SERVER" --port "$PORT"

@@ -27,6 +27,7 @@ internal sealed class ServerTestHost : IAsyncDisposable
     public string ThumbnailCacheDir { get; }
     public string OutsideSecretPath { get; }
     public Uri BaseAddress { get; }
+    public IServiceProvider Services => app.Services;
 
     private ServerTestHost(
         WebApplication app,

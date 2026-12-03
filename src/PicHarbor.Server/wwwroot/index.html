@@ -74,6 +74,17 @@
     </form>
   </div>
 
+  <!-- SERVER STOPPED OVERLAY -->
+  <div class="login-overlay hidden" id="serverStoppedOverlay" role="alertdialog" aria-modal="true">
+    <div class="login-card">
+      <div class="login-head" data-i18n="ServerStoppedTitle"></div>
+      <div class="login-body">
+        <div class="muted" data-i18n="ServerStoppedBody"></div>
+        <button type="button" class="tool-btn primary full-width" id="serverStoppedReloadBtn" data-i18n="ServerStoppedReload"></button>
+      </div>
+    </div>
+  </div>
+
   <!-- TOP BAR -->
   <header class="titlebar">
     <div class="tb-left">
@@ -94,6 +105,7 @@
     <div class="tb-right">
       <button type="button" class="tb-ctrl hidden" id="vaultLockBtn" data-i18n-title="AppLockBtnLockNow"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-lock"></use></svg></button>
       <button type="button" class="tb-ctrl" id="themeToggleBtn" data-i18n-title="ThemeToggle">◐</button>
+      <button type="button" class="tb-ctrl tb-ctrl-danger" id="stopServerBtn" data-i18n-title="ServerBtnStop"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-close"></use></svg><span data-i18n="ServerBtnStop"></span></button>
       <button type="button" class="tb-ctrl" id="logoutBtn" data-i18n-title="SignOut" data-i18n="SignOut"></button>
     </div>
   </header>

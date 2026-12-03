@@ -276,7 +276,31 @@ jobs:
               $httpDl.Dispose()
             }
 
-            Write-Host "Smoke test PASSED: GET / (200, UI shell verified), GET /api/auth/status (200), login helpers bundled & downloadable on $baseUrl"
+            # 6. Verify bundled standalone Python runtime on macOS/Linux can import gpmc + deps (rich, requests, six)
+            if (-not $IsWindows) {
+              $pyBin = Join-Path $tmpData "runtime-cache/runtimes/${{ matrix.rid }}/python/bin/python3"
+              if (-not (Test-Path $pyBin)) {
+                throw "Bundled standalone Python runtime missing at $pyBin"
+              }
+              $gpmcParent = (Resolve-Path "src/PicHarbor.Core/GooglePhotos/Embedded").Path
+              $prevPyPath = $env:PYTHONPATH
+              $env:PYTHONPATH = $gpmcParent
+              try {
+                $prevEapPy = $ErrorActionPreference
+                $ErrorActionPreference = "Continue"
+                $PSNativeCommandUseErrorActionPreference = $false
+                & $pyBin -c "import rich, requests, six, gpmc; print('Bundled Python gpmc OK:', gpmc.__file__)"
+                $pyExit = $LASTEXITCODE
+                $ErrorActionPreference = $prevEapPy
+                if ($pyExit -ne 0) {
+                  throw "Bundled Python runtime failed to import rich/requests/six/gpmc (exit $pyExit)."
+                }
+              } finally {
+                if ($null -eq $prevPyPath) { Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue } else { $env:PYTHONPATH = $prevPyPath }
+              }
+            }
+
+            Write-Host "Smoke test PASSED: GET / (200, UI shell verified), GET /api/auth/status (200), login helpers bundled & downloadable, Python gpmc verified on $baseUrl"
           } finally {
             $http.Dispose()
             try {

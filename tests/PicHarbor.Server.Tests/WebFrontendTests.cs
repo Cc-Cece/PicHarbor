@@ -200,10 +200,15 @@ public sealed class WebFrontendTests
         html.ShouldContain("id=\"taskDock\"");
         html.ShouldContain("id=\"modalHost\"");
 
-        // Auth & first-run setup overlay
+        // Auth & first-run setup overlay + stop-server topbar button & stopped overlay
         html.ShouldContain("id=\"loginOverlay\"");
         html.ShouldContain("id=\"loginForm\"");
         html.ShouldContain("id=\"setupForm\"");
+        html.ShouldContain("id=\"stopServerBtn\"");
+        html.ShouldContain("id=\"serverStoppedOverlay\"");
+        html.ShouldContain("id=\"serverStoppedReloadBtn\"");
+        html.ShouldContain("data-i18n=\"ServerBtnStop\"");
+        apiJs.ShouldContain("/api/server/stop");
 
         // 6 Settings sections and core controls
         html.ShouldContain("id=\"settings-sec-backup\"");

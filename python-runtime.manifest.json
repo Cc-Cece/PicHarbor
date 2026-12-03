@@ -5,6 +5,18 @@
   "pythonVersion": "3.12.9",
   "flavor": "install_only_stripped",
   "checksumSource": "https://github.com/astral-sh/python-build-standalone/releases/download/20250212/SHA256SUMS",
+  "packages": [
+    "certifi==2026.10.23",
+    "charset-normalizer==3.5.2",
+    "idna==3.20",
+    "markdown-it-py==4.2.0",
+    "mdurl==0.1.2",
+    "pygments==2.21.0",
+    "requests==2.34.2",
+    "rich==15.0.0",
+    "six==1.17.0",
+    "urllib3==2.8.0"
+  ],
   "runtimes": {
     "win-x64": {
       "platform": "windows",

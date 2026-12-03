@@ -1,4 +1,8 @@
 using Xunit;
+using System.Net;
+using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using PicHarbor.Core.Device;
 using PicHarbor.Server.Auth;
 using PicHarbor.Server.Configuration;
@@ -149,5 +153,33 @@ public sealed class ServerFeaturesTests
         Assert.Equal("/tmp/ph", opts.DataDir);
 
         Assert.Equal("8000", DeviceCodeIdentity.GetPhoneLastFour("+86 138-0013-8000"));
+    }
+
+    [Fact]
+    public async Task StopEndpoint_RequiresAuthenticationAndTriggersGracefulShutdown()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        await using ServerTestHost host = await ServerTestHost.StartAsync(ct);
+        using HttpClient client = host.CreateClient(out _);
+
+        // Unauthenticated request must be rejected with 401
+        HttpResponseMessage unauth = await client.PostAsync("/api/server/stop", content: null, ct);
+        Assert.Equal(HttpStatusCode.Unauthorized, unauth.StatusCode);
+
+        // Authenticated request returns 200 immediately and then triggers ApplicationStopping
+        HttpResponseMessage login = await host.LoginAsync(client, ServerTestHost.TestPassword, ct);
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+
+        IHostApplicationLifetime lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
+        var stoppingTriggered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using CancellationTokenRegistration reg = lifetime.ApplicationStopping.Register(() => stoppingTriggered.TrySetResult());
+
+        HttpResponseMessage resp = await client.PostAsync("/api/server/stop", content: null, ct);
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        using JsonDocument doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+        Assert.True(doc.RootElement.GetProperty("stopping").GetBoolean());
+
+        Task completed = await Task.WhenAny(stoppingTriggered.Task, Task.Delay(TimeSpan.FromSeconds(5), ct));
+        Assert.Same(stoppingTriggered.Task, completed);
     }
 }

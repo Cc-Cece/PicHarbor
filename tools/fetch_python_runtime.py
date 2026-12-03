@@ -15,12 +15,21 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tarfile
 import tempfile
 import urllib.request
 import zipfile
 from pathlib import Path
+
+RID_PIP_PLATFORMS: dict[str, list[str]] = {
+    "win-x64": ["win_amd64"],
+    "linux-x64": ["manylinux_2_17_x86_64", "manylinux2014_x86_64"],
+    "linux-arm64": ["manylinux_2_17_aarch64", "manylinux2014_aarch64"],
+    "osx-arm64": ["macosx_11_0_arm64"],
+    "osx-x64": ["macosx_10_9_x86_64"],
+}
 
 
 def compute_sha256(path: Path) -> str:
@@ -51,12 +60,61 @@ def safe_extract_zip(archive_path: Path, dest_dir: Path) -> None:
         zf.extractall(root)
 
 
+def install_packages(staging_dir: Path, rid: str, python_version: str, packages: list[str], tmp_dir: Path) -> None:
+    platforms = RID_PIP_PLATFORMS.get(rid)
+    if not platforms:
+        raise ValueError(f"No pip platform tags configured for RID '{rid}'.")
+
+    parts = python_version.split(".")
+    py_minor = f"{parts[0]}.{parts[1]}"
+    abi = f"cp{parts[0]}{parts[1]}"
+
+    wheel_dir = tmp_dir / "wheels"
+    wheel_dir.mkdir(parents=True, exist_ok=True)
+
+    cmd = [
+        sys.executable, "-m", "pip", "download",
+        *packages,
+        "--dest", str(wheel_dir),
+        "--python-version", py_minor,
+        "--implementation", "cp",
+        "--abi", abi,
+        "--only-binary=:all:",
+        "--no-deps",
+    ]
+    for plat in platforms:
+        cmd.extend(["--platform", plat])
+
+    print(f"Downloading {len(packages)} pinned wheels for {rid} (cp{parts[0]}{parts[1]}) ...")
+    subprocess.run(cmd, check=True)
+
+    wheels = sorted(wheel_dir.glob("*.whl"))
+    if len(wheels) < len(packages):
+        raise RuntimeError(f"Expected {len(packages)} wheels for {rid}, got {len(wheels)}.")
+
+    site_packages = (
+        staging_dir / "python" / "Lib" / "site-packages"
+        if rid.startswith("win-")
+        else staging_dir / "python" / "lib" / f"python{py_minor}" / "site-packages"
+    )
+    site_packages.mkdir(parents=True, exist_ok=True)
+
+    names: list[str] = []
+    for whl in wheels:
+        safe_extract_zip(whl, site_packages)
+        names.append(whl.stem)
+
+    (staging_dir / "python_packages.txt").write_text("\n".join(names) + "\n", encoding="utf-8")
+    print(f"Installed {len(wheels)} wheels into {site_packages}")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Fetch and verify a per-RID standalone Python runtime.")
-    parser.add_argument("--rid", required=True, help="Target .NET RID (win-x64, linux-x64, osx-arm64, osx-x64)")
+    parser.add_argument("--rid", required=True, help="Target .NET RID (win-x64, linux-x64, linux-arm64, osx-arm64, osx-x64)")
     parser.add_argument("--manifest", default="python-runtime.manifest.json", help="Path to python-runtime.manifest.json")
     parser.add_argument("--output", default="runtimes", help="Output base directory (runtime placed at <output>/<rid>/)")
     parser.add_argument("--local-archive", default=None, help="Verify and extract a pre-placed local archive instead of downloading")
+    parser.add_argument("--skip-packages", action="store_true", help="Skip downloading and unpacking third-party wheels")
     args = parser.parse_args()
 
     manifest_path = Path(args.manifest)
@@ -109,6 +167,10 @@ def main() -> int:
         if not exe_path.is_file():
             print(f"ERROR: expected executable not found after extraction: {rel_exe}", file=sys.stderr)
             return 3
+
+        packages = manifest.get("packages", [])
+        if packages and not args.skip_packages:
+            install_packages(staging_dir, args.rid, manifest.get("pythonVersion", "3.12"), packages, tmp_dir)
 
         (staging_dir / "python_runtime_sha256.txt").write_text(actual_sha + "\n", encoding="utf-8")
 

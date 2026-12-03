@@ -1,7 +1,8 @@
-import { authApi, runCommand, setUnauthorizedHandler } from "./api.js";
+import { authApi, runCommand, serverApi, setUnauthorizedHandler } from "./api.js";
 import { detectDefaultLocale, getLocale, loadLocale, onLocaleChange, t, tError } from "./i18n.js";
 import { store } from "./shell-store.js";
 import { taskRegistry } from "./task-registry.js";
+import { pushModal, showToast } from "./components/modal-stack.js";
 import { initTaskDock } from "./components/task-dock.js";
 import { createLoadingOverlay } from "./components/loading-indicator.js";
 import { clearAllGalleryCache } from "./components/gallery-cache.js";
@@ -189,6 +190,53 @@ function initAuthOverlay() {
   });
 }
 
+function showServerStoppedOverlay() {
+  taskRegistry.disconnect();
+  hideVaultUnlockOverlay();
+  document.getElementById("loginOverlay")?.classList.add("hidden");
+  document.getElementById("serverStoppedOverlay")?.classList.remove("hidden");
+}
+
+function openStopServerConfirmModal() {
+  const body = document.createElement("div");
+  body.className = "stack";
+  const msg = document.createElement("div");
+  msg.textContent = t("ServerStopConfirmBody");
+  body.appendChild(msg);
+
+  const cancelBtn = document.createElement("button");
+  cancelBtn.type = "button";
+  cancelBtn.className = "tool-btn";
+  cancelBtn.textContent = t("BtnCancel");
+
+  const confirmBtn = document.createElement("button");
+  confirmBtn.type = "button";
+  confirmBtn.className = "tool-btn danger";
+  confirmBtn.textContent = t("ServerStopConfirmAction");
+
+  const modal = pushModal({
+    id: "server-stop-confirm",
+    title: t("ServerStopConfirmTitle"),
+    body,
+    footer: [cancelBtn, confirmBtn]
+  });
+
+  cancelBtn.addEventListener("click", () => modal.close());
+  confirmBtn.addEventListener("click", () => {
+    runCommand(
+      confirmBtn,
+      async () => {
+        await serverApi.stopServer();
+        modal.close();
+        showServerStoppedOverlay();
+      },
+      (err) => {
+        showToast(err.message || tError(err.code), "err");
+      }
+    );
+  });
+}
+
 function initTopBar() {
   document.querySelectorAll(".nav-tab[data-tab]").forEach((btn) => {
     btn.addEventListener("click", () => store.navigate(btn.dataset.tab));
@@ -203,6 +251,10 @@ function initTopBar() {
   });
 
   document.getElementById("themeToggleBtn").addEventListener("click", () => store.cycleTheme());
+
+  const stopServerBtn = document.getElementById("stopServerBtn");
+  stopServerBtn?.addEventListener("click", () => openStopServerConfirmModal());
+  document.getElementById("serverStoppedReloadBtn")?.addEventListener("click", () => location.reload());
 
   const logoutBtn = document.getElementById("logoutBtn");
   logoutBtn.addEventListener("click", () => {
@@ -370,6 +422,15 @@ function initMobileNavDrawer() {
       closeDrawer();
     });
 
+    const stopBtn = document.createElement("button");
+    stopBtn.type = "button";
+    stopBtn.className = "tool-btn danger full-width";
+    stopBtn.textContent = t("ServerBtnStop");
+    stopBtn.addEventListener("click", () => {
+      closeDrawer();
+      openStopServerConfirmModal();
+    });
+
     const outBtn = document.createElement("button");
     outBtn.type = "button";
     outBtn.className = "tool-btn danger full-width";
@@ -379,7 +440,7 @@ function initMobileNavDrawer() {
       document.getElementById("logoutBtn")?.click();
     });
 
-    foot.append(themeBtn, outBtn);
+    foot.append(themeBtn, stopBtn, outBtn);
     drawer.appendChild(foot);
   };
 

@@ -319,6 +319,16 @@ public static class ServerFeaturesEndpoints
 
         app.MapPost("/api/server/update/skip", (SkipServerUpdateRequest? body, ServerSelfUpdateService updateService) =>
             Results.Ok(updateService.SkipVersion(body?.Version)));
+
+        app.MapPost("/api/server/stop", (IHostApplicationLifetime lifetime) =>
+        {
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(250).ConfigureAwait(false);
+                lifetime.StopApplication();
+            });
+            return Results.Ok(new { stopping = true });
+        });
     }
 
     public sealed record UpdateServerOnlySettingsRequest(

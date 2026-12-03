@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Xml.Linq;
 using Shouldly;
 using Xunit;
@@ -61,6 +62,47 @@ public sealed class DeploymentPackagingTests
         workflowText.ShouldContain("if-no-files-found: error");
         workflowText.ShouldContain("PicHarborLoginHelper-macos.dmg");
         workflowText.ShouldContain("/api/google-photos/login-helper");
+        workflowText.ShouldContain("import rich, requests, six, gpmc");
+
+        string pyManifestPath = Path.Combine(repoRoot, "python-runtime.manifest.json");
+        File.Exists(pyManifestPath).ShouldBeTrue();
+        using JsonDocument pyManifest = JsonDocument.Parse(File.ReadAllText(pyManifestPath));
+        string[] manifestPackages = pyManifest.RootElement
+            .GetProperty("packages")
+            .EnumerateArray()
+            .Select(e => e.GetString()!)
+            .ToArray();
+        manifestPackages.ShouldContain(p => p.StartsWith("rich==", StringComparison.OrdinalIgnoreCase));
+        manifestPackages.ShouldContain(p => p.StartsWith("requests==", StringComparison.OrdinalIgnoreCase));
+        manifestPackages.ShouldContain(p => p.StartsWith("six==", StringComparison.OrdinalIgnoreCase));
+        manifestPackages.ShouldContain(p => p.StartsWith("charset-normalizer==", StringComparison.OrdinalIgnoreCase));
+
+        // Verify every third-party wheel pinned in Windows python_runtime.VERSION.txt is present in python-runtime.manifest.json
+        string winVersionTxt = Path.Combine(repoRoot, "src", "PicHarbor.Core", "GooglePhotos", "python_runtime.VERSION.txt");
+        File.Exists(winVersionTxt).ShouldBeTrue();
+        var expectedPinned = File.ReadAllLines(winVersionTxt)
+            .SkipWhile(l => !l.StartsWith("Third-party wheels:", StringComparison.Ordinal))
+            .Skip(1)
+            .TakeWhile(l => !string.IsNullOrWhiteSpace(l))
+            .Select(l =>
+            {
+                string[] parts = l.Trim().Split('-');
+                return $"{parts[0].Replace('_', '-')}=={parts[1]}";
+            })
+            .ToArray();
+        expectedPinned.Length.ShouldBeGreaterThan(0);
+        foreach (string pkg in expectedPinned)
+        {
+            manifestPackages.ShouldContain(p => string.Equals(p, pkg, StringComparison.OrdinalIgnoreCase),
+                $"python-runtime.manifest.json missing pinned package '{pkg}' from python_runtime.VERSION.txt");
+        }
+
+        string fetchPyPath = Path.Combine(repoRoot, "tools", "fetch_python_runtime.py");
+        File.Exists(fetchPyPath).ShouldBeTrue();
+        string fetchPyText = File.ReadAllText(fetchPyPath);
+        fetchPyText.ShouldContain("RID_PIP_PLATFORMS");
+        fetchPyText.ShouldContain("site-packages");
+        fetchPyText.ShouldContain("install_packages");
 
         string macHelperBuild = Path.Combine(repoRoot, "tools", "login-helper", "macos", "build.sh");
         File.Exists(macHelperBuild).ShouldBeTrue();
@@ -68,10 +110,10 @@ public sealed class DeploymentPackagingTests
         macHelperText.ShouldContain("PicHarborLoginHelper-macos.dmg");
         macHelperText.ShouldContain("hdiutil create");
         macHelperText.ShouldContain("PicHarbor-mac-1024.png");
-        // One zip must serve Apple Silicon and Intel Macs alike.
+        // One DMG must serve Apple Silicon and Intel Macs alike.
         macHelperText.ShouldContain("lipo -create");
-        macHelperText.ShouldContain("arm64-apple-macosx11.0");
-        macHelperText.ShouldContain("x86_64-apple-macosx11.0");
+        macHelperText.ShouldContain("for arch in arm64 x86_64");
+        macHelperText.ShouldContain("${arch}-apple-macosx11.0");
 
         string macHelperPlist = Path.Combine(repoRoot, "tools", "login-helper", "macos", "Info.plist");
         File.Exists(macHelperPlist).ShouldBeTrue();
@@ -86,6 +128,14 @@ public sealed class DeploymentPackagingTests
         macAppText.ShouldContain("codesign --force --deep --sign -");
         macAppText.ShouldContain("AppIcon.icns");
         macAppText.ShouldContain("picharbor-launcher");
+        macAppText.ShouldContain("osascript");
+        macAppText.ShouldContain("PicHarbor Server 已在运行");
+        macAppText.ShouldContain("打开管理页面");
+        macAppText.ShouldContain("重启服务");
+        macAppText.ShouldContain("停止服务");
+        macAppText.ShouldContain("取消");
+        macAppText.ShouldContain("--restart");
+        macAppText.ShouldContain("--stop");
         macAppText.ShouldContain("hdiutil create");
         macAppText.ShouldContain("/Applications");
         // LaunchServices on macOS 15 rejects bundles without
@@ -106,6 +156,7 @@ public sealed class DeploymentPackagingTests
         dockerfile.ShouldContain("libheif1");
         dockerfile.ShouldContain("ffmpeg");
         dockerfile.ShouldContain("fetch_python_runtime.py");
+        dockerfile.ShouldContain("python3-pip");
         dockerfile.ShouldContain("PicHarbor__DataDir=/data/config");
         dockerfile.ShouldContain("VOLUME");
 

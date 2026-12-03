@@ -35,7 +35,7 @@ ARG FETCH_PYTHON_RUNTIME=false
 RUN RID="linux-$([ "$TARGETARCH" = "arm64" ] && echo arm64 || echo x64)" && \
     mkdir -p /app/runtimes && \
     if [ "$FETCH_PYTHON_RUNTIME" = "true" ]; then \
-        apt-get update && apt-get install -y --no-install-recommends python3 && rm -rf /var/lib/apt/lists/* && \
+        apt-get update && apt-get install -y --no-install-recommends python3 python3-pip && rm -rf /var/lib/apt/lists/* && \
         python3 tools/fetch_python_runtime.py --rid "$RID" --manifest python-runtime.manifest.json --output /app/runtimes; \
     fi
 

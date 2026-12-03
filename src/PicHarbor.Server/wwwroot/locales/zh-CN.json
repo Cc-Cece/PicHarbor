@@ -1413,6 +1413,13 @@
   "ServerUpdateConfirmBody": "新版本 v{0} 已校验通过。继续将重启 PicHarbor Server 服务（数据目录、端口与设置保持不变），旧版会保留为 .bak 以便需要时恢复。",
   "ServerUpdateConfirmAction": "重启并更新",
   "ServerUpdateSkippedToast": "已跳过版本 v{0}",
+  "ServerBtnStop": "停止服务",
+  "ServerStopConfirmTitle": "确认停止 PicHarbor Server",
+  "ServerStopConfirmBody": "停止服务后，所有浏览器与设备连接将断开，正在进行的备份或同步任务会立即中断，需要重新启动 PicHarbor Server 才能恢复使用。确定要停止吗？",
+  "ServerStopConfirmAction": "确认停止",
+  "ServerStoppedTitle": "PicHarbor Server 已停止",
+  "ServerStoppedBody": "服务已安全关闭，当前页面已断开连接。如需继续使用，请重新启动 PicHarbor Server 后刷新此页面。",
+  "ServerStoppedReload": "刷新页面",
   "errors": {
     "ACCESS_DENIED": "无权访问该目录",
     "ANDROID_FTP_ERROR": "Android FTP 连接或扫描失败",

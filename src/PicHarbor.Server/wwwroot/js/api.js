@@ -312,7 +312,8 @@ export const serverApi = {
   checkUpdate: () => apiFetch("/api/server/update/check", { method: "POST" }),
   downloadUpdate: () => apiFetch("/api/server/update/download", { method: "POST" }),
   installUpdate: () => apiFetch("/api/server/update/install", { method: "POST" }),
-  skipUpdate: (version) => apiFetch("/api/server/update/skip", { method: "POST", body: { version } })
+  skipUpdate: (version) => apiFetch("/api/server/update/skip", { method: "POST", body: { version } }),
+  stopServer: () => apiFetch("/api/server/stop", { method: "POST" })
 };
 
 export const deviceIdentityApi = {
