@@ -15,6 +15,7 @@ namespace PicHarbor.Server.Runtime;
 public sealed record ServerCliOptions(
     bool? Silent = null,
     bool? OpenBrowser = null,
+    string? LaunchModeOverride = null,
     int? PortOverride = null,
     string? BindOverride = null,
     string? DataDirOverride = null,
@@ -30,6 +31,7 @@ public sealed record ServerCliOptions(
     {
         bool? silent = null;
         bool? openBrowser = null;
+        string? launchMode = null;
         int? port = null;
         string? bind = null;
         string? dataDir = null;
@@ -52,13 +54,20 @@ public sealed record ServerCliOptions(
             {
                 silent = false;
             }
+            else if (arg.Equals("--app", StringComparison.OrdinalIgnoreCase))
+            {
+                openBrowser = true;
+                launchMode = ServerLaunchManager.LaunchModeApp;
+            }
             else if (arg.Equals("--browser", StringComparison.OrdinalIgnoreCase))
             {
                 openBrowser = true;
+                launchMode = ServerLaunchManager.LaunchModeBrowser;
             }
             else if (arg.Equals("--no-browser", StringComparison.OrdinalIgnoreCase))
             {
                 openBrowser = false;
+                launchMode = ServerLaunchManager.LaunchModeNone;
             }
             else if (arg.Equals("--stop", StringComparison.OrdinalIgnoreCase))
             {
@@ -81,6 +90,7 @@ public sealed record ServerCliOptions(
                 autostart = true;
                 silent = true;
                 openBrowser = false;
+                launchMode = ServerLaunchManager.LaunchModeNone;
             }
             else if (arg.Equals("--daemon-child", StringComparison.OrdinalIgnoreCase))
             {
@@ -108,11 +118,13 @@ public sealed record ServerCliOptions(
         if (string.Equals(Environment.GetEnvironmentVariable("PICHARBOR_NO_BROWSER"), "1", StringComparison.Ordinal))
         {
             openBrowser = false;
+            launchMode = ServerLaunchManager.LaunchModeNone;
         }
 
         return new ServerCliOptions(
             Silent: silent,
             OpenBrowser: openBrowser,
+            LaunchModeOverride: launchMode,
             PortOverride: port,
             BindOverride: bind,
             DataDirOverride: dataDir,
@@ -135,8 +147,13 @@ public sealed record ServerCliOptions(
     public bool ResolveShouldOpenBrowser(bool isHeaded)
     {
         if (IsAutostartLaunch) return false;
+        if (!isHeaded) return false;
+        if (!string.IsNullOrWhiteSpace(LaunchModeOverride))
+        {
+            return !LaunchModeOverride.Equals(ServerLaunchManager.LaunchModeNone, StringComparison.OrdinalIgnoreCase);
+        }
         if (OpenBrowser.HasValue) return OpenBrowser.Value;
-        return isHeaded;
+        return true;
     }
 
     public void ApplyRuntimeOverrides(ServerOptions options)
@@ -214,12 +231,56 @@ public sealed record AutostartStatus(
     string CurrentVersion,
     string? SystemdUnitText);
 
+public sealed record LaunchModeDecision(
+    string EffectiveMode,
+    string RequestedMode,
+    bool FellBackToBrowser,
+    string? FallbackReason,
+    string? AppShellPath);
+
+public sealed class ServerLaunchRuntimeState
+{
+    private readonly object sync = new();
+    private LaunchModeDecision? lastDecision;
+
+    public LaunchModeDecision? LastDecision
+    {
+        get { lock (sync) { return lastDecision; } }
+        set { lock (sync) { lastDecision = value; } }
+    }
+}
+
 public static class ServerLaunchManager
 {
+    public const string LaunchModeApp = "app";
+    public const string LaunchModeBrowser = "browser";
+    public const string LaunchModeNone = "none";
     public const string PidFileName = "picharbor-server.pid";
     public const string LogFileName = "picharbor-server.log";
     private const string WindowsRunRegistryKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string WindowsRunValueName = "PicHarborServer";
+
+    public static string NormalizeLaunchMode(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return LaunchModeApp;
+        }
+
+        return raw.Trim().ToLowerInvariant() switch
+        {
+            LaunchModeBrowser => LaunchModeBrowser,
+            LaunchModeNone => LaunchModeNone,
+            _ => LaunchModeApp
+        };
+    }
+
+    public static bool IsValidLaunchMode(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return false;
+        string n = raw.Trim().ToLowerInvariant();
+        return n is LaunchModeApp or LaunchModeBrowser or LaunchModeNone;
+    }
 
     public static bool IsDockerEnvironment() =>
         File.Exists("/.dockerenv")
@@ -234,7 +295,23 @@ public static class ServerLaunchManager
 
         if (OperatingSystem.IsWindows())
         {
-            return Environment.UserInteractive;
+            if (!Environment.UserInteractive)
+            {
+                return false;
+            }
+
+            try
+            {
+                if (Process.GetCurrentProcess().SessionId == 0)
+                {
+                    return false;
+                }
+            }
+            catch
+            {
+            }
+
+            return true;
         }
 
         if (OperatingSystem.IsLinux())
@@ -850,27 +927,388 @@ public static class ServerLaunchManager
         WantedBy=multi-user.target
         """;
 
-    public static void TryOpenBrowser(string url)
+    public static LaunchModeDecision ResolveLaunchMode(
+        ServerCliOptions cli,
+        string? persistedLaunchMode,
+        bool isHeaded,
+        Func<string?>? findAppShell = null,
+        Func<bool>? isWebViewRuntimeAvailable = null)
+    {
+        if (cli.IsAutostartLaunch)
+        {
+            return new LaunchModeDecision(LaunchModeNone, LaunchModeNone, false, "AUTOSTART", null);
+        }
+
+        string requested = !string.IsNullOrWhiteSpace(cli.LaunchModeOverride)
+            ? NormalizeLaunchMode(cli.LaunchModeOverride)
+            : NormalizeLaunchMode(persistedLaunchMode);
+
+        if (!isHeaded)
+        {
+            return new LaunchModeDecision(LaunchModeNone, requested, false, "HEADLESS", null);
+        }
+
+        if (requested is LaunchModeNone or LaunchModeBrowser)
+        {
+            return new LaunchModeDecision(requested, requested, false, null, null);
+        }
+
+        // requested == "app": verify runtime + shell binary availability, fallback to browser if unavailable.
+        bool runtimeOk = (isWebViewRuntimeAvailable ?? IsWebViewRuntimeAvailable)();
+        if (!runtimeOk)
+        {
+            return new LaunchModeDecision(LaunchModeBrowser, LaunchModeApp, true, "WEBVIEW_RUNTIME_MISSING", null);
+        }
+
+        string? shellPath = (findAppShell ?? FindAppWindowShellExecutable)();
+        if (string.IsNullOrWhiteSpace(shellPath))
+        {
+            return new LaunchModeDecision(LaunchModeBrowser, LaunchModeApp, true, "APP_SHELL_MISSING", null);
+        }
+
+        return new LaunchModeDecision(LaunchModeApp, LaunchModeApp, false, null, shellPath);
+    }
+
+    public static bool IsWebViewRuntimeAvailable()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            const string clientGuid = "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}";
+            string[] regPaths =
+            [
+                $@"SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{clientGuid}",
+                $@"SOFTWARE\Microsoft\EdgeUpdate\Clients\{clientGuid}"
+            ];
+
+            foreach (string sub in regPaths)
+            {
+                try
+                {
+                    using RegistryKey? lm = Registry.LocalMachine.OpenSubKey(sub, writable: false);
+                    if (lm?.GetValue("pv") is string pv && !string.IsNullOrWhiteSpace(pv) && pv != "0.0.0.0")
+                    {
+                        return true;
+                    }
+                }
+                catch { }
+
+                try
+                {
+                    using RegistryKey? cu = Registry.CurrentUser.OpenSubKey(sub, writable: false);
+                    if (cu?.GetValue("pv") is string pv && !string.IsNullOrWhiteSpace(pv) && pv != "0.0.0.0")
+                    {
+                        return true;
+                    }
+                }
+                catch { }
+            }
+
+            return false;
+        }
+
+        // macOS ships WKWebView in OS; Linux binary links WebKitGTK directly.
+        return OperatingSystem.IsMacOS() || OperatingSystem.IsLinux();
+    }
+
+    public static string? FindAppWindowShellExecutable()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            const string exeName = "PicHarbor.WebView2LoginHost.exe";
+            string[] candidates =
+            [
+                Path.Combine(AppContext.BaseDirectory, exeName),
+                Path.Combine(AppContext.BaseDirectory, "webview2-host", exeName),
+                EmbeddedBundleExtractor.WebView2HostDir is not null
+                    ? Path.Combine(EmbeddedBundleExtractor.WebView2HostDir, exeName)
+                    : ""
+            ];
+            foreach (string c in candidates)
+            {
+                if (!string.IsNullOrWhiteSpace(c) && File.Exists(c))
+                {
+                    return c;
+                }
+            }
+
+            // Dev build fallback: walk up to repo root
+            string? repoRoot = FindRepoRoot();
+            if (repoRoot is not null)
+            {
+                string[] devCandidates =
+                [
+                    Path.Combine(repoRoot, "src", "PicHarbor.WebView2LoginHost", "bin", "Debug", "net10.0-windows", "win-x64", exeName),
+                    Path.Combine(repoRoot, "src", "PicHarbor.WebView2LoginHost", "bin", "Release", "net10.0-windows", "win-x64", exeName)
+                ];
+                foreach (string c in devCandidates)
+                {
+                    if (File.Exists(c)) return c;
+                }
+            }
+
+            return null;
+        }
+
+        if (OperatingSystem.IsMacOS())
+        {
+            string[] candidates =
+            [
+                // Inside PicHarbor.app/Contents/Helpers/PicHarborLoginHelper.app/Contents/MacOS/PicHarborLoginHelper
+                Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "Helpers", "PicHarborLoginHelper.app", "Contents", "MacOS", "PicHarborLoginHelper")),
+                Path.Combine(AppContext.BaseDirectory, "login-helper", "PicHarborLoginHelper.app", "Contents", "MacOS", "PicHarborLoginHelper"),
+                EmbeddedBundleExtractor.LoginHelperDir is not null
+                    ? Path.Combine(EmbeddedBundleExtractor.LoginHelperDir, "PicHarborLoginHelper.app", "Contents", "MacOS", "PicHarborLoginHelper")
+                    : ""
+            ];
+            foreach (string c in candidates)
+            {
+                if (!string.IsNullOrWhiteSpace(c) && File.Exists(c))
+                {
+                    return c;
+                }
+            }
+
+            string? repoRoot = FindRepoRoot();
+            if (repoRoot is not null)
+            {
+                string devApp = Path.Combine(repoRoot, "tools", "login-helper", "macos", "dist", "PicHarborLoginHelper.app", "Contents", "MacOS", "PicHarborLoginHelper");
+                if (File.Exists(devApp)) return devApp;
+            }
+
+            return null;
+        }
+
+        if (OperatingSystem.IsLinux())
+        {
+            const string binName = "picharbor-login-helper";
+            string[] candidates =
+            [
+                Path.Combine(AppContext.BaseDirectory, "login-helper", binName),
+                EmbeddedBundleExtractor.LoginHelperDir is not null
+                    ? Path.Combine(EmbeddedBundleExtractor.LoginHelperDir, binName)
+                    : ""
+            ];
+            foreach (string c in candidates)
+            {
+                if (!string.IsNullOrWhiteSpace(c) && File.Exists(c))
+                {
+                    return c;
+                }
+            }
+
+            string? repoRoot = FindRepoRoot();
+            if (repoRoot is not null)
+            {
+                string devBin = Path.Combine(repoRoot, "tools", "login-helper", "linux", "dist", binName);
+                if (File.Exists(devBin)) return devBin;
+            }
+
+            return null;
+        }
+
+        return null;
+    }
+
+    private static string? FindRepoRoot()
+    {
+        try
+        {
+            string? dir = AppContext.BaseDirectory;
+            while (!string.IsNullOrEmpty(dir))
+            {
+                if (File.Exists(Path.Combine(dir, "PicHarbor.sln"))) return dir;
+                dir = Path.GetDirectoryName(dir);
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    public static bool TryOpenAppWindow(
+        string shellPath,
+        string url,
+        string dataDir,
+        string? serverExePath = null,
+        IReadOnlyList<string>? serverRestartArgs = null,
+        string? language = null)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = shellPath,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            psi.ArgumentList.Add("--app-mode");
+            psi.ArgumentList.Add("--url");
+            psi.ArgumentList.Add(url);
+            psi.ArgumentList.Add("--data-dir");
+            psi.ArgumentList.Add(dataDir);
+            if (!string.IsNullOrWhiteSpace(serverExePath))
+            {
+                psi.ArgumentList.Add("--server-exe");
+                psi.ArgumentList.Add(serverExePath);
+            }
+            if (serverRestartArgs is { Count: > 0 })
+            {
+                psi.ArgumentList.Add("--server-args");
+                psi.ArgumentList.Add(JsonSerializer.Serialize(serverRestartArgs));
+            }
+            if (!string.IsNullOrWhiteSpace(language))
+            {
+                psi.ArgumentList.Add("--lang");
+                psi.ArgumentList.Add(language);
+            }
+
+            Process? proc = Process.Start(psi);
+            return proc is not null;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static (bool Opened, LaunchModeDecision Decision) TryOpenUi(
+        string url,
+        string dataDir,
+        ServerCliOptions cli,
+        string? persistedLaunchMode,
+        bool isHeaded,
+        string? serverExePath = null,
+        IReadOnlyList<string>? serverRestartArgs = null,
+        string? language = null,
+        Func<string, string, string, string?, IReadOnlyList<string>?, string?, bool>? openAppWindow = null,
+        Func<string, bool>? openBrowser = null,
+        Func<string?>? findAppShell = null,
+        Func<bool>? isWebViewRuntimeAvailable = null)
+    {
+        LaunchModeDecision decision = ResolveLaunchMode(
+            cli,
+            persistedLaunchMode,
+            isHeaded,
+            findAppShell,
+            isWebViewRuntimeAvailable);
+
+        if (decision.EffectiveMode == LaunchModeNone)
+        {
+            return (false, decision);
+        }
+
+        if (decision.EffectiveMode == LaunchModeApp && !string.IsNullOrWhiteSpace(decision.AppShellPath))
+        {
+            bool ok = (openAppWindow ?? TryOpenAppWindow)(
+                decision.AppShellPath,
+                url,
+                dataDir,
+                serverExePath,
+                serverRestartArgs,
+                language);
+            if (ok)
+            {
+                return (true, decision);
+            }
+
+            // Shell launch failed at runtime: fallback to system browser
+            bool fallbackOk = (openBrowser ?? TryOpenBrowser)(url);
+            return (fallbackOk, decision with
+            {
+                EffectiveMode = LaunchModeBrowser,
+                FellBackToBrowser = true,
+                FallbackReason = "APP_SHELL_LAUNCH_FAILED"
+            });
+        }
+
+        bool browserOk = (openBrowser ?? TryOpenBrowser)(url);
+        return (browserOk, decision);
+    }
+
+    /// <summary>
+    /// Handles a second launch when a live PicHarbor.Server instance is already running for the same data directory.
+    /// No interactive menu or console allocation: silently opens the UI according to the launch mode decision chain
+    /// and exits 0. Only prints a single fallback URL line if headless or if opening failed.
+    /// </summary>
+    public static int HandleSecondInstance(
+        PidRecord existing,
+        string dataDir,
+        ServerCliOptions cli,
+        string? persistedLaunchMode,
+        bool isHeaded,
+        TextWriter? output = null,
+        string? language = null,
+        Func<string, string, string, string?, IReadOnlyList<string>?, string?, bool>? openAppWindow = null,
+        Func<string, bool>? openBrowser = null,
+        Func<string?>? findAppShell = null,
+        Func<bool>? isWebViewRuntimeAvailable = null)
+    {
+        if (cli.IsAutostartLaunch)
+        {
+            return 0;
+        }
+
+        string displayUrl = ResolveBrowserUrl(existing);
+        TextWriter writer = output ?? Console.Out;
+
+        if (!isHeaded)
+        {
+            writer.WriteLine($"PicHarbor Server: {displayUrl}");
+            return 0;
+        }
+
+        IReadOnlyList<string> restartArgs = BuildRestartLaunchArgs(existing, dataDir, existing.LaunchArgs);
+        var (opened, decision) = TryOpenUi(
+            displayUrl,
+            dataDir,
+            cli,
+            persistedLaunchMode,
+            isHeaded: true,
+            serverExePath: existing.ExecutablePath,
+            serverRestartArgs: restartArgs,
+            language: language,
+            openAppWindow: openAppWindow,
+            openBrowser: openBrowser,
+            findAppShell: findAppShell,
+            isWebViewRuntimeAvailable: isWebViewRuntimeAvailable);
+
+        if (decision.EffectiveMode == LaunchModeNone)
+        {
+            return 0;
+        }
+
+        if (!opened)
+        {
+            writer.WriteLine($"PicHarbor Server: {displayUrl}");
+        }
+
+        return 0;
+    }
+
+    public static bool TryOpenBrowser(string url)
     {
         try
         {
             if (OperatingSystem.IsWindows())
             {
-                Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
+                Process? p = Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
+                return p is not null;
             }
-            else if (OperatingSystem.IsMacOS())
+            if (OperatingSystem.IsMacOS())
             {
-                Process.Start("open", url);
+                Process? p = Process.Start("open", url);
+                return p is not null;
             }
-            else if (OperatingSystem.IsLinux())
+            if (OperatingSystem.IsLinux())
             {
-                Process.Start("xdg-open", url);
+                Process? p = Process.Start("xdg-open", url);
+                return p is not null;
             }
         }
         catch
         {
             // Ignore browser launch errors.
         }
+        return false;
     }
 
     private static Version ParseFileVersion(string path)

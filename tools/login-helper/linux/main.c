@@ -616,16 +616,478 @@ static void compute_proportional_window_size(int *out_w, int *out_h, int *out_mi
     *out_min_h = min_h < height ? min_h : height;
 }
 
-static const char *parse_proxy_arg(int argc, char **argv) {
+static const char *parse_cli_option(int argc, char **argv, const char *name) {
     for (int i = 1; i + 1 < argc; ++i) {
-        if (g_ascii_strcasecmp(argv[i], "--proxy") == 0 && argv[i + 1][0] != '\0') {
+        if (g_ascii_strcasecmp(argv[i], name) == 0 && argv[i + 1][0] != '\0') {
             return argv[i + 1];
         }
     }
     return NULL;
 }
 
+static gboolean is_app_mode_requested(int argc, char **argv) {
+    for (int i = 1; i < argc; ++i) {
+        if (g_ascii_strcasecmp(argv[i], "--app-mode") == 0) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+static const char *parse_proxy_arg(int argc, char **argv) {
+    return parse_cli_option(argc, argv, "--proxy");
+}
+
+typedef struct {
+    const char *close_title;
+    const char *close_body;
+    const char *close_stop_check;
+    const char *close_stop_confirm_title;
+    const char *close_stop_confirm_body;
+    const char *close_dont_ask;
+    const char *close_btn;
+    const char *cancel_btn;
+    const char *stopped_title;
+    const char *stopped_body;
+    const char *stopped_restart_btn;
+    const char *stopped_restarting;
+} AppUiStrings;
+
+static AppUiStrings resolve_app_ui_strings(const char *lang) {
+    const char *l = (lang && lang[0]) ? lang : g_getenv("LANG");
+    if (l && (g_ascii_strncasecmp(l, "en", 2) == 0)) {
+        AppUiStrings s = {
+            "Close PicHarbor Window",
+            "PicHarbor Server will continue running in the background so backups and sync are not interrupted.",
+            "Also stop background server",
+            "Confirm Stopping Background Server",
+            "Stopping the background server will immediately interrupt active backups, sync tasks, and LAN access. Are you sure you want to enable this option?",
+            "Don't ask again (close window only)",
+            "Close Window",
+            "Cancel",
+            "PicHarbor Server Stopped",
+            "The local PicHarbor background service is not running. Click below to start it again.",
+            "Restart Server",
+            "Starting PicHarbor Server, waiting to reconnect..."
+        };
+        return s;
+    }
+    if (l && (strstr(l, "HK") || strstr(l, "hk") || strstr(l, "TW") || strstr(l, "tw"))) {
+        AppUiStrings s = {
+            "關閉 PicHarbor 視窗",
+            "關閉視窗後，PicHarbor 背景服務會繼續執行，備份與同步唔會受影響。",
+            "同時關閉背景服務",
+            "確認關閉背景服務",
+            "關閉背景服務會即時中斷進行中嘅備份、同步及區域網絡存取，確定要勾選「同時關閉背景服務」嗎？",
+            "唔再提示（下次直接關閉視窗）",
+            "關閉視窗",
+            "取消",
+            "PicHarbor 服務已停止",
+            "本機 PicHarbor 背景服務目前已停止，點按下方按鈕即可重新啟動。",
+            "重新啟動服務",
+            "正在啟動服務，請稍候..."
+        };
+        return s;
+    }
+    AppUiStrings s = {
+        "关闭 PicHarbor 窗口",
+        "关闭窗口后，PicHarbor 后台服务将继续运行，备份与同步不受影响。",
+        "同时关闭后台服务",
+        "确认关闭后台服务",
+        "关闭后台服务会立即中断正在进行的备份、同步和局域网访问，确定要勾选「同时关闭后台服务」吗？",
+        "不再提示（下次直接关闭窗口）",
+        "关闭窗口",
+        "取消",
+        "PicHarbor 服务已停止",
+        "本机 PicHarbor 后台服务当前未运行，点击下方按钮可重新启动。",
+        "重新启动服务",
+        "正在启动服务，请稍候..."
+    };
+    return s;
+}
+
+typedef struct {
+    GtkApplication *app;
+    GtkWidget *window;
+    WebKitWebView *web_view;
+    WebKitWebContext *web_context;
+    char *target_url;
+    char *target_origin;
+    char *data_dir;
+    char *state_path;
+    char *server_exe;
+    AppUiStrings strings;
+    gboolean suppress_close_prompt;
+    gboolean showing_stopped_page;
+    guint reconnect_timer_id;
+    gboolean confirming_stop;
+} AppWindowCtx;
+
+static void app_save_state(AppWindowCtx *ctx) {
+    if (!ctx || !ctx->state_path) return;
+    g_mkdir_with_parents(ctx->data_dir, 0700);
+    GKeyFile *kf = g_key_file_new();
+    if (ctx->window) {
+        int x = 0, y = 0, w = 1100, h = 760;
+        gtk_window_get_position(GTK_WINDOW(ctx->window), &x, &y);
+        gtk_window_get_size(GTK_WINDOW(ctx->window), &w, &h);
+        g_key_file_set_integer(kf, "window", "x", x);
+        g_key_file_set_integer(kf, "window", "y", y);
+        g_key_file_set_integer(kf, "window", "width", w);
+        g_key_file_set_integer(kf, "window", "height", h);
+    }
+    g_key_file_set_boolean(kf, "window", "suppress_close_prompt", ctx->suppress_close_prompt);
+    g_key_file_save_to_file(kf, ctx->state_path, NULL);
+    g_key_file_free(kf);
+}
+
+static void app_load_state(AppWindowCtx *ctx, int *x, int *y, int *w, int *h, gboolean *has_pos) {
+    *has_pos = FALSE;
+    *w = 1120;
+    *h = 760;
+    if (!ctx || !ctx->state_path) return;
+    GKeyFile *kf = g_key_file_new();
+    if (g_key_file_load_from_file(kf, ctx->state_path, G_KEY_FILE_NONE, NULL)) {
+        if (g_key_file_has_key(kf, "window", "width", NULL)) {
+            int rw = g_key_file_get_integer(kf, "window", "width", NULL);
+            if (rw >= 800 && rw <= 3840) *w = rw;
+        }
+        if (g_key_file_has_key(kf, "window", "height", NULL)) {
+            int rh = g_key_file_get_integer(kf, "window", "height", NULL);
+            if (rh >= 560 && rh <= 2160) *h = rh;
+        }
+        if (g_key_file_has_key(kf, "window", "x", NULL) && g_key_file_has_key(kf, "window", "y", NULL)) {
+            *x = g_key_file_get_integer(kf, "window", "x", NULL);
+            *y = g_key_file_get_integer(kf, "window", "y", NULL);
+            *has_pos = TRUE;
+        }
+        if (g_key_file_has_key(kf, "window", "suppress_close_prompt", NULL)) {
+            ctx->suppress_close_prompt = g_key_file_get_boolean(kf, "window", "suppress_close_prompt", NULL);
+        }
+    }
+    g_key_file_free(kf);
+}
+
+static gboolean app_is_local_url(AppWindowCtx *ctx, const char *uri) {
+    if (!uri) return TRUE;
+    if (g_str_has_prefix(uri, "about:") || g_str_has_prefix(uri, "data:") || g_str_has_prefix(uri, "blob:")) {
+        return TRUE;
+    }
+    return ctx->target_origin && g_str_has_prefix(uri, ctx->target_origin);
+}
+
+static void app_open_external_url(GtkWidget *window, const char *uri) {
+    if (!uri) return;
+    if (!gtk_show_uri_on_window(GTK_WINDOW(window), uri, GDK_CURRENT_TIME, NULL)) {
+        char *argv[] = { "xdg-open", (char *)uri, NULL };
+        g_spawn_async(NULL, argv, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, NULL);
+    }
+}
+
+static gboolean app_on_decide_policy(WebKitWebView *wv, WebKitPolicyDecision *decision, WebKitPolicyDecisionType type, gpointer user_data) {
+    AppWindowCtx *ctx = (AppWindowCtx *)user_data;
+    if (type == WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION || type == WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION) {
+        WebKitNavigationPolicyDecision *nav = WEBKIT_NAVIGATION_POLICY_DECISION(decision);
+        WebKitNavigationAction *action = webkit_navigation_policy_decision_get_navigation_action(nav);
+        const char *uri = webkit_uri_request_get_uri(webkit_navigation_action_get_request(action));
+        if (uri && !app_is_local_url(ctx, uri)) {
+            app_open_external_url(ctx->window, uri);
+            webkit_policy_decision_ignore(decision);
+            return TRUE;
+        }
+        if (type == WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION && uri) {
+            webkit_web_view_load_uri(wv, uri);
+            webkit_policy_decision_ignore(decision);
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+static gboolean app_on_download_decide_destination(WebKitDownload *download, const gchar *suggested_filename, gpointer user_data) {
+    AppWindowCtx *ctx = (AppWindowCtx *)user_data;
+    GtkWidget *dialog = gtk_file_chooser_dialog_new(
+        "Save File", GTK_WINDOW(ctx->window), GTK_FILE_CHOOSER_ACTION_SAVE,
+        ctx->strings.cancel_btn, GTK_RESPONSE_CANCEL,
+        "Save", GTK_RESPONSE_ACCEPT, NULL);
+    gtk_file_chooser_set_do_overwrite_confirmation(GTK_FILE_CHOOSER(dialog), TRUE);
+    if (suggested_filename && suggested_filename[0]) {
+        gtk_file_chooser_set_current_name(GTK_FILE_CHOOSER(dialog), suggested_filename);
+    }
+    gboolean accepted = FALSE;
+    if (gtk_dialog_run(GTK_DIALOG(dialog)) == GTK_RESPONSE_ACCEPT) {
+        char *uri = gtk_file_chooser_get_uri(GTK_FILE_CHOOSER(dialog));
+        if (uri) {
+            webkit_download_set_destination(download, uri);
+            g_free(uri);
+            accepted = TRUE;
+        }
+    }
+    gtk_widget_destroy(dialog);
+    if (!accepted) {
+        webkit_download_cancel(download);
+    }
+    return TRUE;
+}
+
+static void app_on_download_started(WebKitWebContext *wc, WebKitDownload *download, gpointer user_data) {
+    (void)wc;
+    g_signal_connect(download, "decide-destination", G_CALLBACK(app_on_download_decide_destination), user_data);
+}
+
+static gboolean app_reconnect_tick(gpointer user_data) {
+    AppWindowCtx *ctx = (AppWindowCtx *)user_data;
+    if (!ctx->showing_stopped_page) {
+        ctx->reconnect_timer_id = 0;
+        return G_SOURCE_REMOVE;
+    }
+    ctx->showing_stopped_page = FALSE;
+    webkit_web_view_load_uri(ctx->web_view, ctx->target_url);
+    return G_SOURCE_CONTINUE;
+}
+
+static void app_show_stopped_page(AppWindowCtx *ctx) {
+    ctx->showing_stopped_page = TRUE;
+    char *html = g_strdup_printf(
+        "<!doctype html><html><head><meta charset='utf-8'><title>PicHarbor</title>"
+        "<style>body{margin:0;font-family:system-ui,sans-serif;background:#0f172a;color:#f1f5f9;display:flex;align-items:center;justify-content:center;height:100vh}"
+        ".card{background:#1e293b;border:1px solid #334155;border-radius:12px;padding:32px;max-width:420px;text-align:center}"
+        "h2{margin:0 0 12px;font-size:20px}p{margin:0 0 24px;color:#94a3b8;font-size:14px;line-height:1.6}"
+        "button{background:#2563eb;color:#fff;border:none;border-radius:8px;padding:10px 22px;font-size:14px;font-weight:600;cursor:pointer}</style></head>"
+        "<body><div class='card'><h2>%s</h2><p id='msg'>%s</p><button id='btn'>%s</button></div>"
+        "<script>document.getElementById('btn').onclick=function(){this.disabled=true;document.getElementById('msg').textContent='%s';"
+        "window.webkit.messageHandlers.picharborApp.postMessage('restart-server');};</script></body></html>",
+        ctx->strings.stopped_title, ctx->strings.stopped_body, ctx->strings.stopped_restart_btn, ctx->strings.stopped_restarting);
+    webkit_web_view_load_html(ctx->web_view, html, NULL);
+    g_free(html);
+    if (ctx->reconnect_timer_id == 0) {
+        ctx->reconnect_timer_id = g_timeout_add_seconds(2, app_reconnect_tick, ctx);
+    }
+}
+
+static gboolean app_on_load_failed(WebKitWebView *wv, WebKitLoadEvent ev, gchar *failing_uri, GError *error, gpointer user_data) {
+    (void)wv; (void)ev; (void)failing_uri; (void)error;
+    AppWindowCtx *ctx = (AppWindowCtx *)user_data;
+    if (!ctx->showing_stopped_page) {
+        app_show_stopped_page(ctx);
+    }
+    return TRUE;
+}
+
+static void app_on_script_message(WebKitUserContentManager *ucm, WebKitJavascriptResult *result, gpointer user_data) {
+    (void)ucm; (void)result;
+    AppWindowCtx *ctx = (AppWindowCtx *)user_data;
+    if (ctx->server_exe && ctx->server_exe[0]) {
+        char *argv[] = { ctx->server_exe, "--no-browser", "--data-dir", ctx->data_dir, NULL };
+        g_spawn_async(NULL, argv, NULL, G_SPAWN_DEFAULT, NULL, NULL, NULL, NULL);
+        if (ctx->reconnect_timer_id == 0) {
+            ctx->reconnect_timer_id = g_timeout_add_seconds(2, app_reconnect_tick, ctx);
+        }
+    }
+}
+
+static gboolean app_on_key_press(GtkWidget *widget, GdkEventKey *event, gpointer user_data) {
+    (void)widget;
+    AppWindowCtx *ctx = (AppWindowCtx *)user_data;
+    gboolean ctrl = (event->state & GDK_CONTROL_MASK) != 0;
+    if (event->keyval == GDK_KEY_F5 || (ctrl && (event->keyval == GDK_KEY_r || event->keyval == GDK_KEY_R))) {
+        webkit_web_view_reload(ctx->web_view);
+        return TRUE;
+    }
+    if (ctrl && (event->keyval == GDK_KEY_plus || event->keyval == GDK_KEY_equal || event->keyval == GDK_KEY_KP_Add)) {
+        double z = webkit_web_view_get_zoom_level(ctx->web_view);
+        webkit_web_view_set_zoom_level(ctx->web_view, z + 0.1 > 3.0 ? 3.0 : z + 0.1);
+        return TRUE;
+    }
+    if (ctrl && (event->keyval == GDK_KEY_minus || event->keyval == GDK_KEY_KP_Subtract)) {
+        double z = webkit_web_view_get_zoom_level(ctx->web_view);
+        webkit_web_view_set_zoom_level(ctx->web_view, z - 0.1 < 0.5 ? 0.5 : z - 0.1);
+        return TRUE;
+    }
+    if (ctrl && (event->keyval == GDK_KEY_0 || event->keyval == GDK_KEY_KP_0)) {
+        webkit_web_view_set_zoom_level(ctx->web_view, 1.0);
+        return TRUE;
+    }
+    return FALSE;
+}
+
+static void app_on_stop_check_toggled(GtkToggleButton *toggle, gpointer user_data) {
+    AppWindowCtx *ctx = (AppWindowCtx *)user_data;
+    if (ctx->confirming_stop || !gtk_toggle_button_get_active(toggle)) return;
+    ctx->confirming_stop = TRUE;
+    GtkWidget *confirm = gtk_message_dialog_new(
+        GTK_WINDOW(ctx->window), GTK_DIALOG_MODAL, GTK_MESSAGE_WARNING, GTK_BUTTONS_YES_NO,
+        "%s", ctx->strings.close_stop_confirm_title);
+    gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(confirm), "%s", ctx->strings.close_stop_confirm_body);
+    int res = gtk_dialog_run(GTK_DIALOG(confirm));
+    gtk_widget_destroy(confirm);
+    if (res != GTK_RESPONSE_YES) {
+        gtk_toggle_button_set_active(toggle, FALSE);
+    }
+    ctx->confirming_stop = FALSE;
+}
+
+static gboolean app_on_delete_event(GtkWidget *widget, GdkEvent *event, gpointer user_data) {
+    (void)widget; (void)event;
+    AppWindowCtx *ctx = (AppWindowCtx *)user_data;
+    app_save_state(ctx);
+    if (ctx->suppress_close_prompt) {
+        return FALSE;
+    }
+
+    GtkWidget *dlg = gtk_dialog_new_with_buttons(
+        ctx->strings.close_title, GTK_WINDOW(ctx->window), GTK_DIALOG_MODAL,
+        ctx->strings.cancel_btn, GTK_RESPONSE_CANCEL,
+        ctx->strings.close_btn, GTK_RESPONSE_OK, NULL);
+    GtkWidget *box = gtk_dialog_get_content_area(GTK_DIALOG(dlg));
+    gtk_container_set_border_width(GTK_CONTAINER(box), 16);
+    gtk_box_set_spacing(GTK_BOX(box), 8);
+
+    GtkWidget *lbl = gtk_label_new(ctx->strings.close_body);
+    gtk_label_set_line_wrap(GTK_LABEL(lbl), TRUE);
+    gtk_label_set_xalign(GTK_LABEL(lbl), 0.0f);
+    GtkWidget *chk_stop = gtk_check_button_new_with_label(ctx->strings.close_stop_check);
+    g_signal_connect(chk_stop, "toggled", G_CALLBACK(app_on_stop_check_toggled), ctx);
+    GtkWidget *chk_dont = gtk_check_button_new_with_label(ctx->strings.close_dont_ask);
+
+    gtk_box_pack_start(GTK_BOX(box), lbl, FALSE, FALSE, 4);
+    gtk_box_pack_start(GTK_BOX(box), chk_stop, FALSE, FALSE, 2);
+    gtk_box_pack_start(GTK_BOX(box), chk_dont, FALSE, FALSE, 2);
+    gtk_widget_show_all(dlg);
+
+    int resp = gtk_dialog_run(GTK_DIALOG(dlg));
+    gboolean stop_server = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(chk_stop));
+    gboolean dont_ask = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(chk_dont));
+    gtk_widget_destroy(dlg);
+
+    if (resp != GTK_RESPONSE_OK) {
+        return TRUE;
+    }
+
+    if (dont_ask && !stop_server) {
+        ctx->suppress_close_prompt = TRUE;
+        app_save_state(ctx);
+    }
+
+    if (stop_server && ctx->server_exe && ctx->server_exe[0]) {
+        char *argv[] = { ctx->server_exe, "--stop", "--data-dir", ctx->data_dir, NULL };
+        g_spawn_sync(NULL, argv, NULL, G_SPAWN_DEFAULT, NULL, NULL, NULL, NULL, NULL, NULL);
+    }
+
+    return FALSE;
+}
+
+static void app_on_activate(GtkApplication *app, gpointer user_data) {
+    AppWindowCtx *ctx = (AppWindowCtx *)user_data;
+    if (ctx->window) {
+        gtk_window_present(GTK_WINDOW(ctx->window));
+        return;
+    }
+
+    g_mkdir_with_parents(ctx->data_dir, 0700);
+    char *wv_data = g_build_filename(ctx->data_dir, "webkit-app-data", NULL);
+    char *wv_cache = g_build_filename(ctx->data_dir, "webkit-app-cache", NULL);
+    WebKitWebsiteDataManager *dm = webkit_website_data_manager_new(
+        "base-data-directory", wv_data,
+        "base-cache-directory", wv_cache,
+        NULL);
+    g_free(wv_data);
+    g_free(wv_cache);
+
+    ctx->web_context = webkit_web_context_new_with_website_data_manager(dm);
+    g_object_unref(dm);
+    g_signal_connect(ctx->web_context, "download-started", G_CALLBACK(app_on_download_started), ctx);
+
+    WebKitUserContentManager *ucm = webkit_user_content_manager_new();
+    webkit_user_content_manager_register_script_message_handler(ucm, "picharborApp");
+    g_signal_connect(ucm, "script-message-received::picharborApp", G_CALLBACK(app_on_script_message), ctx);
+
+    ctx->web_view = WEBKIT_WEB_VIEW(g_object_new(
+        WEBKIT_TYPE_WEB_VIEW,
+        "web-context", ctx->web_context,
+        "user-content-manager", ucm,
+        NULL));
+    g_object_unref(ucm);
+
+    WebKitSettings *settings = webkit_web_view_get_settings(ctx->web_view);
+    char *ua = g_strdup_printf("%s PicHarborApp/1.0", kDesktopUserAgent);
+    webkit_settings_set_user_agent(settings, ua);
+    g_free(ua);
+
+    g_signal_connect(ctx->web_view, "decide-policy", G_CALLBACK(app_on_decide_policy), ctx);
+    g_signal_connect(ctx->web_view, "load-failed", G_CALLBACK(app_on_load_failed), ctx);
+
+    int x = 0, y = 0, w = 1120, h = 760;
+    gboolean has_pos = FALSE;
+    app_load_state(ctx, &x, &y, &w, &h, &has_pos);
+
+    ctx->window = gtk_application_window_new(app);
+    gtk_window_set_title(GTK_WINDOW(ctx->window), "PicHarbor");
+    gtk_window_set_default_size(GTK_WINDOW(ctx->window), w, h);
+    gtk_widget_set_size_request(ctx->window, 800, 560);
+    if (has_pos) {
+        gtk_window_move(GTK_WINDOW(ctx->window), x, y);
+    } else {
+        gtk_window_set_position(GTK_WINDOW(ctx->window), GTK_WIN_POS_CENTER);
+    }
+
+    g_signal_connect(ctx->window, "delete-event", G_CALLBACK(app_on_delete_event), ctx);
+    g_signal_connect(ctx->window, "key-press-event", G_CALLBACK(app_on_key_press), ctx);
+
+    gtk_container_add(GTK_CONTAINER(ctx->window), GTK_WIDGET(ctx->web_view));
+    gtk_widget_show_all(ctx->window);
+
+    webkit_web_view_load_uri(ctx->web_view, ctx->target_url);
+}
+
+static int run_app_window_mode(int argc, char **argv) {
+    AppWindowCtx ctx;
+    memset(&ctx, 0, sizeof(ctx));
+
+    const char *url = parse_cli_option(argc, argv, "--url");
+    const char *data_dir = parse_cli_option(argc, argv, "--data-dir");
+    const char *server_exe = parse_cli_option(argc, argv, "--server-exe");
+    const char *lang = parse_cli_option(argc, argv, "--lang");
+
+    ctx.target_url = g_strdup(url ? url : "http://127.0.0.1:5080/");
+    const char *scheme_end = strstr(ctx.target_url, "://");
+    if (scheme_end) {
+        const char *slash = strchr(scheme_end + 3, '/');
+        ctx.target_origin = slash
+            ? g_strndup(ctx.target_url, (gsize)(slash - ctx.target_url))
+            : g_strdup(ctx.target_url);
+    } else {
+        ctx.target_origin = g_strdup(ctx.target_url);
+    }
+
+    ctx.data_dir = data_dir
+        ? g_strdup(data_dir)
+        : g_build_filename(g_get_user_data_dir(), "picharbor", "server", NULL);
+    ctx.state_path = g_build_filename(ctx.data_dir, "app-window-state.ini", NULL);
+    ctx.server_exe = server_exe ? g_strdup(server_exe) : NULL;
+    ctx.strings = resolve_app_ui_strings(lang);
+
+    ctx.app = gtk_application_new("com.picharbor.appwindow", G_APPLICATION_FLAGS_NONE);
+    g_signal_connect(ctx.app, "activate", G_CALLBACK(app_on_activate), &ctx);
+
+    int status = g_application_run(G_APPLICATION(ctx.app), 0, NULL);
+
+    if (ctx.reconnect_timer_id) g_source_remove(ctx.reconnect_timer_id);
+    g_clear_object(&ctx.web_context);
+    g_object_unref(ctx.app);
+    g_free(ctx.target_url);
+    g_free(ctx.target_origin);
+    g_free(ctx.data_dir);
+    g_free(ctx.state_path);
+    g_free(ctx.server_exe);
+    return status;
+}
+
 int main(int argc, char **argv) {
+    if (is_app_mode_requested(argc, argv)) {
+        return run_app_window_mode(argc, argv);
+    }
+
     const char *proxy_url = parse_proxy_arg(argc, argv);
 
     gtk_init(&argc, &argv);

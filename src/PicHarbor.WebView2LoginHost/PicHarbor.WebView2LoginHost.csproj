@@ -9,6 +9,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>PicHarbor.WebView2LoginHost</RootNamespace>
     <AssemblyName>PicHarbor.WebView2LoginHost</AssemblyName>
+    <ApplicationIcon>..\PicHarbor.Gui\Assets\PicHarbor.ico</ApplicationIcon>
     <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-x64</RuntimeIdentifier>
   </PropertyGroup>
 

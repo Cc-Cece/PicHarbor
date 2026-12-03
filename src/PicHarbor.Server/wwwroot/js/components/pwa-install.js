@@ -8,11 +8,16 @@ const DISMISS_KEY = "picharbor.pwa.dismissed";
 let deferredPrompt = null;
 let pwaEnv = null;
 
+export function isAppWindowClient() {
+  return /PicHarborApp\//i.test(navigator.userAgent || "");
+}
+
 function detectPwaEnv() {
   if (pwaEnv) return pwaEnv;
   const ua = navigator.userAgent || "";
   const isLocalhost = ["localhost", "127.0.0.1", "::1"].includes(location.hostname);
   pwaEnv = {
+    isAppWindow: /PicHarborApp\//i.test(ua),
     isStandalone: window.matchMedia?.("(display-mode: standalone)")?.matches || window.navigator.standalone === true,
     isFirefox: /Firefox\//i.test(ua),
     isHttpRemote: location.protocol === "http:" && !isLocalhost,
@@ -23,6 +28,7 @@ function detectPwaEnv() {
 
 export function getPwaInstallState() {
   const env = detectPwaEnv();
+  if (env.isAppWindow) return "app-window";
   if (env.isStandalone) return "standalone";
   if (env.isHttpRemote) return "https-required";
   if (env.isSafari) return "safari";
@@ -62,7 +68,8 @@ export function initPwaInstallGuide() {
   });
 
   const env = detectPwaEnv();
-  if (env.isStandalone || env.isFirefox) {
+  if (env.isAppWindow || env.isStandalone || env.isFirefox) {
+    document.getElementById("pwaInstallBanner")?.classList.add("hidden");
     return;
   }
 

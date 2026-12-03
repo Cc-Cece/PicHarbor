@@ -6,7 +6,7 @@ import { pushModal, showToast } from "./components/modal-stack.js";
 import { initTaskDock } from "./components/task-dock.js";
 import { createLoadingOverlay } from "./components/loading-indicator.js";
 import { clearAllGalleryCache } from "./components/gallery-cache.js";
-import { initPwaInstallGuide } from "./components/pwa-install.js";
+import { initPwaInstallGuide, isAppWindowClient } from "./components/pwa-install.js";
 import { showRemoteDialog } from "./components/remote-more.js";
 import { openSetupWizard } from "./components/setup-wizard.js";
 import { hideVaultUnlockOverlay, initVaultController, refreshVaultStatus } from "./components/vault-overlay.js";
@@ -101,6 +101,59 @@ async function checkPendingRemoteStartupUi() {
   }
 }
 
+async function checkOneTimeLaunchHint() {
+  try {
+    const s = await serverApi.getSettings();
+    const inAppWindow = isAppWindowClient();
+    if (inAppWindow && !s?.appWindowHintShown) {
+      await serverApi.ackLaunchHint("app").catch(() => {});
+      showLaunchHintModal(
+        t("AppWindowFirstHintTitle"),
+        t("AppWindowFirstHintBody")
+      );
+    } else if (!inAppWindow && s?.fellBackToBrowser && !s?.appWindowFallbackHintShown) {
+      await serverApi.ackLaunchHint("fallback").catch(() => {});
+      showLaunchHintModal(
+        t("AppWindowFallbackHintTitle"),
+        t("AppWindowFallbackHintBody")
+      );
+    }
+  } catch {
+    // Launch hint is best-effort.
+  }
+}
+
+function showLaunchHintModal(title, message) {
+  const body = document.createElement("div");
+  body.className = "stack";
+  const p = document.createElement("div");
+  p.textContent = message;
+  body.appendChild(p);
+
+  const settingsBtn = document.createElement("button");
+  settingsBtn.type = "button";
+  settingsBtn.className = "tool-btn";
+  settingsBtn.textContent = t("AppWindowHintGoSettings");
+
+  const okBtn = document.createElement("button");
+  okBtn.type = "button";
+  okBtn.className = "tool-btn primary";
+  okBtn.textContent = t("BtnOk") || "OK";
+
+  const modal = pushModal({
+    id: "server-launch-mode-hint",
+    title,
+    body,
+    footer: [settingsBtn, okBtn]
+  });
+
+  settingsBtn.addEventListener("click", () => {
+    modal.close();
+    store.navigate("settings", "server");
+  });
+  okBtn.addEventListener("click", () => modal.close());
+}
+
 async function bootstrapAuthenticatedData() {
   const shellMain = document.querySelector("main.shell-main");
   const bootLoader = createLoadingOverlay(shellMain, { defaultTextKey: "Loading" });
@@ -114,6 +167,7 @@ async function bootstrapAuthenticatedData() {
     bootLoader.hide();
   }
   checkPendingRemoteStartupUi();
+  checkOneTimeLaunchHint();
 }
 
 const EYE_OPEN_SVG = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>`;
@@ -226,11 +280,81 @@ function initAuthOverlay() {
   });
 }
 
-function showServerStoppedOverlay() {
+function showServerStoppedOverlay(restarting = false) {
   taskRegistry.disconnect();
   hideVaultUnlockOverlay();
   document.getElementById("loginOverlay")?.classList.add("hidden");
+  const titleEl = document.getElementById("serverStoppedTitle");
+  const bodyEl = document.getElementById("serverStoppedBody");
+  const reloadBtn = document.getElementById("serverStoppedReloadBtn");
+  if (titleEl) titleEl.textContent = t(restarting ? "ServerRestartingTitle" : "ServerStoppedTitle");
+  if (bodyEl) bodyEl.textContent = t(restarting ? "ServerRestartingBody" : "ServerStoppedBody");
+  if (reloadBtn) reloadBtn.textContent = t("ServerStoppedReload");
   document.getElementById("serverStoppedOverlay")?.classList.remove("hidden");
+}
+
+function pollServerReconnect() {
+  let attempts = 0;
+  const maxAttempts = 60;
+  const tick = async () => {
+    attempts += 1;
+    try {
+      const resp = await fetch("/api/auth/status", { credentials: "same-origin", cache: "no-store" });
+      if (resp.ok) {
+        location.reload();
+        return;
+      }
+    } catch {
+      // Server still restarting
+    }
+    if (attempts < maxAttempts) {
+      setTimeout(tick, 1200);
+    }
+  };
+  setTimeout(tick, 1200);
+}
+
+function openRestartServerConfirmModal() {
+  const body = document.createElement("div");
+  body.className = "stack";
+  const msg = document.createElement("div");
+  msg.textContent = t("ServerRestartConfirmBody");
+  body.appendChild(msg);
+
+  const cancelBtn = document.createElement("button");
+  cancelBtn.type = "button";
+  cancelBtn.className = "tool-btn";
+  cancelBtn.textContent = t("BtnCancel");
+
+  const confirmBtn = document.createElement("button");
+  confirmBtn.type = "button";
+  confirmBtn.className = "tool-btn primary";
+  confirmBtn.textContent = t("ServerRestartConfirmAction");
+
+  const modal = pushModal({
+    id: "server-restart-confirm",
+    title: t("ServerRestartConfirmTitle"),
+    body,
+    footer: [cancelBtn, confirmBtn]
+  });
+
+  cancelBtn.addEventListener("click", () => modal.close());
+  confirmBtn.addEventListener("click", () => {
+    runCommand(
+      confirmBtn,
+      async () => {
+        const res = await serverApi.restartServer();
+        modal.close();
+        showServerStoppedOverlay(true);
+        if (res?.restarting !== false) {
+          pollServerReconnect();
+        }
+      },
+      (err) => {
+        showToast(err.message || tError(err.code), "err");
+      }
+    );
+  });
 }
 
 function openStopServerConfirmModal() {
@@ -295,6 +419,8 @@ function initTopBar() {
 
   document.getElementById("themeToggleBtn").addEventListener("click", () => store.cycleTheme());
 
+  const restartServerBtn = document.getElementById("restartServerBtn");
+  restartServerBtn?.addEventListener("click", () => openRestartServerConfirmModal());
   const stopServerBtn = document.getElementById("stopServerBtn");
   stopServerBtn?.addEventListener("click", () => openStopServerConfirmModal());
   document.getElementById("serverStoppedReloadBtn")?.addEventListener("click", () => location.reload());
@@ -473,6 +599,15 @@ function initMobileNavDrawer() {
       closeDrawer();
     });
 
+    const restartBtn = document.createElement("button");
+    restartBtn.type = "button";
+    restartBtn.className = "tool-btn full-width";
+    restartBtn.textContent = t("ServerBtnRestart");
+    restartBtn.addEventListener("click", () => {
+      closeDrawer();
+      openRestartServerConfirmModal();
+    });
+
     const stopBtn = document.createElement("button");
     stopBtn.type = "button";
     stopBtn.className = "tool-btn danger full-width";
@@ -491,7 +626,7 @@ function initMobileNavDrawer() {
       document.getElementById("logoutBtn")?.click();
     });
 
-    foot.append(themeBtn, stopBtn, outBtn);
+    foot.append(themeBtn, restartBtn, stopBtn, outBtn);
     drawer.appendChild(foot);
   };
 

@@ -12,6 +12,11 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if (args.Any(a => string.Equals(a, "--app-mode", StringComparison.OrdinalIgnoreCase)))
+        {
+            return AppWindowHost.Run(args);
+        }
+
         string? userDataDir = GetOption(args, "--user-data-dir");
         string? outputFile = GetOption(args, "--output-file");
         string? proxyArg = GetOption(args, "--proxy-arg");

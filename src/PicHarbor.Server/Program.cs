@@ -1,5 +1,7 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using Microsoft.AspNetCore.Connections;
 using PicHarbor.Server;
 using PicHarbor.Server.Auth;
@@ -20,7 +22,6 @@ ServerCliOptions cli = ServerCliOptions.Parse(args);
 bool isDocker = ServerLaunchManager.IsDockerEnvironment();
 bool isHeaded = ServerLaunchManager.IsHeadedEnvironment();
 bool silentMode = cli.ResolveSilentMode(isDocker);
-bool shouldOpenBrowser = cli.ResolveShouldOpenBrowser(isHeaded);
 
 // Resolve runtime DataDir for PID/status/stop/log handling without mutating persisted settings.
 var previewOptions = new ServerOptions();
@@ -67,37 +68,22 @@ if (!cli.Portable && !cli.IsDaemonChild && ServerLaunchManager.TrySilentUpdateIn
     return 0;
 }
 
-// Check if an instance is already running.
+// Check if an instance is already running: simplify second launch to silent open according to LaunchMode.
 if (!cli.IsDaemonChild)
 {
     PidRecord? existing = ServerLaunchManager.ReadRunningInstance(dataDir);
     if (existing is not null)
     {
-        // Autostart launch with an instance already running: exit silently with no menu or output.
-        if (cli.IsAutostartLaunch)
-        {
-            return 0;
-        }
-
-        // Non-interactive terminal (redirected stdin, SSH without TTY, scripts): print one-line status and exit without blocking.
-        if (Console.IsInputRedirected)
-        {
-            Console.WriteLine($"PicHarbor.Server is already running (PID {existing.Pid}, URL {existing.Url}). Use --restart, --stop, or --status.");
-            return 0;
-        }
-
-        // Interactive launch across Windows/macOS/Linux: ensure console window (allocates on Windows if double-clicked) and show numeric menu.
-        if (!ServerInstanceMenu.EnsureConsoleAttached())
-        {
-            Console.WriteLine($"PicHarbor.Server is already running (PID {existing.Pid}, URL {existing.Url}). Use --restart, --stop, or --status.");
-            return 0;
-        }
-
-        return ServerInstanceMenu.RunInteractive(
+        EmbeddedBundleExtractor.EnsureExtracted(dataDir);
+        var existingSettings = new ServerSettingsStore(previewOptions).Snapshot();
+        return ServerLaunchManager.HandleSecondInstance(
             existing,
             dataDir,
-            currentExePath: Environment.ProcessPath,
-            fallbackArgs: args);
+            cli,
+            existingSettings.ServerOnly?.LaunchMode,
+            isHeaded,
+            output: Console.Out,
+            language: CultureInfo.CurrentUICulture.Name);
     }
 }
 
@@ -168,8 +154,14 @@ app.Lifetime.ApplicationStarted.Register(() =>
         executablePath: Environment.ProcessPath,
         launchArgs: args);
     ServerSettingsStore settingsStore = app.Services.GetRequiredService<ServerSettingsStore>();
-    bool isInitialized = ServerLaunchManager.IsInitialized(options, settingsStore.Snapshot());
+    ServerLaunchRuntimeState launchState = app.Services.GetRequiredService<ServerLaunchRuntimeState>();
+    PersistedServerSettings persistedSnap = settingsStore.Snapshot();
+    bool isInitialized = ServerLaunchManager.IsInitialized(options, persistedSnap);
     Console.WriteLine($"[{DateTimeOffset.Now:O}] PicHarbor.Server ({options.BindMode}, {(silentMode ? "silent" : "console")}) listening on {listenUrl}");
+    if (!isHeaded)
+    {
+        Console.WriteLine($"[{DateTimeOffset.Now:O}] Headless session detected (Docker/SSH/Session 0/no DISPLAY); skipping automatic UI window launch.");
+    }
     if (!isInitialized)
     {
         IReadOnlyList<string> lanIps = ServerLaunchManager.GetLocalLanAddresses();
@@ -182,6 +174,27 @@ app.Lifetime.ApplicationStarted.Register(() =>
     if (!string.IsNullOrWhiteSpace(cli.UpdatedFromVersion))
     {
         Console.WriteLine($"[{DateTimeOffset.Now:O}] Silently updated from {cli.UpdatedFromVersion} to {ServerLaunchManager.GetCurrentVersionString()}");
+    }
+
+    void OpenUiUsingCurrentSettings(ServerCliOptions openCli)
+    {
+        string? savedMode = settingsStore.Snapshot().ServerOnly?.LaunchMode;
+        PidRecord? rec = ServerLaunchManager.ReadRunningInstance(options.ResolveDataDir());
+        IReadOnlyList<string> restartArgs = ServerLaunchManager.BuildRestartLaunchArgs(rec, options.ResolveDataDir(), args);
+        var (_, decision) = ServerLaunchManager.TryOpenUi(
+            browserUrl,
+            options.ResolveDataDir(),
+            openCli,
+            savedMode,
+            isHeaded,
+            serverExePath: Environment.ProcessPath,
+            serverRestartArgs: restartArgs,
+            language: CultureInfo.CurrentUICulture.Name);
+        launchState.LastDecision = decision;
+        if (decision.FellBackToBrowser)
+        {
+            Console.WriteLine($"[{DateTimeOffset.Now:O}] App window unavailable ({decision.FallbackReason}); fell back to system browser.");
+        }
     }
 
     if (silentMode && isHeaded && OperatingSystem.IsWindows())
@@ -216,14 +229,12 @@ app.Lifetime.ApplicationStarted.Register(() =>
                 }
                 app.Lifetime.StopApplication();
             },
-            isSetupIncomplete: () => !ServerLaunchManager.IsInitialized(options, settingsStore.Snapshot()));
+            isSetupIncomplete: () => !ServerLaunchManager.IsInitialized(options, settingsStore.Snapshot()),
+            onOpen: () => OpenUiUsingCurrentSettings(new ServerCliOptions()));
         trayHost.Start();
     }
 
-    if (shouldOpenBrowser)
-    {
-        ServerLaunchManager.TryOpenBrowser(browserUrl);
-    }
+    OpenUiUsingCurrentSettings(cli);
 });
 
 app.Lifetime.ApplicationStopping.Register(() =>
@@ -287,18 +298,27 @@ static void NotifyPortInUseIfHeaded(string message, bool isHeaded, bool silentMo
             using Process? p = Process.Start(psi);
             p?.WaitForExit(15_000);
         }
-        else if (OperatingSystem.IsWindows() && silentMode && !Console.IsInputRedirected)
+        else if (OperatingSystem.IsWindows() && silentMode)
         {
-            if (ServerInstanceMenu.EnsureConsoleAttached())
-            {
-                Console.WriteLine(message);
-                Console.WriteLine("按回车键退出...");
-                Console.ReadLine();
-            }
+            ShowWindowsErrorMessageBox("PicHarbor Server 启动失败", message);
         }
     }
     catch
     {
         // Best-effort user notification; error is already written to log/stderr.
     }
+}
+
+static void ShowWindowsErrorMessageBox(string title, string message)
+{
+    if (OperatingSystem.IsWindows())
+    {
+        NativeMessageBox.MessageBoxW(nint.Zero, message, title, 0x00000010u /* MB_ICONERROR */);
+    }
+}
+
+internal static partial class NativeMessageBox
+{
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    internal static extern int MessageBoxW(nint hWnd, string lpText, string lpCaption, uint uType);
 }

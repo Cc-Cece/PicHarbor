@@ -16,11 +16,13 @@ public static class ServerFeaturesEndpoints
             ServerOptions options,
             ServerSettingsStore settingsStore,
             ServerPasswordStore passwordStore,
-            ServerUpdateEnvironment updateEnv) =>
+            ServerUpdateEnvironment updateEnv,
+            ServerLaunchRuntimeState launchState) =>
         {
             ServerOnlySettings s = settingsStore.Snapshot().ServerOnly ?? new ServerOnlySettings();
             AutostartStatus auto = ServerLaunchManager.GetAutostartStatus(s.AutostartEnabled);
             ServerCliOptions cli = ServerCliOptions.Parse(updateEnv.StartupArgs ?? []);
+            LaunchModeDecision? decision = launchState.LastDecision;
             return Results.Ok(new
             {
                 port = options.Port,
@@ -29,6 +31,13 @@ public static class ServerFeaturesEndpoints
                 savedBindMode = string.IsNullOrWhiteSpace(s.BindMode) ? ServerOptions.ModeLocal : s.BindMode,
                 cliPortOverride = cli.PortOverride,
                 cliBindOverride = cli.BindOverride,
+                launchMode = ServerLaunchManager.NormalizeLaunchMode(s.LaunchMode),
+                cliLaunchModeOverride = cli.LaunchModeOverride,
+                effectiveLaunchMode = decision?.EffectiveMode ?? ServerLaunchManager.NormalizeLaunchMode(cli.LaunchModeOverride ?? s.LaunchMode),
+                fellBackToBrowser = decision?.FellBackToBrowser ?? false,
+                fallbackReason = decision?.FallbackReason,
+                appWindowHintShown = s.AppWindowHintShown,
+                appWindowFallbackHintShown = s.AppWindowFallbackHintShown,
                 hasPassword = !passwordStore.IsSetupRequired,
                 defaultUnlockDurationMinutes = s.DefaultUnlockDurationMinutes,
                 autoBackupEnabledByDevice = s.AutoBackupEnabledByDevice ?? new Dictionary<string, bool>(),
@@ -92,68 +101,10 @@ public static class ServerFeaturesEndpoints
                 BindMode = normalizedBind
             });
 
-            string? exePath = updateEnv.ExecutablePathOverride ?? Environment.ProcessPath;
-            bool isRealExecutable = !string.IsNullOrWhiteSpace(exePath)
-                && File.Exists(exePath)
-                && !Path.GetFileNameWithoutExtension(exePath).Equals("dotnet", StringComparison.OrdinalIgnoreCase);
-
             bool restarting = false;
             if (body.Restart)
             {
-                if (updateEnv.ShutdownTrigger is not null)
-                {
-                    restarting = true;
-                    _ = Task.Run(async () =>
-                    {
-                        await Task.Delay(250).ConfigureAwait(false);
-                        updateEnv.ShutdownTrigger();
-                    });
-                }
-                else if (isRealExecutable)
-                {
-                    restarting = true;
-                    string dataDir = options.ResolveDataDir();
-                    PidRecord? rec = ServerLaunchManager.ReadRunningInstance(dataDir);
-                    IReadOnlyList<string> restartArgs = ServerLaunchManager.BuildRestartLaunchArgs(
-                        rec,
-                        dataDir,
-                        updateEnv.StartupArgs,
-                        stripNetworkOverrides: true);
-
-                    lifetime.ApplicationStopped.Register(() =>
-                    {
-                        try
-                        {
-                            var psi = new ProcessStartInfo
-                            {
-                                FileName = exePath!,
-                                UseShellExecute = OperatingSystem.IsWindows(),
-                                CreateNoWindow = !OperatingSystem.IsWindows(),
-                                WindowStyle = ProcessWindowStyle.Hidden
-                            };
-                            if (psi.UseShellExecute)
-                            {
-                                psi.Arguments = string.Join(" ", restartArgs.Select(a =>
-                                    a.Contains(' ') || a.Contains('"') ? $"\"{a.Replace("\"", "\\\"")}\"" : a));
-                            }
-                            else
-                            {
-                                foreach (string a in restartArgs) psi.ArgumentList.Add(a);
-                            }
-
-                            Process.Start(psi);
-                        }
-                        catch
-                        {
-                        }
-                    });
-
-                    _ = Task.Run(async () =>
-                    {
-                        await Task.Delay(250).ConfigureAwait(false);
-                        lifetime.StopApplication();
-                    });
-                }
+                restarting = ScheduleSelfRestart(options, updateEnv, lifetime, stripNetworkOverrides: true);
             }
 
             string localUrl = $"http://127.0.0.1:{body.Port}/";
@@ -191,6 +142,9 @@ public static class ServerFeaturesEndpoints
                 string sourcePolicy = body.WatchFolderSourcePolicy is "keep" or "delete" or "move"
                     ? body.WatchFolderSourcePolicy
                     : cur.WatchFolderSourcePolicy;
+                string? nextLaunchMode = !string.IsNullOrWhiteSpace(body.LaunchMode) && ServerLaunchManager.IsValidLaunchMode(body.LaunchMode)
+                    ? ServerLaunchManager.NormalizeLaunchMode(body.LaunchMode)
+                    : cur.LaunchMode;
 
                 return cur with
                 {
@@ -207,7 +161,8 @@ public static class ServerFeaturesEndpoints
                     WatchFolderEnabled = body.WatchFolderEnabled ?? cur.WatchFolderEnabled,
                     WatchFolderPath = body.WatchFolderPath is not null ? body.WatchFolderPath.Trim() : cur.WatchFolderPath,
                     WatchFolderSubdirMode = subdirMode,
-                    WatchFolderSourcePolicy = sourcePolicy
+                    WatchFolderSourcePolicy = sourcePolicy,
+                    LaunchMode = nextLaunchMode
                 };
             });
 
@@ -222,7 +177,8 @@ public static class ServerFeaturesEndpoints
                 watchFolderEnabled = updated.WatchFolderEnabled,
                 watchFolderPath = updated.WatchFolderPath,
                 watchFolderSubdirMode = updated.WatchFolderSubdirMode,
-                watchFolderSourcePolicy = updated.WatchFolderSourcePolicy
+                watchFolderSourcePolicy = updated.WatchFolderSourcePolicy,
+                launchMode = ServerLaunchManager.NormalizeLaunchMode(updated.LaunchMode)
             });
         });
 
@@ -456,6 +412,39 @@ public static class ServerFeaturesEndpoints
         app.MapPost("/api/server/update/skip", (SkipServerUpdateRequest? body, ServerSelfUpdateService updateService) =>
             Results.Ok(updateService.SkipVersion(body?.Version)));
 
+        app.MapPost("/api/server/launch-hint/ack", (AckLaunchHintRequest? body, ServerSettingsStore settingsStore) =>
+        {
+            string kind = (body?.Kind ?? "app").Trim().ToLowerInvariant();
+            if (kind is not ("app" or "fallback"))
+            {
+                return ApiError.Result(StatusCodes.Status400BadRequest, "INVALID_REQUEST", "kind must be 'app' or 'fallback'.");
+            }
+
+            ServerOnlySettings updated = settingsStore.UpdateServerOnly(cur => kind == "fallback"
+                ? cur with { AppWindowFallbackHintShown = true }
+                : cur with { AppWindowHintShown = true });
+            return Results.Ok(new
+            {
+                ok = true,
+                appWindowHintShown = updated.AppWindowHintShown,
+                appWindowFallbackHintShown = updated.AppWindowFallbackHintShown
+            });
+        });
+
+        app.MapPost("/api/server/restart", (
+            ServerOptions options,
+            ServerUpdateEnvironment updateEnv,
+            IHostApplicationLifetime lifetime) =>
+        {
+            bool restarting = ScheduleSelfRestart(options, updateEnv, lifetime, stripNetworkOverrides: false);
+            return Results.Ok(new
+            {
+                ok = true,
+                restarting,
+                url = $"http://127.0.0.1:{options.Port}/"
+            });
+        });
+
         app.MapPost("/api/server/stop", (IHostApplicationLifetime lifetime) =>
         {
             _ = Task.Run(async () =>
@@ -465,6 +454,76 @@ public static class ServerFeaturesEndpoints
             });
             return Results.Ok(new { stopping = true });
         });
+    }
+
+    internal static bool ScheduleSelfRestart(
+        ServerOptions options,
+        ServerUpdateEnvironment updateEnv,
+        IHostApplicationLifetime lifetime,
+        bool stripNetworkOverrides)
+    {
+        string? exePath = updateEnv.ExecutablePathOverride ?? Environment.ProcessPath;
+        bool isRealExecutable = !string.IsNullOrWhiteSpace(exePath)
+            && File.Exists(exePath)
+            && !Path.GetFileNameWithoutExtension(exePath).Equals("dotnet", StringComparison.OrdinalIgnoreCase);
+
+        if (updateEnv.ShutdownTrigger is not null)
+        {
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(250).ConfigureAwait(false);
+                updateEnv.ShutdownTrigger();
+            });
+            return true;
+        }
+
+        if (!isRealExecutable)
+        {
+            return false;
+        }
+
+        string dataDir = options.ResolveDataDir();
+        PidRecord? rec = ServerLaunchManager.ReadRunningInstance(dataDir);
+        IReadOnlyList<string> restartArgs = ServerLaunchManager.BuildRestartLaunchArgs(
+            rec,
+            dataDir,
+            updateEnv.StartupArgs,
+            stripNetworkOverrides: stripNetworkOverrides);
+
+        lifetime.ApplicationStopped.Register(() =>
+        {
+            try
+            {
+                var psi = new ProcessStartInfo
+                {
+                    FileName = exePath!,
+                    UseShellExecute = OperatingSystem.IsWindows(),
+                    CreateNoWindow = !OperatingSystem.IsWindows(),
+                    WindowStyle = ProcessWindowStyle.Hidden
+                };
+                if (psi.UseShellExecute)
+                {
+                    psi.Arguments = string.Join(" ", restartArgs.Select(a =>
+                        a.Contains(' ') || a.Contains('"') ? $"\"{a.Replace("\"", "\\\"")}\"" : a));
+                }
+                else
+                {
+                    foreach (string a in restartArgs) psi.ArgumentList.Add(a);
+                }
+
+                Process.Start(psi);
+            }
+            catch
+            {
+            }
+        });
+
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(250).ConfigureAwait(false);
+            lifetime.StopApplication();
+        });
+        return true;
     }
 
     public sealed record UpdateServerOnlySettingsRequest(
@@ -477,7 +536,10 @@ public static class ServerFeaturesEndpoints
         bool? WatchFolderEnabled = null,
         string? WatchFolderPath = null,
         string? WatchFolderSubdirMode = null,
-        string? WatchFolderSourcePolicy = null);
+        string? WatchFolderSourcePolicy = null,
+        string? LaunchMode = null);
+
+    public sealed record AckLaunchHintRequest(string? Kind = "app");
 
     public sealed record CreateApiTokenRequest(string? Name = null);
     public sealed record SetAutostartRequest(bool Enabled);

@@ -82,9 +82,9 @@
   <!-- SERVER STOPPED OVERLAY -->
   <div class="login-overlay hidden" id="serverStoppedOverlay" role="alertdialog" aria-modal="true">
     <div class="login-card">
-      <div class="login-head" data-i18n="ServerStoppedTitle"></div>
+      <div class="login-head" id="serverStoppedTitle" data-i18n="ServerStoppedTitle"></div>
       <div class="login-body">
-        <div class="muted" data-i18n="ServerStoppedBody"></div>
+        <div class="muted" id="serverStoppedBody" data-i18n="ServerStoppedBody"></div>
         <button type="button" class="tool-btn primary full-width" id="serverStoppedReloadBtn" data-i18n="ServerStoppedReload"></button>
       </div>
     </div>
@@ -110,6 +110,7 @@
     <div class="tb-right">
       <button type="button" class="tb-ctrl tb-ctrl-icon" id="langToggleBtn" data-i18n-title="LanguageToggle" aria-label="Language"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-tb-lang"></use></svg></button>
       <button type="button" class="tb-ctrl tb-ctrl-icon" id="themeToggleBtn" data-i18n-title="ThemeToggle" aria-label="Theme"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-tb-theme-system"></use></svg></button>
+      <button type="button" class="tb-ctrl tb-ctrl-icon" id="restartServerBtn" data-i18n-title="ServerBtnRestart" aria-label="Restart Server"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-restart"></use></svg></button>
       <button type="button" class="tb-ctrl tb-ctrl-icon tb-ctrl-danger" id="stopServerBtn" data-i18n-title="ServerBtnStop" aria-label="Stop Server"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-power"></use></svg></button>
       <button type="button" class="tb-ctrl tb-ctrl-icon tb-ctrl-danger" id="logoutBtn" data-i18n-title="SignOut" aria-label="Sign Out"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-logout"></use></svg></button>
       <button type="button" class="tb-ctrl tb-ctrl-icon hidden" id="vaultLockBtn" data-i18n-title="AppLockBtnLockNow" aria-label="Lock"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-tb-lock"></use></svg></button>

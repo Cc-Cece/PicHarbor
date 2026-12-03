@@ -155,6 +155,39 @@ export function initServerSettingsPanel() {
     });
     container.appendChild(netCard);
 
+    // 0b. Launch Mode (应用窗口 / 系统浏览器 / 不打开)
+    const launchCard = document.createElement("div");
+    launchCard.className = "card";
+    launchCard.id = "srvLaunchModeCard";
+    const savedLaunchMode = ["app", "browser", "none"].includes(current.launchMode) ? current.launchMode : "app";
+    const cliLaunchOverride = current.cliLaunchModeOverride || "";
+    launchCard.innerHTML = `
+      <div class="card-head">${escapeHtml(t("ServerCardLaunchMode"))}</div>
+      <div class="card-body stack">
+        <div class="muted small">${escapeHtml(t("ServerLaunchModeHint"))}</div>
+        <div class="inline-form">
+          <label for="srvLaunchModeSelect">${escapeHtml(t("ServerLaunchModeLabel"))}</label>
+          <select id="srvLaunchModeSelect" class="field-select">
+            <option value="app" ${savedLaunchMode === "app" ? "selected" : ""}>${escapeHtml(t("ServerLaunchModeApp"))}</option>
+            <option value="browser" ${savedLaunchMode === "browser" ? "selected" : ""}>${escapeHtml(t("ServerLaunchModeBrowser"))}</option>
+            <option value="none" ${savedLaunchMode === "none" ? "selected" : ""}>${escapeHtml(t("ServerLaunchModeNone"))}</option>
+          </select>
+          <button type="button" class="tool-btn primary" id="srvLaunchModeSaveBtn">${escapeHtml(t("BtnSave"))}</button>
+        </div>
+        ${cliLaunchOverride ? `<div class="inline-status info" id="srvLaunchModeCliHint">${escapeHtml(t("ServerLaunchModeCliOverrideHint", cliLaunchOverride))}</div>` : ""}
+      </div>
+    `;
+    const launchSel = launchCard.querySelector("#srvLaunchModeSelect");
+    launchCard.querySelector("#srvLaunchModeSaveBtn").addEventListener("click", (e) => {
+      runCommand(e.currentTarget, async () => {
+        const launchMode = launchSel.value;
+        const updated = await serverApi.updateSettings({ launchMode });
+        current.launchMode = updated.launchMode || launchMode;
+        showToast(t("ToastSaved"), "ok");
+      });
+    });
+    container.appendChild(launchCard);
+
     // 1. Single Unlock Duration
     const unlockCard = document.createElement("div");
     unlockCard.className = "card";

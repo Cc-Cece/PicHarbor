@@ -72,6 +72,7 @@ public static class PicHarborServerApp
 
         builder.Services.AddSingleton(options);
         builder.Services.AddSingleton(settingsStore);
+        builder.Services.AddSingleton<ServerLaunchRuntimeState>();
         builder.Services.AddSingleton(new ServerUpdateEnvironment(StartupArgs: args));
         builder.Services.AddSingleton<ServerSelfUpdateService>();
         builder.Services.AddHostedService<ServerUpdateStartupHostedService>();

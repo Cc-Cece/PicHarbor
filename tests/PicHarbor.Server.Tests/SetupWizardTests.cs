@@ -227,6 +227,7 @@ public sealed class SetupWizardTests
         }
         dir.ShouldNotBeNull();
         string macScript = File.ReadAllText(Path.Combine(dir!, "scripts", "package-macos-app.sh"));
-        macScript.ShouldContain("[setup-required]");
+        macScript.ShouldContain("exec \"$SERVER\"");
+        macScript.ShouldContain("PicHarborLoginHelper.app");
     }
 }

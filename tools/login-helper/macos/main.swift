@@ -592,8 +592,440 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     }
 }
 
+// MARK: - App Window Mode (--app-mode)
+
+private func parseCliOption(_ name: String) -> String? {
+    let args = CommandLine.arguments
+    guard args.count >= 3 else { return nil }
+    for i in 1..<(args.count - 1) {
+        if args[i].caseInsensitiveCompare(name) == .orderedSame {
+            return args[i + 1]
+        }
+    }
+    return nil
+}
+
+private func isAppModeRequested() -> Bool {
+    CommandLine.arguments.contains { $0.caseInsensitiveCompare("--app-mode") == .orderedSame }
+}
+
+private struct AppWindowState: Codable {
+    var x: Double?
+    var y: Double?
+    var width: Double?
+    var height: Double?
+    var suppressClosePrompt: Bool = false
+}
+
+private struct AppUiStrings {
+    let closeTitle: String
+    let closeBody: String
+    let closeStopServerCheck: String
+    let closeStopConfirmTitle: String
+    let closeStopConfirmBody: String
+    let closeDontAskAgain: String
+    let closeConfirmBtn: String
+    let cancelBtn: String
+    let stoppedTitle: String
+    let stoppedBody: String
+    let stoppedRestartBtn: String
+    let stoppedRestarting: String
+
+    static func resolve(_ rawLang: String?) -> AppUiStrings {
+        let lower = (rawLang ?? Locale.preferredLanguages.first ?? "zh-CN").lowercased()
+        if lower.hasPrefix("en") {
+            return AppUiStrings(
+                closeTitle: "Close PicHarbor Window",
+                closeBody: "PicHarbor Server will continue running in the background so backups and sync are not interrupted.",
+                closeStopServerCheck: "Also stop background server",
+                closeStopConfirmTitle: "Confirm Stopping Background Server",
+                closeStopConfirmBody: "Stopping the background server will immediately interrupt active backups, sync tasks, and LAN access. Are you sure you want to enable this option?",
+                closeDontAskAgain: "Don't ask again (close window only)",
+                closeConfirmBtn: "Close Window",
+                cancelBtn: "Cancel",
+                stoppedTitle: "PicHarbor Server Stopped",
+                stoppedBody: "The local PicHarbor background service is not running. Click below to start it again.",
+                stoppedRestartBtn: "Restart Server",
+                stoppedRestarting: "Starting PicHarbor Server, waiting to reconnect...")
+        }
+        if lower.contains("hk") || lower.contains("tw") || lower.contains("hant") {
+            return AppUiStrings(
+                closeTitle: "關閉 PicHarbor 視窗",
+                closeBody: "關閉視窗後，PicHarbor 背景服務會繼續執行，備份與同步唔會受影響。",
+                closeStopServerCheck: "同時關閉背景服務",
+                closeStopConfirmTitle: "確認關閉背景服務",
+                closeStopConfirmBody: "關閉背景服務會即時中斷進行中嘅備份、同步及區域網絡存取，確定要勾選「同時關閉背景服務」嗎？",
+                closeDontAskAgain: "唔再提示（下次直接關閉視窗）",
+                closeConfirmBtn: "關閉視窗",
+                cancelBtn: "取消",
+                stoppedTitle: "PicHarbor 服務已停止",
+                stoppedBody: "本機 PicHarbor 背景服務目前已停止，點按下方按鈕即可重新啟動。",
+                stoppedRestartBtn: "重新啟動服務",
+                stoppedRestarting: "正在啟動服務，請稍候...")
+        }
+        return AppUiStrings(
+            closeTitle: "关闭 PicHarbor 窗口",
+            closeBody: "关闭窗口后，PicHarbor 后台服务将继续运行，备份与同步不受影响。",
+            closeStopServerCheck: "同时关闭后台服务",
+            closeStopConfirmTitle: "确认关闭后台服务",
+            closeStopConfirmBody: "关闭后台服务会立即中断正在进行的备份、同步和局域网访问，确定要勾选「同时关闭后台服务」吗？",
+            closeDontAskAgain: "不再提示（下次直接关闭窗口）",
+            closeConfirmBtn: "关闭窗口",
+            cancelBtn: "取消",
+            stoppedTitle: "PicHarbor 服务已停止",
+            stoppedBody: "本机 PicHarbor 后台服务当前未运行，点击下方按钮可重新启动。",
+            stoppedRestartBtn: "重新启动服务",
+            stoppedRestarting: "正在启动服务，请稍候...")
+    }
+}
+
+final class AppWindowDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+    private let targetUrl: URL
+    private let dataDir: String
+    private let stateFilePath: String
+    private let serverExe: String?
+    private let serverArgs: [String]
+    private let strings: AppUiStrings
+    private var state: AppWindowState = AppWindowState()
+    private var window: NSWindow!
+    private var webView: WKWebView!
+    private var lockFileDescriptor: Int32 = -1
+    private var showingStoppedPage = false
+    private var reconnectTimer: Timer?
+    private var stopCheckbox: NSButton?
+    private var confirmingStop = false
+
+    override init() {
+        let rawUrl = parseCliOption("--url") ?? "http://127.0.0.1:5080/"
+        self.targetUrl = URL(string: rawUrl) ?? URL(string: "http://127.0.0.1:5080/")!
+        let defaultDir = (NSHomeDirectory() as NSString).appendingPathComponent("Library/Application Support/PicHarbor/server")
+        self.dataDir = parseCliOption("--data-dir") ?? defaultDir
+        self.stateFilePath = (self.dataDir as NSString).appendingPathComponent("app-window-state.json")
+        self.serverExe = parseCliOption("--server-exe")
+        if let rawArgs = parseCliOption("--server-args"),
+           let data = rawArgs.data(using: .utf8),
+           let parsed = try? JSONDecoder().decode([String].self, from: data) {
+            self.serverArgs = parsed
+        } else {
+            self.serverArgs = []
+        }
+        self.strings = AppUiStrings.resolve(parseCliOption("--lang"))
+        super.init()
+        self.state = loadState()
+    }
+
+    private func acquireSingleInstanceLock() -> Bool {
+        try? FileManager.default.createDirectory(atPath: dataDir, withIntermediateDirectories: true)
+        let lockPath = (dataDir as NSString).appendingPathComponent("app-window.lock")
+        let fd = open(lockPath, O_CREAT | O_RDWR, 0o644)
+        if fd < 0 { return true }
+        if flock(fd, LOCK_EX | LOCK_NB) != 0 {
+            close(fd)
+            return false
+        }
+        lockFileDescriptor = fd
+        return true
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        if !acquireSingleInstanceLock() {
+            if let bid = Bundle.main.bundleIdentifier {
+                for running in NSRunningApplication.runningApplications(withBundleIdentifier: bid)
+                where running.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+                    running.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
+                }
+            }
+            NSApp.terminate(nil)
+            return
+        }
+
+        setupMainMenu()
+
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .default()
+        config.userContentController.add(self, name: "picharborApp")
+
+        let frame = initialWindowFrame()
+        window = NSWindow(
+            contentRect: frame,
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "PicHarbor"
+        window.minSize = NSSize(width: 800, height: 560)
+        window.delegate = self
+
+        webView = WKWebView(frame: window.contentView!.bounds, configuration: config)
+        webView.autoresizingMask = [.width, .height]
+        webView.navigationDelegate = self
+        webView.uiDelegate = self
+        webView.customUserAgent = "\(desktopSafariUserAgent) PicHarborApp/1.0"
+
+        window.contentView?.addSubview(webView)
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+
+        webView.load(URLRequest(url: targetUrl))
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    private func initialWindowFrame() -> NSRect {
+        if let x = state.x, let y = state.y, let w = state.width, let h = state.height, w >= 800, h >= 560 {
+            return NSRect(x: x, y: y, width: w, height: h)
+        }
+        let visible = NSScreen.main?.visibleFrame ?? NSRect(x: 120, y: 120, width: 1200, height: 800)
+        let w = min(max(visible.width * 0.80, 960), 1440)
+        let h = min(max(visible.height * 0.84, 640), 960)
+        let x = visible.origin.x + (visible.width - w) / 2
+        let y = visible.origin.y + (visible.height - h) / 2
+        return NSRect(x: x, y: y, width: w, height: h)
+    }
+
+    private func setupMainMenu() {
+        let mainMenu = NSMenu()
+        let appItem = NSMenuItem()
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "Quit PicHarbor", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appItem.submenu = appMenu
+        mainMenu.addItem(appItem)
+
+        let viewItem = NSMenuItem()
+        let viewMenu = NSMenu(title: "View")
+        viewMenu.addItem(withTitle: "Reload", action: #selector(reloadPage), keyEquivalent: "r")
+        viewMenu.addItem(withTitle: "Zoom In", action: #selector(zoomIn), keyEquivalent: "+")
+        viewMenu.addItem(withTitle: "Zoom Out", action: #selector(zoomOut), keyEquivalent: "-")
+        viewMenu.addItem(withTitle: "Actual Size", action: #selector(zoomReset), keyEquivalent: "0")
+        viewItem.submenu = viewMenu
+        mainMenu.addItem(viewItem)
+        NSApp.mainMenu = mainMenu
+    }
+
+    @objc private func reloadPage() {
+        if showingStoppedPage { checkServerRecovery() } else { webView.reload() }
+    }
+    @objc private func zoomIn() { webView.pageZoom = min(3.0, webView.pageZoom + 0.1) }
+    @objc private func zoomOut() { webView.pageZoom = max(0.5, webView.pageZoom - 0.1) }
+    @objc private func zoomReset() { webView.pageZoom = 1.0 }
+
+    private func isLocalManagementUrl(_ url: URL) -> Bool {
+        if url.scheme == "about" || url.scheme == "data" || url.scheme == "blob" { return true }
+        return url.host?.lowercased() == targetUrl.host?.lowercased() && (url.port ?? 80) == (targetUrl.port ?? 80)
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        if let url = navigationAction.request.url, !isLocalManagementUrl(url) {
+            NSWorkspace.shared.open(url)
+            decisionHandler(.cancel)
+            return
+        }
+        decisionHandler(.allow)
+    }
+
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let url = navigationAction.request.url {
+            if isLocalManagementUrl(url) {
+                webView.load(URLRequest(url: url))
+            } else {
+                NSWorkspace.shared.open(url)
+            }
+        }
+        return nil
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse, decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        if !navigationResponse.canShowMIMEType {
+            if #available(macOS 11.3, *) {
+                decisionHandler(.download)
+                return
+            }
+        }
+        decisionHandler(.allow)
+    }
+
+    @available(macOS 11.3, *)
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        download.delegate = self
+    }
+
+    @available(macOS 11.3, *)
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        download.delegate = self
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        showServerStoppedPage()
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        showServerStoppedPage()
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        if let cmd = message.body as? String, cmd == "restart-server" {
+            startServerProcess()
+            startReconnectTimer()
+        }
+    }
+
+    private func showServerStoppedPage() {
+        showingStoppedPage = true
+        startReconnectTimer()
+        let html = """
+        <!doctype html><html><head><meta charset="utf-8"><title>PicHarbor</title>
+        <style>
+        body{margin:0;font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:#0f172a;color:#f1f5f9;display:flex;align-items:center;justify-content:center;height:100vh}
+        .card{background:#1e293b;border:1px solid #334155;border-radius:12px;padding:32px;max-width:420px;text-align:center}
+        h2{margin:0 0 12px;font-size:20px}p{margin:0 0 24px;color:#94a3b8;font-size:14px;line-height:1.6}
+        button{background:#2563eb;color:#fff;border:none;border-radius:8px;padding:10px 22px;font-size:14px;font-weight:600;cursor:pointer}
+        button:disabled{opacity:.6}
+        </style></head><body><div class="card">
+        <h2>\(strings.stoppedTitle)</h2>
+        <p id="msg">\(strings.stoppedBody)</p>
+        <button id="btn">\(strings.stoppedRestartBtn)</button></div>
+        <script>
+        document.getElementById('btn').onclick=function(){this.disabled=true;document.getElementById('msg').textContent=\(jsStringLiteral(strings.stoppedRestarting));window.webkit.messageHandlers.picharborApp.postMessage('restart-server');};
+        </script></body></html>
+        """
+        webView.loadHTMLString(html, baseURL: nil)
+    }
+
+    private func startReconnectTimer() {
+        reconnectTimer?.invalidate()
+        reconnectTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
+            self?.checkServerRecovery()
+        }
+    }
+
+    private func checkServerRecovery() {
+        guard showingStoppedPage else { return }
+        var comps = URLComponents(url: targetUrl, resolvingAgainstBaseURL: false)
+        comps?.path = "/api/auth/status"
+        guard let healthUrl = comps?.url else { return }
+        URLSession.shared.dataTask(with: healthUrl) { [weak self] _, resp, _ in
+            if let http = resp as? HTTPURLResponse, (200..<500).contains(http.statusCode) {
+                DispatchQueue.main.async {
+                    guard let self = self else { return }
+                    self.showingStoppedPage = false
+                    self.reconnectTimer?.invalidate()
+                    self.webView.load(URLRequest(url: self.targetUrl))
+                }
+            }
+        }.resume()
+    }
+
+    private func startServerProcess() {
+        guard let exe = serverExe, !exe.isEmpty else { return }
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: exe)
+        var args = serverArgs
+        if !args.contains("--no-browser") { args.append("--no-browser") }
+        task.arguments = args
+        try? task.run()
+    }
+
+    private func stopServerProcess() {
+        guard let exe = serverExe, !exe.isEmpty else { return }
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: exe)
+        task.arguments = ["--stop", "--data-dir", dataDir]
+        try? task.run()
+        task.waitUntilExit()
+    }
+
+    @objc private func onStopCheckboxToggled(_ sender: NSButton) {
+        if confirmingStop || sender.state != .on { return }
+        confirmingStop = true
+        defer { confirmingStop = false }
+        let confirm = NSAlert()
+        confirm.alertStyle = .warning
+        confirm.messageText = strings.closeStopConfirmTitle
+        confirm.informativeText = strings.closeStopConfirmBody
+        confirm.addButton(withTitle: strings.closeConfirmBtn)
+        confirm.addButton(withTitle: strings.cancelBtn)
+        if confirm.runModal() != .alertFirstButtonReturn {
+            sender.state = .off
+        }
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        saveState()
+        if state.suppressClosePrompt { return true }
+
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = strings.closeTitle
+        alert.informativeText = strings.closeBody
+        alert.addButton(withTitle: strings.closeConfirmBtn)
+        alert.addButton(withTitle: strings.cancelBtn)
+
+        let accessory = NSView(frame: NSRect(x: 0, y: 0, width: 340, height: 52))
+        let chkStop = NSButton(checkboxWithTitle: strings.closeStopServerCheck, target: self, action: #selector(onStopCheckboxToggled(_:)))
+        chkStop.frame = NSRect(x: 0, y: 28, width: 340, height: 20)
+        stopCheckbox = chkStop
+        let chkDont = NSButton(checkboxWithTitle: strings.closeDontAskAgain, target: nil, action: nil)
+        chkDont.frame = NSRect(x: 0, y: 4, width: 340, height: 20)
+        accessory.addSubview(chkStop)
+        accessory.addSubview(chkDont)
+        alert.accessoryView = accessory
+
+        let res = alert.runModal()
+        if res != .alertFirstButtonReturn { return false }
+
+        let stopServer = chkStop.state == .on
+        if chkDont.state == .on && !stopServer {
+            state.suppressClosePrompt = true
+            saveState()
+        }
+        if stopServer {
+            stopServerProcess()
+        }
+        return true
+    }
+
+    private func loadState() -> AppWindowState {
+        guard let data = FileManager.default.contents(atPath: stateFilePath),
+              let decoded = try? JSONDecoder().decode(AppWindowState.self, from: data) else {
+            return AppWindowState()
+        }
+        return decoded
+    }
+
+    private func saveState() {
+        if let frame = window?.frame {
+            state.x = Double(frame.origin.x)
+            state.y = Double(frame.origin.y)
+            state.width = Double(frame.size.width)
+            state.height = Double(frame.size.height)
+        }
+        try? FileManager.default.createDirectory(atPath: dataDir, withIntermediateDirectories: true)
+        if let data = try? JSONEncoder().encode(state) {
+            try? data.write(to: URL(fileURLWithPath: stateFilePath))
+        }
+    }
+}
+
+@available(macOS 11.3, *)
+extension AppWindowDelegate: WKDownloadDelegate {
+    func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = suggestedFilename
+        panel.canCreateDirectories = true
+        panel.beginSheetModal(for: window) { resp in
+            completionHandler(resp == .OK ? panel.url : nil)
+        }
+    }
+}
+
 let app = NSApplication.shared
 app.setActivationPolicy(.regular)
-let delegate = AppDelegate()
-app.delegate = delegate
-app.run()
+if isAppModeRequested() {
+    let appDelegate = AppWindowDelegate()
+    app.delegate = appDelegate
+    app.run()
+} else {
+    let delegate = AppDelegate()
+    app.delegate = delegate
+    app.run()
+}

@@ -128,14 +128,9 @@ public sealed class DeploymentPackagingTests
         macAppText.ShouldContain("codesign --force --deep --sign -");
         macAppText.ShouldContain("AppIcon.icns");
         macAppText.ShouldContain("picharbor-launcher");
-        macAppText.ShouldContain("osascript");
-        macAppText.ShouldContain("PicHarbor Server 已在运行");
-        macAppText.ShouldContain("打开管理页面");
-        macAppText.ShouldContain("重启服务");
-        macAppText.ShouldContain("停止服务");
-        macAppText.ShouldContain("取消");
-        macAppText.ShouldContain("--restart");
-        macAppText.ShouldContain("--stop");
+        macAppText.ShouldContain("PicHarborLoginHelper.app");
+        macAppText.ShouldContain("exec \"$SERVER\"");
+        macAppText.ShouldNotContain("osascript");
         macAppText.ShouldContain("PORT_ARGS");
         macAppText.ShouldNotContain("PORT=\"${PICHARBOR_PORT:-5080}\"");
         macAppText.ShouldContain("hdiutil create");

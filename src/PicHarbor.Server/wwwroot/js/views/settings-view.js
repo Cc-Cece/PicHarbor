@@ -8,7 +8,7 @@ import { createLoadingOverlay } from "../components/loading-indicator.js";
 import { createRemoteMoreController } from "../components/remote-more.js";
 import { createServerUpdateController } from "../components/server-update-card.js";
 import { openSetupWizard } from "../components/setup-wizard.js";
-import { getPwaInstallState, promptPwaInstall } from "../components/pwa-install.js";
+import { getPwaInstallState, isAppWindowClient, promptPwaInstall } from "../components/pwa-install.js";
 import { initServerSettingsPanel } from "./server-settings-panel.js";
 import {
   getVaultStatus,
@@ -976,6 +976,11 @@ export function initSettingsView() {
   const aboutInstallAppBtn = document.getElementById("aboutInstallAppBtn");
   function renderPwaInstallButton() {
     if (!aboutInstallAppBtn) return;
+    if (isAppWindowClient()) {
+      aboutInstallAppBtn.classList.add("hidden");
+      return;
+    }
+    aboutInstallAppBtn.classList.remove("hidden");
     const state = getPwaInstallState();
     const installed = state === "standalone";
     aboutInstallAppBtn.disabled = installed;

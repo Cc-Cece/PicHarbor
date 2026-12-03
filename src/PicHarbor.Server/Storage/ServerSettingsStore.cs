@@ -57,7 +57,10 @@ public sealed record ServerOnlySettings(
     string? SkippedUpdateVersion = null,
     int? ListenPort = null,
     string? BindMode = null,
-    bool? SetupCompleted = null);
+    bool? SetupCompleted = null,
+    string? LaunchMode = null,
+    bool AppWindowHintShown = false,
+    bool AppWindowFallbackHintShown = false);
 
 public sealed record PersistedServerSettings(
     string? PasswordHash = null,

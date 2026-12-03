@@ -32,6 +32,7 @@ public sealed class WindowsTrayHost : IDisposable
     private readonly string url;
     private readonly Action onStop;
     private readonly Action? onRestart;
+    private readonly Action? onOpen;
     private readonly Func<bool>? isSetupIncomplete;
     private Thread? uiThread;
     private nint hwnd;
@@ -39,11 +40,17 @@ public sealed class WindowsTrayHost : IDisposable
     private bool ownsTrayIcon;
     private WndProcDelegate? wndProc;
 
-    public WindowsTrayHost(string url, Action onStop, Action? onRestart = null, Func<bool>? isSetupIncomplete = null)
+    public WindowsTrayHost(
+        string url,
+        Action onStop,
+        Action? onRestart = null,
+        Func<bool>? isSetupIncomplete = null,
+        Action? onOpen = null)
     {
         this.url = url;
         this.onStop = onStop;
         this.onRestart = onRestart;
+        this.onOpen = onOpen;
         this.isSetupIncomplete = isSetupIncomplete;
     }
 
@@ -125,7 +132,7 @@ public sealed class WindowsTrayHost : IDisposable
             uint ev = (uint)lParam & 0xFFFF;
             if (ev == WM_LBUTTONDBLCLK || ev == NIN_BALLOONUSERCLICK)
             {
-                ServerLaunchManager.TryOpenBrowser(url);
+                OpenManagementUi();
             }
             else if (ev == WM_RBUTTONUP)
             {
@@ -140,7 +147,7 @@ public sealed class WindowsTrayHost : IDisposable
             uint cmd = (uint)wParam & 0xFFFF;
             if (cmd == ID_OPEN)
             {
-                ServerLaunchManager.TryOpenBrowser(url);
+                OpenManagementUi();
             }
             else if (cmd == ID_RESTART)
             {
@@ -170,6 +177,18 @@ public sealed class WindowsTrayHost : IDisposable
         }
 
         return DefWindowProc(hWnd, msg, wParam, lParam);
+    }
+
+    private void OpenManagementUi()
+    {
+        if (onOpen is not null)
+        {
+            onOpen();
+        }
+        else
+        {
+            ServerLaunchManager.TryOpenBrowser(url);
+        }
     }
 
     private void ShowContextMenu(nint hWnd)
