@@ -67,6 +67,10 @@ public sealed class DeploymentPackagingTests
         string macHelperText = File.ReadAllText(macHelperBuild);
         macHelperText.ShouldContain("PicHarborLoginHelper-macos.zip");
         macHelperText.ShouldContain("ditto -c -k");
+        // One zip must serve Apple Silicon and Intel Macs alike.
+        macHelperText.ShouldContain("lipo -create");
+        macHelperText.ShouldContain("arm64-apple-macosx11.0");
+        macHelperText.ShouldContain("x86_64-apple-macosx11.0");
 
         string macAppScript = Path.Combine(repoRoot, "scripts", "package-macos-app.sh");
         File.Exists(macAppScript).ShouldBeTrue();

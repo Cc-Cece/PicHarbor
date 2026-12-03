@@ -12,14 +12,28 @@ rm -rf "$APP_DIR"
 mkdir -p "$MACOS_DIR"
 
 echo "Building $APP_DIR ..."
-swiftc \
-  -O \
-  -whole-module-optimization \
-  "$SCRIPT_DIR/main.swift" \
-  -framework Cocoa \
-  -framework WebKit \
-  -framework Network \
-  -o "$BIN_PATH"
+# Universal binary (arm64 + x86_64): one zip serves Apple Silicon and Intel
+# Macs. Explicit deployment targets keep the helper runnable on macOS 11+
+# instead of inheriting the build runner's OS version.
+for arch in arm64 x86_64; do
+  swiftc \
+    -O \
+    -whole-module-optimization \
+    -target "${arch}-apple-macosx11.0" \
+    "$SCRIPT_DIR/main.swift" \
+    -framework Cocoa \
+    -framework WebKit \
+    -framework Network \
+    -o "$OUT_DIR/$APP_NAME.$arch"
+done
+lipo -create "$OUT_DIR/$APP_NAME.arm64" "$OUT_DIR/$APP_NAME.x86_64" -output "$BIN_PATH"
+rm -f "$OUT_DIR/$APP_NAME.arm64" "$OUT_DIR/$APP_NAME.x86_64"
+ARCHS="$(lipo -archs "$BIN_PATH")"
+echo "Universal architectures: $ARCHS"
+case "$ARCHS" in
+  *arm64*x86_64*|*x86_64*arm64*) ;;
+  *) echo "ERROR: expected a universal arm64 + x86_64 binary, got: $ARCHS" >&2; exit 1 ;;
+esac
 
 strip -x "$BIN_PATH"
 cp "$SCRIPT_DIR/Info.plist" "$APP_DIR/Contents/Info.plist"
