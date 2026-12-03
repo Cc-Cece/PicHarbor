@@ -410,6 +410,12 @@ public sealed class WebFrontendTests
         string html = await (await client.GetAsync("/", ct)).Content.ReadAsStringAsync(ct);
         string css = await (await client.GetAsync("/app.css", ct)).Content.ReadAsStringAsync(ct);
         string updateCardJs = await (await client.GetAsync("/js/components/server-update-card.js", ct)).Content.ReadAsStringAsync(ct);
+        string pwaJs = await (await client.GetAsync("/js/components/pwa-install.js", ct)).Content.ReadAsStringAsync(ct);
+
+        // PWA install banner re-renders its texts on locale change instead of
+        // staying in the language it first rendered with.
+        pwaJs.ShouldContain("onLocaleChange(refreshBannerTexts)");
+        pwaJs.ShouldContain("renderBanner(\"PwaInstallBannerText\"");
 
         // Hamburger button hidden by default with higher specificity than .tb-ctrl, and only revealed at <=768px
         css.ShouldContain(".tb-ctrl.sidebar-toggle-btn");

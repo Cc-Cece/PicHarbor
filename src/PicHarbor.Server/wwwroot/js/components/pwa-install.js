@@ -1,4 +1,4 @@
-import { t } from "../i18n.js";
+import { onLocaleChange, t } from "../i18n.js";
 
 const DISMISS_KEY = "picharbor.pwa.dismissed";
 
@@ -29,22 +29,37 @@ export function initPwaInstallGuide() {
   const isSafari = /Safari/i.test(ua) && !/Chrome|CriOS|Edg|OPR/i.test(ua);
 
   let deferredPrompt = null;
+  // The banner lives outside the view system, so locale switches do not
+  // re-render it; keep the message key and element refs to refresh texts.
+  let bannerMessageKey = null;
+  let bannerRefs = null;
 
-  function renderBanner(message, showInstallBtn) {
+  function refreshBannerTexts() {
+    if (!bannerRefs || !bannerMessageKey) return;
+    bannerRefs.msg.textContent = t(bannerMessageKey);
+    if (bannerRefs.installBtn) bannerRefs.installBtn.textContent = t("PwaBtnInstall");
+    bannerRefs.closeBtn.textContent = t("BtnDismiss");
+  }
+
+  onLocaleChange(refreshBannerTexts);
+
+  function renderBanner(messageKey, showInstallBtn) {
     if (document.getElementById("pwaInstallBanner")) return;
+    bannerMessageKey = messageKey;
     const bar = document.createElement("div");
     bar.id = "pwaInstallBanner";
     bar.className = "pwa-banner";
 
     const msg = document.createElement("span");
     msg.className = "pwa-banner-text";
-    msg.textContent = message;
+    msg.textContent = t(messageKey);
 
     const actions = document.createElement("div");
     actions.className = "action-row";
 
+    let installBtn = null;
     if (showInstallBtn) {
-      const installBtn = document.createElement("button");
+      installBtn = document.createElement("button");
       installBtn.type = "button";
       installBtn.className = "tool-btn primary";
       installBtn.textContent = t("PwaBtnInstall");
@@ -72,23 +87,24 @@ export function initPwaInstallGuide() {
     });
     actions.appendChild(closeBtn);
 
+    bannerRefs = { msg, installBtn, closeBtn };
     bar.append(msg, actions);
     document.body.appendChild(bar);
   }
 
   if (isHttpRemote) {
-    renderBanner(t("PwaHttpsRequiredHint"), false);
+    renderBanner("PwaHttpsRequiredHint", false);
     return;
   }
 
   if (isSafari) {
-    renderBanner(t("PwaSafariInstallHint"), false);
+    renderBanner("PwaSafariInstallHint", false);
     return;
   }
 
   window.addEventListener("beforeinstallprompt", (e) => {
     e.preventDefault();
     deferredPrompt = e;
-    renderBanner(t("PwaInstallBannerText"), true);
+    renderBanner("PwaInstallBannerText", true);
   });
 }
