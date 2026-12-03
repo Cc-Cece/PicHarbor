@@ -719,6 +719,15 @@
     bottom: calc(68px + var(--safe-bottom));
   }
 
+  #lightboxOverlay.is-fullscreen .lb-chrome {
+    bottom: calc(14px + var(--safe-bottom));
+  }
+
+  #lightboxOverlay.is-fullscreen .lb-fs-bottom .lb-btn {
+    min-height: 44px;
+    padding: 0 18px;
+  }
+
   #lightboxOverlay .lb-transport {
     background: rgba(15, 23, 42, 0.82);
     border-color: rgba(255, 255, 255, 0.18);

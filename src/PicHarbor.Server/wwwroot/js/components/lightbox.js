@@ -10,6 +10,7 @@ const MUTED_STORAGE_KEY = "picharbor-preview-muted";
 const ZOOM_STEP = 1.25;
 const MIN_SCALE = 0.2;
 const MAX_SCALE = 8;
+const FS_IDLE_MS = 2500;
 
 const ICON_PLAY = icon("play", "sm");
 const ICON_PAUSE = icon("pause", "sm");
@@ -138,10 +139,12 @@ class LightboxController {
     this.panOriginY = 0;
     this.pseudoFullscreen = false;
     this.nativeVideoFullscreen = false;
+    this.fsIdleTimer = null;
     this.unsubPending = null;
     this.unsubLang = null;
     this.onKeyDown = (e) => this.#handleKeyDown(e);
     this.onFullscreenChange = () => this.#handleFullscreenChange();
+    this.onFsPointerActivity = (e) => this.#handleFsPointerActivity(e);
   }
 
   get isOpen() {
@@ -188,9 +191,10 @@ class LightboxController {
     if (this.isFullscreen) {
       this.#exitFullscreen();
     }
+    this.#clearFsIdleTimer();
     this.#stopMedia();
     this.root.classList.add("hidden");
-    this.root.classList.remove("is-fullscreen");
+    this.root.classList.remove("is-fullscreen", "lb-fs-idle");
     window.removeEventListener("keydown", this.onKeyDown);
     document.removeEventListener("fullscreenchange", this.onFullscreenChange);
     document.removeEventListener("webkitfullscreenchange", this.onFullscreenChange);
@@ -278,6 +282,10 @@ class LightboxController {
         <a class="tool-btn" data-lb="mDownload" download></a>
         <button type="button" class="tool-btn" data-lb="mCopyPath"></button>
       </div>
+      <div class="lb-fs-bottom" data-lb="fsBottom">
+        <button type="button" class="tool-btn lb-btn lb-live-btn hidden" data-lb="fsLive"></button>
+        <button type="button" class="tool-btn lb-btn" data-lb="fsProps"></button>
+      </div>
       <div class="lb-filmstrip" data-lb="filmstrip"></div>
     `;
     document.body.appendChild(el);
@@ -323,6 +331,9 @@ class LightboxController {
       mPending: q("mPending"),
       mDownload: q("mDownload"),
       mCopyPath: q("mCopyPath"),
+      fsBottom: q("fsBottom"),
+      fsLive: q("fsLive"),
+      fsProps: q("fsProps"),
       filmstrip: q("filmstrip")
     };
 
@@ -350,6 +361,14 @@ class LightboxController {
       if (!item?.relativePath) return;
       navigator.clipboard?.writeText(item.relativePath).then(() => showToast(t("CopiedToast"), "ok")).catch(() => {});
     });
+    this.els.fsLive?.addEventListener("click", () => this.#playLiveOnce());
+    this.els.fsProps?.addEventListener("click", () => this.#togglePropsPanel());
+    this.root.addEventListener("mousemove", this.onFsPointerActivity, { passive: true });
+    this.root.addEventListener("pointerdown", (e) => {
+      if (this.isFullscreen && e.target?.closest?.("button, a, input, .lb-props")) {
+        this.#showFsControls();
+      }
+    }, { passive: true });
 
     // Touch gestures: animated swipe left/right to navigate + 2-finger pinch to zoom + single-tap chrome toggle + double-tap zoom
     let touchStartX = 0;
@@ -481,7 +500,15 @@ class LightboxController {
           } else {
             lastTapTime = now;
             tapTimer = setTimeout(() => {
-              this.root?.classList.toggle("lb-chrome-hidden");
+              if (this.isFullscreen) {
+                if (this.root?.classList.contains("lb-fs-idle")) {
+                  this.#showFsControls();
+                } else {
+                  this.#hideFsControlsNow();
+                }
+              } else {
+                this.root?.classList.toggle("lb-chrome-hidden");
+              }
               tapTimer = null;
             }, 260);
           }
@@ -491,12 +518,7 @@ class LightboxController {
 
     this.els.stage.addEventListener("touchend", (e) => finishSwipe(e, false), { passive: true });
     this.els.stage.addEventListener("touchcancel", (e) => finishSwipe(e, true), { passive: true });
-    this.els.propsToggle.addEventListener("click", () => {
-      this.propsOpen = !this.propsOpen;
-      this.els.propsPanel.classList.toggle("hidden", !this.propsOpen);
-      this.els.propsToggle.classList.toggle("active", this.propsOpen);
-      if (this.propsOpen) this.#loadProps();
-    });
+    this.els.propsToggle.addEventListener("click", () => this.#togglePropsPanel());
 
     // Live Photo replay button (click or hover to play once)
     this.els.live.addEventListener("click", () => this.#playLiveOnce());
@@ -572,6 +594,7 @@ class LightboxController {
     });
     const finishScrub = () => {
       this.scrubbing = false;
+      if (this.isFullscreen) this.#scheduleFsAutoHide();
     };
     this.els.scrub.addEventListener("pointerup", finishScrub);
     this.els.scrub.addEventListener("change", finishScrub);
@@ -594,17 +617,20 @@ class LightboxController {
       if (this.mode === "video") {
         this.els.playPause.innerHTML = ICON_PAUSE;
         this.els.replay.classList.add("hidden");
+        if (this.isFullscreen) this.#scheduleFsAutoHide();
       }
     });
     v.addEventListener("pause", () => {
       if (this.mode === "video") {
         this.els.playPause.innerHTML = ICON_PLAY;
+        if (this.isFullscreen) this.#showFsControls(false);
       }
     });
     v.addEventListener("ended", () => {
       if (this.mode === "video") {
         this.els.playPause.innerHTML = ICON_PLAY;
         this.els.replay.classList.remove("hidden");
+        if (this.isFullscreen) this.#showFsControls(false);
       } else if (this.mode === "live") {
         this.#stopLivePlayback();
       }
@@ -668,10 +694,79 @@ class LightboxController {
     this.#handleFullscreenChange();
   }
 
+  #togglePropsPanel(forceState) {
+    this.propsOpen = typeof forceState === "boolean" ? forceState : !this.propsOpen;
+    this.els.propsPanel.classList.toggle("hidden", !this.propsOpen);
+    this.els.propsToggle.classList.toggle("active", this.propsOpen);
+    this.els.fsProps?.classList.toggle("active", this.propsOpen);
+    if (this.propsOpen) {
+      this.#loadProps();
+      if (this.isFullscreen) this.#showFsControls(false);
+    } else if (this.isFullscreen) {
+      this.#scheduleFsAutoHide();
+    }
+  }
+
+  #clearFsIdleTimer() {
+    if (this.fsIdleTimer) {
+      clearTimeout(this.fsIdleTimer);
+      this.fsIdleTimer = null;
+    }
+  }
+
+  #canAutoHideFsControls() {
+    if (!this.isFullscreen) return false;
+    if (this.propsOpen || this.scrubbing) return false;
+    if (this.mode === "video" && this.els?.video?.paused) return false;
+    return true;
+  }
+
+  #scheduleFsAutoHide() {
+    this.#clearFsIdleTimer();
+    if (!this.#canAutoHideFsControls()) return;
+    this.fsIdleTimer = setTimeout(() => {
+      this.fsIdleTimer = null;
+      if (this.#canAutoHideFsControls()) {
+        this.root?.classList.add("lb-fs-idle");
+      }
+    }, FS_IDLE_MS);
+  }
+
+  #showFsControls(autoHide = true) {
+    if (!this.root) return;
+    this.root.classList.remove("lb-fs-idle");
+    if (autoHide) {
+      this.#scheduleFsAutoHide();
+    } else {
+      this.#clearFsIdleTimer();
+    }
+  }
+
+  #hideFsControlsNow() {
+    if (!this.isFullscreen) return;
+    this.#clearFsIdleTimer();
+    if (this.#canAutoHideFsControls()) {
+      this.root?.classList.add("lb-fs-idle");
+    }
+  }
+
+  #handleFsPointerActivity(e) {
+    if (!this.isFullscreen) return;
+    if (e.pointerType && e.pointerType !== "mouse") return;
+    this.#showFsControls(true);
+  }
+
   #handleFullscreenChange() {
     if (!this.root || !this.els) return;
     const active = this.isFullscreen;
     this.root.classList.toggle("is-fullscreen", active);
+    this.root.classList.remove("lb-fs-idle");
+    if (active) {
+      this.root.classList.remove("lb-chrome-hidden");
+      this.#scheduleFsAutoHide();
+    } else {
+      this.#clearFsIdleTimer();
+    }
     this.#syncFullscreenChrome();
     if (this.mode !== "video") {
       this.#resetTransform();
@@ -865,6 +960,10 @@ class LightboxController {
     }
     this.els.propsToggle.textContent = t("PropHeader");
     this.els.propsToggle.classList.toggle("active", this.propsOpen);
+    if (this.els.fsProps) {
+      this.els.fsProps.textContent = t("PropHeader");
+      this.els.fsProps.classList.toggle("active", this.propsOpen);
+    }
     this.els.propsPanel.classList.toggle("hidden", !this.propsOpen);
 
     // Localize WPF-aligned bottom toolbar tooltips & labels
@@ -893,6 +992,11 @@ class LightboxController {
       this.els.mLive.classList.toggle("hidden", !isLive);
       this.els.mLive.textContent = t("BadgeLive");
     }
+    if (this.els.fsLive) {
+      this.els.fsLive.classList.toggle("hidden", !isLive);
+      this.els.fsLive.textContent = t("BadgeLive");
+    }
+    this.els.fsBottom?.classList.toggle("hidden", isVideo);
     this.els.toolsBar.classList.toggle("hidden", isVideo);
     this.els.toolsMute.classList.toggle("hidden", !isLive);
     this.els.transportBar.classList.toggle("hidden", !isVideo);
@@ -1054,7 +1158,8 @@ class LightboxController {
     }
 
     const panel = this.els.propsPanel;
-    panel.innerHTML = `<div class="lb-props-head">${escapeHtml(t("PropHeader"))}</div>`;
+    panel.innerHTML = `<div class="lb-props-head"><span>${escapeHtml(t("PropHeader"))}</span><button type="button" class="lb-props-close" data-lb="propsClose" aria-label="${escapeHtml(t("BtnClose") || "Close")}">×</button></div>`;
+    panel.querySelector('[data-lb="propsClose"]')?.addEventListener("click", () => this.#togglePropsPanel(false));
     const tbl = document.createElement("table");
     tbl.className = "kv-table";
     for (const [k, v] of rows) {
