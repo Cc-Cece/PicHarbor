@@ -416,6 +416,12 @@ public sealed class WebFrontendTests
         // staying in the language it first rendered with.
         pwaJs.ShouldContain("onLocaleChange(refreshBannerTexts)");
         pwaJs.ShouldContain("renderBanner(\"PwaInstallBannerText\"");
+        // Settings About offers a permanent install entry so dismissing the
+        // banner does not remove the only way to install.
+        pwaJs.ShouldContain("export async function promptPwaInstall()");
+        pwaJs.ShouldContain("export function getPwaInstallState()");
+        html.ShouldContain("id=\"aboutInstallAppBtn\"");
+        html.ShouldContain("id=\"aboutInstallAppStatus\"");
 
         // Hamburger button hidden by default with higher specificity than .tb-ctrl, and only revealed at <=768px
         css.ShouldContain(".tb-ctrl.sidebar-toggle-btn");

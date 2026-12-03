@@ -8,6 +8,7 @@ import { createLoadingOverlay } from "../components/loading-indicator.js";
 import { createRemoteMoreController } from "../components/remote-more.js";
 import { createServerUpdateController } from "../components/server-update-card.js";
 import { openSetupWizard } from "../components/setup-wizard.js";
+import { getPwaInstallState, promptPwaInstall } from "../components/pwa-install.js";
 import { initServerSettingsPanel } from "./server-settings-panel.js";
 import {
   getVaultStatus,
@@ -969,6 +970,43 @@ export function initSettingsView() {
           await serverPanel.reload();
         }
       });
+    });
+  }
+
+  const aboutInstallAppBtn = document.getElementById("aboutInstallAppBtn");
+  const aboutInstallAppStatus = document.getElementById("aboutInstallAppStatus");
+  function renderPwaInstallStatus(hintKey = null) {
+    if (!aboutInstallAppStatus) return;
+    const state = getPwaInstallState();
+    if (aboutInstallAppBtn) {
+      aboutInstallAppBtn.disabled = state === "standalone";
+    }
+    if (hintKey) {
+      aboutInstallAppStatus.textContent = t(hintKey);
+    } else if (state === "standalone") {
+      aboutInstallAppStatus.textContent = t("PwaStatusInstalled");
+    } else if (state === "prompt-ready") {
+      aboutInstallAppStatus.textContent = t("PwaStatusReady");
+    } else if (state === "https-required") {
+      aboutInstallAppStatus.textContent = t("PwaHttpsRequiredHint");
+    } else if (state === "safari") {
+      aboutInstallAppStatus.textContent = t("PwaSafariInstallHint");
+    } else {
+      aboutInstallAppStatus.textContent = t("PwaMenuInstallHint");
+    }
+  }
+  if (aboutInstallAppBtn) {
+    renderPwaInstallStatus();
+    onLocaleChange(() => renderPwaInstallStatus());
+    aboutInstallAppBtn.addEventListener("click", async () => {
+      const result = await promptPwaInstall();
+      if (result === "accepted") {
+        renderPwaInstallStatus("PwaStatusInstalled");
+      } else if (result === "dismissed") {
+        renderPwaInstallStatus();
+      } else {
+        renderPwaInstallStatus(result);
+      }
     });
   }
 

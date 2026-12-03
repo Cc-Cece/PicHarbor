@@ -2,33 +2,74 @@ import { onLocaleChange, t } from "../i18n.js";
 
 const DISMISS_KEY = "picharbor.pwa.dismissed";
 
+// Module-level install state so the Settings entry can trigger the same
+// install flow after the banner was dismissed. The beforeinstallprompt
+// listener is always registered; the dismiss flag only gates the banner.
+let deferredPrompt = null;
+let pwaEnv = null;
+
+function detectPwaEnv() {
+  if (pwaEnv) return pwaEnv;
+  const ua = navigator.userAgent || "";
+  const isLocalhost = ["localhost", "127.0.0.1", "::1"].includes(location.hostname);
+  pwaEnv = {
+    isStandalone: window.matchMedia?.("(display-mode: standalone)")?.matches || window.navigator.standalone === true,
+    isFirefox: /Firefox\//i.test(ua),
+    isHttpRemote: location.protocol === "http:" && !isLocalhost,
+    isSafari: /Safari/i.test(ua) && !/Chrome|CriOS|Edg|OPR/i.test(ua),
+  };
+  return pwaEnv;
+}
+
+export function getPwaInstallState() {
+  const env = detectPwaEnv();
+  if (env.isStandalone) return "standalone";
+  if (env.isHttpRemote) return "https-required";
+  if (env.isSafari) return "safari";
+  if (deferredPrompt) return "prompt-ready";
+  return "unavailable";
+}
+
+// Returns "accepted" | "dismissed" after showing the native prompt, or a
+// hint i18n key ("PwaHttpsRequiredHint" | "PwaSafariInstallHint" |
+// "PwaMenuInstallHint" | "PwaStatusInstalled") when no prompt is available.
+export async function promptPwaInstall() {
+  const state = getPwaInstallState();
+  if (state === "standalone") return "PwaStatusInstalled";
+  if (state === "https-required") return "PwaHttpsRequiredHint";
+  if (state === "safari") return "PwaSafariInstallHint";
+  if (!deferredPrompt) return "PwaMenuInstallHint";
+  const promptEvent = deferredPrompt;
+  deferredPrompt = null;
+  promptEvent.prompt();
+  try {
+    const choice = await promptEvent.userChoice;
+    return choice?.outcome === "accepted" ? "accepted" : "dismissed";
+  } catch (_) {
+    return "dismissed";
+  }
+}
+
 export function initPwaInstallGuide() {
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("/sw.js").catch(() => {});
   }
 
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    deferredPrompt = e;
+    maybeRenderInstallBanner();
+  });
+
+  const env = detectPwaEnv();
+  if (env.isStandalone || env.isFirefox) {
+    return;
+  }
+
+  let bannerDismissed = false;
   try {
-    if (localStorage.getItem(DISMISS_KEY) === "1") {
-      return;
-    }
+    bannerDismissed = localStorage.getItem(DISMISS_KEY) === "1";
   } catch (_) {}
-
-  const isStandalone = window.matchMedia?.("(display-mode: standalone)")?.matches || window.navigator.standalone === true;
-  if (isStandalone) {
-    return;
-  }
-
-  const ua = navigator.userAgent || "";
-  const isFirefox = /Firefox\//i.test(ua);
-  if (isFirefox) {
-    return;
-  }
-
-  const isLocalhost = ["localhost", "127.0.0.1", "::1"].includes(location.hostname);
-  const isHttpRemote = location.protocol === "http:" && !isLocalhost;
-  const isSafari = /Safari/i.test(ua) && !/Chrome|CriOS|Edg|OPR/i.test(ua);
-
-  let deferredPrompt = null;
   // The banner lives outside the view system, so locale switches do not
   // re-render it; keep the message key and element refs to refresh texts.
   let bannerMessageKey = null;
@@ -64,12 +105,7 @@ export function initPwaInstallGuide() {
       installBtn.className = "tool-btn primary";
       installBtn.textContent = t("PwaBtnInstall");
       installBtn.addEventListener("click", async () => {
-        if (!deferredPrompt) return;
-        deferredPrompt.prompt();
-        try {
-          await deferredPrompt.userChoice;
-        } catch (_) {}
-        deferredPrompt = null;
+        await promptPwaInstall();
         bar.remove();
       });
       actions.appendChild(installBtn);
@@ -92,19 +128,16 @@ export function initPwaInstallGuide() {
     document.body.appendChild(bar);
   }
 
-  if (isHttpRemote) {
-    renderBanner("PwaHttpsRequiredHint", false);
-    return;
-  }
-
-  if (isSafari) {
-    renderBanner("PwaSafariInstallHint", false);
-    return;
-  }
-
-  window.addEventListener("beforeinstallprompt", (e) => {
-    e.preventDefault();
-    deferredPrompt = e;
+  function maybeRenderInstallBanner() {
+    if (bannerDismissed) return;
     renderBanner("PwaInstallBannerText", true);
-  });
+  }
+
+  if (!bannerDismissed) {
+    if (env.isHttpRemote) {
+      renderBanner("PwaHttpsRequiredHint", false);
+    } else if (env.isSafari) {
+      renderBanner("PwaSafariInstallHint", false);
+    }
+  }
 }
