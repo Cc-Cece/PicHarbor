@@ -265,13 +265,17 @@ function buildManualFallbackBlock() {
   const helperRow = document.createElement("div");
   helperRow.className = "action-row";
   for (const item of [
-    { platform: "windows", label: "Windows" },
-    { platform: "macos", label: "macOS" },
-    { platform: "linux", label: "Linux" }
+    { platform: "windows", label: "Windows", fileName: "picharbor-login-helper.exe" },
+    { platform: "macos", label: "macOS", fileName: "PicHarborLoginHelper-macos.zip" },
+    { platform: "linux", label: "Linux", fileName: "picharbor-login-helper" }
   ]) {
     const a = document.createElement("a");
     a.className = "tool-btn";
     a.href = `/api/google-photos/login-helper/${item.platform}`;
+    // Extensionless binaries (Linux helper) must save as files, not open as
+    // pages: the download attribute plus the server's attachment disposition
+    // keep every browser on the save path.
+    a.download = item.fileName;
     a.innerHTML = `${icon("download", "sm")}<span>${escapeHtml(item.label)}</span>`;
     helperRow.appendChild(a);
   }

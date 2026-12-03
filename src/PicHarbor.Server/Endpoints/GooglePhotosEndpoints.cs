@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using PicHarbor.AppServices.GooglePhotos;
 using PicHarbor.AppServices.Scope;
 using PicHarbor.Core.Organize;
@@ -365,7 +366,7 @@ public static class GooglePhotosEndpoints
             _ => throw new ArgumentOutOfRangeException(nameof(platform))
         };
 
-        string fallbackUrl = $"https://github.com/Cc-Cece/PicHarbor/releases/latest/download/{fileName}";
+        string fallbackUrl = BuildLoginHelperFallbackUrl(fileName);
         string bundled = Path.Combine(AppContext.BaseDirectory, "login-helper", fileName);
         if (File.Exists(bundled))
         {
@@ -389,6 +390,26 @@ public static class GooglePhotosEndpoints
         }
 
         return (fileName, null, fallbackUrl);
+    }
+
+    // The fallback must name a release that actually carries the helper
+    // assets. /releases/latest/ resolves to the newest stable release, which
+    // excludes prereleases (alpha5's helpers would 404 there), so release
+    // builds point at their own tag. Dev builds carry MinVer height versions
+    // (e.g. 2.7.2-alpha.0.51) with no matching tag; they keep /latest/.
+    internal static string BuildLoginHelperFallbackUrl(string fileName) =>
+        BuildLoginHelperFallbackUrl(fileName, Runtime.ServerSelfUpdateService.ResolveAssemblyVersionString());
+
+    internal static string BuildLoginHelperFallbackUrl(string fileName, string? versionString)
+    {
+        Runtime.ServerSemVer? version = Runtime.ServerSemVer.TryParse(versionString);
+        bool isReleaseTag = version is not null
+            && (version.Core.Major, version.Core.Minor, version.Core.Build) != (0, 0, 0)
+            && (!version.IsPrerelease
+                || Regex.IsMatch(version.Prerelease!, @"^(alpha|beta|rc)\d+$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant));
+        return isReleaseTag
+            ? $"https://github.com/Cc-Cece/PicHarbor/releases/download/v{version!.Normalized}/{fileName}"
+            : $"https://github.com/Cc-Cece/PicHarbor/releases/latest/download/{fileName}";
     }
 
     internal static GooglePhotosScopeMode ParseScopeMode(

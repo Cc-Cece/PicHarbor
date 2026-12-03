@@ -94,11 +94,40 @@ public sealed class UiParityTests
         infoResp.StatusCode.ShouldBe(HttpStatusCode.OK);
         JsonObject info = JsonNode.Parse(await infoResp.Content.ReadAsStringAsync(ct))!.AsObject();
         info["platforms"]!.AsArray().Count.ShouldBe(3);
+        foreach (JsonNode? entry in info["platforms"]!.AsArray())
+        {
+            JsonObject platformInfo = entry!.AsObject();
+            string fileName = platformInfo["fileName"]!.GetValue<string>();
+            platformInfo["fallbackReleaseUrl"]!.GetValue<string>().ShouldEndWith("/" + fileName);
+        }
 
         HttpResponseMessage unknownResp = await authed.GetAsync("/api/google-photos/login-helper/solaris", ct);
         unknownResp.StatusCode.ShouldBe(HttpStatusCode.NotFound);
 
-        HttpResponseMessage dlResp = await authed.GetAsync("/api/google-photos/login-helper/windows", ct);
-        (dlResp.StatusCode is HttpStatusCode.OK or HttpStatusCode.Found).ShouldBeTrue();
+        // Every platform either downloads locally as an attachment (the
+        // extensionless Linux helper must save as a file, never render as a
+        // page) or redirects to the GitHub fallback for the same file name.
+        foreach ((string platform, string fileName) in new[]
+        {
+            ("windows", "picharbor-login-helper.exe"),
+            ("macos", "PicHarborLoginHelper-macos.zip"),
+            ("linux", "picharbor-login-helper")
+        })
+        {
+            HttpResponseMessage dlResp = await authed.GetAsync($"/api/google-photos/login-helper/{platform}", ct);
+            if (dlResp.StatusCode == HttpStatusCode.OK)
+            {
+                dlResp.Content.Headers.ContentDisposition.ShouldNotBeNull();
+                dlResp.Content.Headers.ContentDisposition!.DispositionType.ShouldBe("attachment");
+                dlResp.Content.Headers.ContentDisposition!.FileName!.ShouldContain(fileName);
+                (await dlResp.Content.ReadAsByteArrayAsync(ct)).Length.ShouldBeGreaterThan(0);
+            }
+            else
+            {
+                dlResp.StatusCode.ShouldBe(HttpStatusCode.Found);
+                dlResp.Headers.Location.ShouldNotBeNull();
+                dlResp.Headers.Location!.ToString().ShouldEndWith("/" + fileName);
+            }
+        }
     }
 }

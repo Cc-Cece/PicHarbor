@@ -30,7 +30,7 @@ jobs:
         with:
           name: login-helper-windows
           path: tools/login-helper/windows/dist/picharbor-login-helper.exe
-          if-no-files-found: ignore
+          if-no-files-found: error
 
   login-helper-macos:
     runs-on: macos-latest
@@ -46,7 +46,7 @@ jobs:
         with:
           name: login-helper-macos
           path: tools/login-helper/macos/dist/PicHarborLoginHelper-macos.zip
-          if-no-files-found: ignore
+          if-no-files-found: error
 
   login-helper-linux:
     runs-on: ubuntu-latest
@@ -63,7 +63,7 @@ jobs:
         with:
           name: login-helper-linux
           path: tools/login-helper/linux/dist/picharbor-login-helper
-          if-no-files-found: ignore
+          if-no-files-found: error
 
   # 2. Build & smoke-test 5-platform true single-file PicHarbor.Server binaries
   build-server:
@@ -154,7 +154,10 @@ jobs:
 
           $baseUrl = "http://127.0.0.1:$port"
           $proc = $null
-          $http = [System.Net.Http.HttpClient]::new()
+          $cookieJar = [System.Net.CookieContainer]::new()
+          $handler = [System.Net.Http.HttpClientHandler]::new()
+          $handler.CookieContainer = $cookieJar
+          $http = [System.Net.Http.HttpClient]::new($handler)
           $http.Timeout = [TimeSpan]::FromSeconds(5)
           try {
             $proc = Start-Process -FilePath $bin `
@@ -205,7 +208,60 @@ jobs:
               throw "GET /api/auth/status returned HTTP $authCode (expected 200)."
             }
 
-            Write-Host "Smoke test PASSED: GET / (200, UI shell verified) & GET /api/auth/status (200) on $baseUrl"
+            # 5. Verify all three login helpers are bundled and downloadable.
+            # alpha5 shipped without the macOS helper zip and the download
+            # fell back to a dead GitHub link; this gate keeps that from
+            # passing silently again. Redirects are disabled so a fallback
+            # redirect cannot masquerade as a local download.
+            $setupBody = [System.Net.Http.StringContent]::new('{"password":"smoke-test-password-123"}', [System.Text.Encoding]::UTF8, "application/json")
+            $setupResp = $http.PostAsync("$baseUrl/api/auth/setup", $setupBody).GetAwaiter().GetResult()
+            $setupCode = [int]$setupResp.StatusCode
+            $setupResp.Dispose()
+            $setupBody.Dispose()
+            if ($setupCode -ne 200) {
+              throw "POST /api/auth/setup returned HTTP $setupCode (expected 200)."
+            }
+
+            $dlHandler = [System.Net.Http.HttpClientHandler]::new()
+            $dlHandler.CookieContainer = $cookieJar
+            $dlHandler.AllowAutoRedirect = $false
+            $httpDl = [System.Net.Http.HttpClient]::new($dlHandler)
+            $httpDl.Timeout = [TimeSpan]::FromSeconds(10)
+            try {
+              $infoResp = $httpDl.GetAsync("$baseUrl/api/google-photos/login-helper").GetAwaiter().GetResult()
+              $infoCode = [int]$infoResp.StatusCode
+              $infoBody = $infoResp.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+              $infoResp.Dispose()
+              if ($infoCode -ne 200) {
+                throw "GET /api/google-photos/login-helper returned HTTP $infoCode (expected 200)."
+              }
+              $info = $infoBody | ConvertFrom-Json
+              $notBundled = @($info.platforms | Where-Object { -not $_.bundled })
+              if ($info.platforms.Count -ne 3 -or $notBundled.Count -ne 0) {
+                throw "Login helpers not fully bundled: $infoBody"
+              }
+
+              foreach ($platform in @("windows", "macos", "linux")) {
+                $dlResp = $httpDl.GetAsync("$baseUrl/api/google-photos/login-helper/$platform").GetAwaiter().GetResult()
+                $dlCode = [int]$dlResp.StatusCode
+                $disposition = $dlResp.Content.Headers.ContentDisposition
+                $dlBytes = $dlResp.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult()
+                $dlResp.Dispose()
+                if ($dlCode -ne 200) {
+                  throw "GET /api/google-photos/login-helper/$platform returned HTTP $dlCode (expected 200 local download, not a redirect)."
+                }
+                if ($null -eq $disposition -or $disposition.DispositionType -ne "attachment") {
+                  throw "Login helper $platform download lacks attachment Content-Disposition."
+                }
+                if ($dlBytes.Length -eq 0) {
+                  throw "Login helper $platform download body is empty."
+                }
+              }
+            } finally {
+              $httpDl.Dispose()
+            }
+
+            Write-Host "Smoke test PASSED: GET / (200, UI shell verified), GET /api/auth/status (200), login helpers bundled & downloadable on $baseUrl"
           } finally {
             $http.Dispose()
             try {
@@ -272,12 +328,29 @@ jobs:
           pattern: server-*
           merge-multiple: true
 
+      # The login helpers also ship as release assets: the Server's download
+      # fallback (used only if a bundle somehow lacks a helper) points at
+      # these exact names on the release tag.
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist-helpers
+          pattern: login-helper-*
+          merge-multiple: true
+
       - name: Aggregate SHA256SUMS and attach to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          HELPER_FILES=(picharbor-login-helper.exe PicHarborLoginHelper-macos.zip picharbor-login-helper)
+          for f in "${HELPER_FILES[@]}"; do
+            test -f "dist-helpers/$f"
+            cp "dist-helpers/$f" dist-server/
+          done
           cd dist-server
+          for f in "${HELPER_FILES[@]}"; do
+            sha256sum "$f" > "$f.sha256"
+          done
           cat *.sha256 > PicHarbor.Server-SHA256SUMS.txt
           TAG="${GITHUB_REF_NAME}"
           PRERELEASE_FLAG=()
@@ -285,10 +358,10 @@ jobs:
             PRERELEASE_FLAG=(--prerelease)
           fi
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" PicHarbor.Server-* PicHarbor-*.dmg PicHarbor-*.dmg.sha256 --clobber
+            gh release upload "$TAG" PicHarbor.Server-* PicHarbor-*.dmg PicHarbor-*.dmg.sha256 "${HELPER_FILES[@]}" picharbor-login-helper.exe.sha256 PicHarborLoginHelper-macos.zip.sha256 picharbor-login-helper.sha256 --clobber
             if [[ "$TAG" == *-* ]]; then
               gh release edit "$TAG" --prerelease
             fi
           else
-            gh release create "$TAG" PicHarbor.Server-* PicHarbor-*.dmg PicHarbor-*.dmg.sha256 --title "$TAG" --notes "PicHarbor Server 5-platform true single-file binaries for $TAG, plus double-clickable macOS .app bundles (ad-hoc signed; first launch needs Open Anyway in Privacy & Security)." --verify-tag "${PRERELEASE_FLAG[@]}"
+            gh release create "$TAG" PicHarbor.Server-* PicHarbor-*.dmg PicHarbor-*.dmg.sha256 "${HELPER_FILES[@]}" picharbor-login-helper.exe.sha256 PicHarborLoginHelper-macos.zip.sha256 picharbor-login-helper.sha256 --title "$TAG" --notes "PicHarbor Server 5-platform true single-file binaries for $TAG, plus double-clickable macOS .app bundles (ad-hoc signed; first launch needs Open Anyway in Privacy & Security) and the 3-platform headless login helpers." --verify-tag "${PRERELEASE_FLAG[@]}"
           fi

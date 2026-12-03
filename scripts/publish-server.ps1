@@ -111,12 +111,29 @@ foreach ($rid in $Rids) {
 
     # 4. Pack 3-platform headless login helpers if present
     $helperStage = Join-Path $stageRoot "login-helper"
+    $helperNames = @(
+        "picharbor-login-helper.exe",
+        "PicHarborLoginHelper-macos.zip",
+        "picharbor-login-helper"
+    )
+    if ($LoginHelperDir) {
+        # Release publishes pass -LoginHelperDir: every helper must be there.
+        # A silently missing helper (alpha5 shipped without the macOS zip)
+        # turns the in-app download into a dead GitHub fallback link.
+        if (-not (Test-Path $LoginHelperDir)) {
+            throw "LoginHelperDir not found: $LoginHelperDir"
+        }
+        $missingHelpers = @($helperNames | Where-Object { -not (Test-Path (Join-Path $LoginHelperDir $_)) })
+        if ($missingHelpers.Count -gt 0) {
+            throw "Login helpers missing from ${LoginHelperDir}: $($missingHelpers -join ', ')"
+        }
+    }
     $helperCandidates = @(
         (Join-Path $repoRoot "tools/login-helper/windows/dist/picharbor-login-helper.exe"),
         (Join-Path $repoRoot "tools/login-helper/macos/dist/PicHarborLoginHelper-macos.zip"),
         (Join-Path $repoRoot "tools/login-helper/linux/dist/picharbor-login-helper")
     )
-    if ($LoginHelperDir -and (Test-Path $LoginHelperDir)) {
+    if ($LoginHelperDir) {
         $helperCandidates += @(
             (Join-Path $LoginHelperDir "picharbor-login-helper.exe"),
             (Join-Path $LoginHelperDir "PicHarborLoginHelper-macos.zip"),
@@ -129,6 +146,13 @@ foreach ($rid in $Rids) {
             New-Item -ItemType Directory -Force -Path $helperStage | Out-Null
             Copy-Item -Path $helperFile -Destination (Join-Path $helperStage (Split-Path -Leaf $helperFile)) -Force
             $foundHelper = $true
+        }
+    }
+    if ($LoginHelperDir) {
+        $stagedHelpers = @(Get-ChildItem -Path $helperStage -File | Select-Object -ExpandProperty Name)
+        $missingStaged = @($helperNames | Where-Object { $_ -notin $stagedHelpers })
+        if ($missingStaged.Count -gt 0) {
+            throw "Login helpers missing from bundle stage: $($missingStaged -join ', ')"
         }
     }
     if ($foundHelper) {

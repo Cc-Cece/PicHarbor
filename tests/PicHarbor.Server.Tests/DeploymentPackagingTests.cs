@@ -45,6 +45,9 @@ public sealed class DeploymentPackagingTests
         scriptText.ShouldContain("SHA256");
         scriptText.ShouldContain("bundle-wwwroot.zip");
         scriptText.ShouldContain("gallery-assets");
+        // Release publishes must fail loudly when a login helper is missing
+        // (alpha5 silently shipped without the macOS helper zip).
+        scriptText.ShouldContain("Login helpers missing");
 
         string workflowPath = Path.Combine(repoRoot, ".github", "workflows", "server-release.yml");
         File.Exists(workflowPath).ShouldBeTrue();
@@ -55,6 +58,15 @@ public sealed class DeploymentPackagingTests
         workflowText.ShouldContain(".dmg");
         workflowText.ShouldContain("codesign --verify");
         workflowText.ShouldContain("hdiutil attach");
+        workflowText.ShouldContain("if-no-files-found: error");
+        workflowText.ShouldContain("PicHarborLoginHelper-macos.zip");
+        workflowText.ShouldContain("/api/google-photos/login-helper");
+
+        string macHelperBuild = Path.Combine(repoRoot, "tools", "login-helper", "macos", "build.sh");
+        File.Exists(macHelperBuild).ShouldBeTrue();
+        string macHelperText = File.ReadAllText(macHelperBuild);
+        macHelperText.ShouldContain("PicHarborLoginHelper-macos.zip");
+        macHelperText.ShouldContain("ditto -c -k");
 
         string macAppScript = Path.Combine(repoRoot, "scripts", "package-macos-app.sh");
         File.Exists(macAppScript).ShouldBeTrue();
