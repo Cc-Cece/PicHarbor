@@ -74,6 +74,11 @@
     </form>
   </div>
 
+  <!-- SETUP WIZARD OVERLAY (First-Run & Re-Run) -->
+  <div class="login-overlay hidden" id="setupWizardOverlay" role="dialog" aria-modal="true">
+    <div class="wizard-card" id="setupWizardCard"></div>
+  </div>
+
   <!-- SERVER STOPPED OVERLAY -->
   <div class="login-overlay hidden" id="serverStoppedOverlay" role="alertdialog" aria-modal="true">
     <div class="login-card">
@@ -616,7 +621,10 @@
           <div class="card">
             <div class="card-head card-head-row">
               <span data-i18n="SettingsCardAbout"></span>
-              <button type="button" class="tool-btn" id="aboutCheckLatestBtn" data-i18n="BtnCheckLatestVersion"></button>
+              <div class="action-row">
+                <button type="button" class="tool-btn" id="aboutRerunWizardBtn" data-i18n="AboutBtnRerunWizard"></button>
+                <button type="button" class="tool-btn" id="aboutCheckLatestBtn" data-i18n="BtnCheckLatestVersion"></button>
+              </div>
             </div>
             <div class="card-body stack">
               <div class="muted small" data-i18n="AboutVersionText"></div>

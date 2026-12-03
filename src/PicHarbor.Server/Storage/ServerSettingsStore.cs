@@ -56,7 +56,8 @@ public sealed record ServerOnlySettings(
     List<PersistedApiToken>? ApiTokens = null,
     string? SkippedUpdateVersion = null,
     int? ListenPort = null,
-    string? BindMode = null);
+    string? BindMode = null,
+    bool? SetupCompleted = null);
 
 public sealed record PersistedServerSettings(
     string? PasswordHash = null,

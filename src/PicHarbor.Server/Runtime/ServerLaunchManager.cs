@@ -1,11 +1,14 @@
 using System.Diagnostics;
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using Microsoft.Win32;
+using PicHarbor.Server.Auth;
 using PicHarbor.Server.Configuration;
+using PicHarbor.Server.Storage;
 
 namespace PicHarbor.Server.Runtime;
 
@@ -375,6 +378,105 @@ public static class ServerLaunchManager
             return $"http://127.0.0.1:{record.Port}";
         }
         return record.Url.Replace("://0.0.0.0:", "://127.0.0.1:", StringComparison.Ordinal);
+    }
+
+    public const string PreProvisionPasswordEnvVar = "PICHARBOR_PASSWORD";
+
+    /// <summary>
+    /// Determines whether PicHarbor Server has completed initial setup.
+    /// Explicit <see cref="ServerOnlySettings.SetupCompleted"/> always wins; for legacy installs
+    /// or test/Docker configurations without that flag, having a valid password hash or preconfigured
+    /// library roots counts as initialized so existing users are never disrupted on upgrade.
+    /// </summary>
+    public static bool IsInitialized(ServerOptions options, PersistedServerSettings persisted)
+    {
+        bool? flag = persisted.ServerOnly?.SetupCompleted;
+        if (flag.HasValue)
+        {
+            return flag.Value;
+        }
+
+        return PasswordHasher.IsValidFormat(options.PasswordHash)
+            || PasswordHasher.IsValidFormat(persisted.PasswordHash)
+            || options.Libraries.Count > 0;
+    }
+
+    /// <summary>
+    /// If <c>PICHARBOR_PASSWORD</c> is set in the environment and no password has been persisted yet,
+    /// hashes and stores it in <paramref name="settingsStore"/> while preserving uninitialized wizard
+    /// state (so the wizard's password step is skipped automatically). Never overwrites an existing password.
+    /// </summary>
+    public static bool TryApplyEnvPasswordPreProvision(
+        ServerOptions options,
+        ServerSettingsStore settingsStore,
+        string? envPassword = null)
+    {
+        string? raw = envPassword ?? Environment.GetEnvironmentVariable(PreProvisionPasswordEnvVar);
+        if (string.IsNullOrWhiteSpace(raw) || raw.Length < ServerPasswordStore.MinimumPasswordLength)
+        {
+            return false;
+        }
+
+        PersistedServerSettings snap = settingsStore.Snapshot();
+        if (PasswordHasher.IsValidFormat(snap.PasswordHash) || PasswordHasher.IsValidFormat(options.PasswordHash))
+        {
+            return false;
+        }
+
+        bool wasInitialized = IsInitialized(options, snap);
+        string hash = PasswordHasher.Hash(raw);
+        settingsStore.Update(cur =>
+        {
+            if (PasswordHasher.IsValidFormat(cur.PasswordHash))
+            {
+                return cur;
+            }
+
+            ServerOnlySettings serverOnly = cur.ServerOnly ?? new ServerOnlySettings();
+            if (!wasInitialized && !serverOnly.SetupCompleted.HasValue)
+            {
+                serverOnly = serverOnly with { SetupCompleted = false };
+            }
+
+            return cur with { PasswordHash = hash, ServerOnly = serverOnly };
+        });
+        return true;
+    }
+
+    public static IReadOnlyList<string> GetLocalLanAddresses()
+    {
+        var addresses = new List<string>();
+        try
+        {
+            foreach (NetworkInterface ni in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (ni.OperationalStatus != OperationalStatus.Up
+                    || ni.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel)
+                {
+                    continue;
+                }
+
+                foreach (UnicastIPAddressInformation ua in ni.GetIPProperties().UnicastAddresses)
+                {
+                    if (ua.Address.AddressFamily != AddressFamily.InterNetwork || IPAddress.IsLoopback(ua.Address))
+                    {
+                        continue;
+                    }
+
+                    string ip = ua.Address.ToString();
+                    if (!ip.StartsWith("169.254.", StringComparison.Ordinal) && !addresses.Contains(ip, StringComparer.Ordinal))
+                    {
+                        addresses.Add(ip);
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // Best-effort LAN IP enumeration.
+        }
+
+        return addresses;
     }
 
     public static bool TryProbePortAvailable(int port, string bindMode, out string? error)

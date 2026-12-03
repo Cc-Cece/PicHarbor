@@ -76,6 +76,11 @@ if STATUS_LINE="$("$SERVER" --status "${PORT_ARGS[@]}" 2>/dev/null)"; then
   fi
   URL="${URL:-http://127.0.0.1:${PICHARBOR_PORT:-5080}/}"
   URL="${URL/0.0.0.0/127.0.0.1}"
+  # If initial setup wizard is not yet completed, open the wizard directly.
+  if [[ "$STATUS_LINE" == *"[setup-required]"* ]]; then
+    open "$URL" || true
+    exit 0
+  fi
   PID_TEXT=""
   if [[ "$STATUS_LINE" =~ PID[[:space:]]+([0-9]+) ]]; then
     PID_TEXT="PID: ${BASH_REMATCH[1]}"

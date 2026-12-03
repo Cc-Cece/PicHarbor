@@ -14,11 +14,14 @@ public sealed class WindowsTrayHost : IDisposable
     private const uint WM_DESTROY = 0x0002;
     private const uint WM_RBUTTONUP = 0x0205;
     private const uint WM_LBUTTONDBLCLK = 0x0203;
+    private const uint NIN_BALLOONUSERCLICK = 0x0405;
     private const uint NIM_ADD = 0x00000000;
     private const uint NIM_DELETE = 0x00000002;
     private const uint NIF_MESSAGE = 0x00000001;
     private const uint NIF_ICON = 0x00000002;
     private const uint NIF_TIP = 0x00000004;
+    private const uint NIF_INFO = 0x00000010;
+    private const uint NIIF_INFO = 0x00000001;
     private const uint MF_STRING = 0x00000000;
     private const uint TPM_BOTTOMALIGN = 0x0020;
     private const uint TPM_LEFTALIGN = 0x0000;
@@ -29,17 +32,19 @@ public sealed class WindowsTrayHost : IDisposable
     private readonly string url;
     private readonly Action onStop;
     private readonly Action? onRestart;
+    private readonly Func<bool>? isSetupIncomplete;
     private Thread? uiThread;
     private nint hwnd;
     private nint trayIconHandle;
     private bool ownsTrayIcon;
     private WndProcDelegate? wndProc;
 
-    public WindowsTrayHost(string url, Action onStop, Action? onRestart = null)
+    public WindowsTrayHost(string url, Action onStop, Action? onRestart = null, Func<bool>? isSetupIncomplete = null)
     {
         this.url = url;
         this.onStop = onStop;
         this.onRestart = onRestart;
+        this.isSetupIncomplete = isSetupIncomplete;
     }
 
     public void Start()
@@ -78,15 +83,19 @@ public sealed class WindowsTrayHost : IDisposable
             }
 
             trayIconHandle = ResolveAppIcon(out ownsTrayIcon);
+            bool needsSetup = isSetupIncomplete?.Invoke() == true;
             var nid = new NOTIFYICONDATA
             {
                 cbSize = (uint)Marshal.SizeOf<NOTIFYICONDATA>(),
                 hWnd = hwnd,
                 uID = 1,
-                uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP,
+                uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | (needsSetup ? NIF_INFO : 0u),
                 uCallbackMessage = WM_TRAY,
                 hIcon = trayIconHandle,
-                szTip = "PicHarbor Server"
+                szTip = needsSetup ? "PicHarbor Server（尚未完成设置）" : "PicHarbor Server",
+                szInfo = needsSetup ? "PicHarbor 尚未完成设置，点击打开设置向导" : "",
+                szInfoTitle = needsSetup ? "PicHarbor Server" : "",
+                dwInfoFlags = needsSetup ? NIIF_INFO : 0u
             };
             Shell_NotifyIcon(NIM_ADD, ref nid);
 
@@ -114,7 +123,7 @@ public sealed class WindowsTrayHost : IDisposable
         if (msg == WM_TRAY)
         {
             uint ev = (uint)lParam & 0xFFFF;
-            if (ev == WM_LBUTTONDBLCLK)
+            if (ev == WM_LBUTTONDBLCLK || ev == NIN_BALLOONUSERCLICK)
             {
                 ServerLaunchManager.TryOpenBrowser(url);
             }
@@ -163,13 +172,14 @@ public sealed class WindowsTrayHost : IDisposable
         return DefWindowProc(hWnd, msg, wParam, lParam);
     }
 
-    private static void ShowContextMenu(nint hWnd)
+    private void ShowContextMenu(nint hWnd)
     {
         nint menu = CreatePopupMenu();
         if (menu == nint.Zero) return;
         try
         {
-            AppendMenu(menu, MF_STRING, ID_OPEN, "打开管理页面");
+            bool needsSetup = isSetupIncomplete?.Invoke() == true;
+            AppendMenu(menu, MF_STRING, ID_OPEN, needsSetup ? "打开设置向导" : "打开管理页面");
             AppendMenu(menu, MF_STRING, ID_RESTART, "重启服务");
             AppendMenu(menu, MF_STRING, ID_STOP, "停止服务");
             GetCursorPos(out POINT pt);
@@ -256,6 +266,14 @@ public sealed class WindowsTrayHost : IDisposable
         public nint hIcon;
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
         public string szTip;
+        public uint dwState;
+        public uint dwStateMask;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)]
+        public string szInfo;
+        public uint uTimeoutOrVersion;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)]
+        public string szInfoTitle;
+        public uint dwInfoFlags;
     }
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern nint GetModuleHandle(string? lpModuleName);

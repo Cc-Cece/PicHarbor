@@ -30,19 +30,28 @@ public static class PicHarborServerApp
         builder.Configuration.GetSection(ServerOptions.SectionName).Bind(options);
         configureOptions?.Invoke(options);
 
+        // Apply env password pre-provisioning (PICHARBOR_PASSWORD) if no password is stored yet.
+        var settingsStore = new ServerSettingsStore(options);
+        ServerLaunchManager.TryApplyEnvPasswordPreProvision(options, settingsStore);
+        PersistedServerSettings persisted = settingsStore.Snapshot();
+        ServerOnlySettings? persistedServerOnly = persisted.ServerOnly;
+        bool initialized = ServerLaunchManager.IsInitialized(options, persisted);
+
         // Apply persisted network settings (ListenPort / BindMode) unless explicitly overridden by CLI or environment variable.
         ServerCliOptions parsedCli = ServerCliOptions.Parse(args);
         bool hasEnvPort = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable($"{ServerOptions.SectionName}__Port"));
         bool hasEnvBind = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable($"{ServerOptions.SectionName}__BindMode"));
-        var settingsStore = new ServerSettingsStore(options);
-        PersistedServerSettings persisted = settingsStore.Snapshot();
-        ServerOnlySettings? persistedServerOnly = persisted.ServerOnly;
         if (!parsedCli.PortOverride.HasValue && !hasEnvPort
             && persistedServerOnly?.ListenPort is >= 1 and <= 65535)
         {
             options.Port = persistedServerOnly.ListenPort.Value;
         }
-        if (string.IsNullOrWhiteSpace(parsedCli.BindOverride) && !hasEnvBind
+        if (!initialized)
+        {
+            // Uninitialized server unconditionally listens on 0.0.0.0 so the setup wizard can be reached from LAN or localhost.
+            options.BindMode = ServerOptions.ModeServer;
+        }
+        else if (string.IsNullOrWhiteSpace(parsedCli.BindOverride) && !hasEnvBind
             && !string.IsNullOrWhiteSpace(persistedServerOnly?.BindMode)
             && (persistedServerOnly.BindMode.Equals(ServerOptions.ModeLocal, StringComparison.OrdinalIgnoreCase)
                 || persistedServerOnly.BindMode.Equals(ServerOptions.ModeServer, StringComparison.OrdinalIgnoreCase)))
@@ -50,7 +59,10 @@ public static class PicHarborServerApp
             options.BindMode = persistedServerOnly.BindMode.ToLowerInvariant();
         }
 
-        ValidateOptions(options, persisted.PasswordHash);
+        if (initialized)
+        {
+            ValidateOptions(options, persisted.PasswordHash);
+        }
         EmbeddedBundleExtractor.EnsureExtracted(options.ResolveDataDir());
 
         string[] urls = overrideUrls is { Length: > 0 }
@@ -158,6 +170,7 @@ public static class PicHarborServerApp
         }
 
         app.MapAuthEndpoints();
+        app.MapWizardEndpoints();
         app.MapSettingsEndpoints();
         app.MapDeviceEndpoints();
         app.MapDeviceIdentityEndpoints();

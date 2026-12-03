@@ -1,5 +1,6 @@
 using PicHarbor.Server.Auth;
 using PicHarbor.Server.Configuration;
+using PicHarbor.Server.Runtime;
 using PicHarbor.Server.Storage;
 
 namespace PicHarbor.Server.Endpoints;
@@ -23,14 +24,18 @@ public static class AuthEndpoints
             }));
 
         endpoints.MapGet("/api/auth/status", (
+            ServerOptions options,
+            ServerSettingsStore settingsStore,
             ServerPasswordStore passwordStore,
             SessionStore sessions,
             HttpContext context) =>
         {
             string? token = context.Request.Cookies[SessionStore.CookieName];
             bool authenticated = sessions.TryValidate(token, out _);
+            bool initialized = ServerLaunchManager.IsInitialized(options, settingsStore.Snapshot());
             return Results.Ok(new
             {
+                initialized,
                 setupRequired = passwordStore.IsSetupRequired,
                 authenticated
             });
@@ -39,12 +44,14 @@ public static class AuthEndpoints
         endpoints.MapPost("/api/auth/setup", (
             SetupPasswordRequest? body,
             ServerOptions options,
+            ServerSettingsStore settingsStore,
             ServerPasswordStore passwordStore,
             ISetupOriginChecker originChecker,
             SessionStore sessions,
             HttpContext context) =>
         {
-            if (options.IsWideBind || !originChecker.IsLoopback(context))
+            bool isUninitialized = !ServerLaunchManager.IsInitialized(options, settingsStore.Snapshot());
+            if ((options.IsWideBind && !isUninitialized) || !originChecker.IsLoopback(context))
             {
                 return ApiError.Result(
                     StatusCodes.Status403Forbidden,
@@ -170,7 +177,7 @@ public static class AuthEndpoints
         return endpoints;
     }
 
-    private static SessionInfo IssueSessionCookie(SessionStore sessions, HttpContext context)
+    internal static SessionInfo IssueSessionCookie(SessionStore sessions, HttpContext context)
     {
         SessionInfo session = sessions.Create();
         context.Response.Cookies.Append(SessionStore.CookieName, session.Token, new CookieOptions

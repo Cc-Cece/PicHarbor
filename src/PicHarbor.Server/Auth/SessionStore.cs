@@ -91,6 +91,27 @@ public sealed class SessionStore
         PruneAndSave();
     }
 
+    public void RevokeAllExcept(string? keepToken)
+    {
+        string? keepHash = string.IsNullOrWhiteSpace(keepToken) ? null : HashToken(keepToken);
+        bool changed = false;
+        foreach (string hash in sessionsByHash.Keys)
+        {
+            if (keepHash is null || !string.Equals(hash, keepHash, StringComparison.Ordinal))
+            {
+                if (sessionsByHash.TryRemove(hash, out _))
+                {
+                    changed = true;
+                }
+            }
+        }
+
+        if (changed)
+        {
+            PruneAndSave();
+        }
+    }
+
     public static string HashToken(string token) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token))).ToLowerInvariant();
 

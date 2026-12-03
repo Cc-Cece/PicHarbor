@@ -7,6 +7,7 @@ import { initTaskDock } from "./components/task-dock.js";
 import { createLoadingOverlay } from "./components/loading-indicator.js";
 import { clearAllGalleryCache } from "./components/gallery-cache.js";
 import { initPwaInstallGuide } from "./components/pwa-install.js";
+import { openSetupWizard } from "./components/setup-wizard.js";
 import { hideVaultUnlockOverlay, initVaultController, refreshVaultStatus } from "./components/vault-overlay.js";
 import { initBackupView } from "./views/backup-view.js";
 import { initGalleryView } from "./views/gallery-view.js";
@@ -314,6 +315,18 @@ async function boot() {
   renderThemeButton();
 
   const status = await authApi.status();
+  if (status.initialized === false) {
+    document.getElementById("loginOverlay")?.classList.add("hidden");
+    await openSetupWizard({
+      mode: "first-run",
+      onComplete: async () => {
+        store.setAuthState({ authenticated: true, setupRequired: false });
+        await bootstrapAuthenticatedData();
+      }
+    });
+    return;
+  }
+
   store.setAuthState(status);
   if (status.authenticated) {
     await bootstrapAuthenticatedData();

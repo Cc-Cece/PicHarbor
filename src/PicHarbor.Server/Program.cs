@@ -5,6 +5,7 @@ using PicHarbor.Server;
 using PicHarbor.Server.Auth;
 using PicHarbor.Server.Configuration;
 using PicHarbor.Server.Runtime;
+using PicHarbor.Server.Storage;
 
 if (PasswordHashCli.IsRequested(args))
 {
@@ -35,7 +36,10 @@ if (cli.StatusRequested)
         return 1;
     }
 
-    Console.WriteLine($"PicHarbor.Server is running (PID {running.Pid}, version {running.Version}, URL {running.Url}, started {running.StartedAtUtc:O}).");
+    var statusSettingsStore = new ServerSettingsStore(previewOptions);
+    bool statusInitialized = ServerLaunchManager.IsInitialized(previewOptions, statusSettingsStore.Snapshot());
+    string setupSuffix = statusInitialized ? "" : " [setup-required]";
+    Console.WriteLine($"PicHarbor.Server is running (PID {running.Pid}, version {running.Version}, URL {running.Url}, started {running.StartedAtUtc:O}).{setupSuffix}");
     return 0;
 }
 
@@ -163,7 +167,18 @@ app.Lifetime.ApplicationStarted.Register(() =>
         silentMode: silentMode,
         executablePath: Environment.ProcessPath,
         launchArgs: args);
+    ServerSettingsStore settingsStore = app.Services.GetRequiredService<ServerSettingsStore>();
+    bool isInitialized = ServerLaunchManager.IsInitialized(options, settingsStore.Snapshot());
     Console.WriteLine($"[{DateTimeOffset.Now:O}] PicHarbor.Server ({options.BindMode}, {(silentMode ? "silent" : "console")}) listening on {listenUrl}");
+    if (!isInitialized)
+    {
+        IReadOnlyList<string> lanIps = ServerLaunchManager.GetLocalLanAddresses();
+        Console.WriteLine($"[{DateTimeOffset.Now:O}] PicHarbor.Server 尚未完成初始设置，请打开设置向导: {browserUrl}");
+        foreach (string ip in lanIps)
+        {
+            Console.WriteLine($"[{DateTimeOffset.Now:O}]   局域网向导地址: http://{ip}:{options.Port}/");
+        }
+    }
     if (!string.IsNullOrWhiteSpace(cli.UpdatedFromVersion))
     {
         Console.WriteLine($"[{DateTimeOffset.Now:O}] Silently updated from {cli.UpdatedFromVersion} to {ServerLaunchManager.GetCurrentVersionString()}");
@@ -200,7 +215,8 @@ app.Lifetime.ApplicationStarted.Register(() =>
                     });
                 }
                 app.Lifetime.StopApplication();
-            });
+            },
+            isSetupIncomplete: () => !ServerLaunchManager.IsInitialized(options, settingsStore.Snapshot()));
         trayHost.Start();
     }
 

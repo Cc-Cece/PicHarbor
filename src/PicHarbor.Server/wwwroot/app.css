@@ -2708,6 +2708,74 @@ details.pcl-expander > .expander-body {
   font-size: 13px;
 }
 
+.wizard-card {
+  width: min(560px, calc(100vw - 24px));
+  max-height: calc(100vh - 32px);
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.28);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.wizard-steps {
+  display: flex;
+  gap: 6px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border-soft);
+  background: var(--toolbar-bg);
+  flex-wrap: wrap;
+}
+
+.wizard-step-pill {
+  font-size: 12px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  color: var(--muted);
+  background: var(--control-bg);
+}
+
+.wizard-step-pill.active {
+  color: #ffffff;
+  background: var(--blue);
+  font-weight: 600;
+}
+
+.wizard-step-pill.done {
+  color: #15803d;
+  background: rgba(21, 128, 61, 0.12);
+}
+
+.wizard-body {
+  padding: 16px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.wizard-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--border-soft);
+  background: var(--toolbar-bg);
+}
+
+.wizard-collapsed-box {
+  padding: 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--toolbar-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 @media (max-width: 768px) {
   .tb-tabs,
   .tb-right {

@@ -317,6 +317,13 @@ export const serverApi = {
   stopServer: () => apiFetch("/api/server/stop", { method: "POST" })
 };
 
+export const wizardApi = {
+  status: () => apiFetch("/api/wizard/status"),
+  probeArchive: (path) => apiFetch("/api/wizard/probe-archive", { method: "POST", body: { path } }),
+  verifyPassword: (currentPassword) => apiFetch("/api/wizard/verify-password", { method: "POST", body: { currentPassword } }),
+  apply: (payload) => apiFetch("/api/wizard/apply", { method: "POST", body: payload })
+};
+
 export const deviceIdentityApi = {
   list: (libraryId) => apiFetch(`/api/libraries/${encodeURIComponent(libraryId)}/devices/identities`),
   verify: (payload) => apiFetch("/api/devices/identity/verify", { method: "POST", body: payload }),

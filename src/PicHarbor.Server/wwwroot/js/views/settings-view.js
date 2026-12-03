@@ -7,6 +7,7 @@ import { showToast } from "../components/modal-stack.js";
 import { createLoadingOverlay } from "../components/loading-indicator.js";
 import { createRemoteMoreController } from "../components/remote-more.js";
 import { createServerUpdateController } from "../components/server-update-card.js";
+import { openSetupWizard } from "../components/setup-wizard.js";
 import { initServerSettingsPanel } from "./server-settings-panel.js";
 import {
   getVaultStatus,
@@ -959,6 +960,19 @@ export function initSettingsView() {
         },
         (err) => setInlineStatus(toolSyncFoldersStatus, err.message || tError(err.code), "err")
       );
+    });
+  }
+
+  const aboutRerunWizardBtn = document.getElementById("aboutRerunWizardBtn");
+  if (aboutRerunWizardBtn) {
+    aboutRerunWizardBtn.addEventListener("click", () => {
+      openSetupWizard({
+        mode: "rerun",
+        onComplete: async () => {
+          await store.loadSettings();
+          await serverPanel.reload();
+        }
+      });
     });
   }
 
