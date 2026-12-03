@@ -30,7 +30,27 @@ public static class PicHarborServerApp
         builder.Configuration.GetSection(ServerOptions.SectionName).Bind(options);
         configureOptions?.Invoke(options);
 
-        ValidateOptions(options);
+        // Apply persisted network settings (ListenPort / BindMode) unless explicitly overridden by CLI or environment variable.
+        ServerCliOptions parsedCli = ServerCliOptions.Parse(args);
+        bool hasEnvPort = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable($"{ServerOptions.SectionName}__Port"));
+        bool hasEnvBind = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable($"{ServerOptions.SectionName}__BindMode"));
+        var settingsStore = new ServerSettingsStore(options);
+        PersistedServerSettings persisted = settingsStore.Snapshot();
+        ServerOnlySettings? persistedServerOnly = persisted.ServerOnly;
+        if (!parsedCli.PortOverride.HasValue && !hasEnvPort
+            && persistedServerOnly?.ListenPort is >= 1 and <= 65535)
+        {
+            options.Port = persistedServerOnly.ListenPort.Value;
+        }
+        if (string.IsNullOrWhiteSpace(parsedCli.BindOverride) && !hasEnvBind
+            && !string.IsNullOrWhiteSpace(persistedServerOnly?.BindMode)
+            && (persistedServerOnly.BindMode.Equals(ServerOptions.ModeLocal, StringComparison.OrdinalIgnoreCase)
+                || persistedServerOnly.BindMode.Equals(ServerOptions.ModeServer, StringComparison.OrdinalIgnoreCase)))
+        {
+            options.BindMode = persistedServerOnly.BindMode.ToLowerInvariant();
+        }
+
+        ValidateOptions(options, persisted.PasswordHash);
         EmbeddedBundleExtractor.EnsureExtracted(options.ResolveDataDir());
 
         string[] urls = overrideUrls is { Length: > 0 }
@@ -39,7 +59,7 @@ public static class PicHarborServerApp
         builder.WebHost.UseUrls(urls);
 
         builder.Services.AddSingleton(options);
-        builder.Services.AddSingleton<ServerSettingsStore>();
+        builder.Services.AddSingleton(settingsStore);
         builder.Services.AddSingleton(new ServerUpdateEnvironment(StartupArgs: args));
         builder.Services.AddSingleton<ServerSelfUpdateService>();
         builder.Services.AddHostedService<ServerUpdateStartupHostedService>();
@@ -190,9 +210,11 @@ public static class PicHarborServerApp
         return app;
     }
 
-    public static void ValidateOptions(ServerOptions options)
+    public static void ValidateOptions(ServerOptions options, string? persistedPasswordHash = null)
     {
-        if (options.IsWideBind && !PasswordHasher.IsValidFormat(options.PasswordHash))
+        bool hasPassword = PasswordHasher.IsValidFormat(options.PasswordHash)
+            || PasswordHasher.IsValidFormat(persistedPasswordHash);
+        if (options.IsWideBind && !hasPassword)
         {
             throw new InvalidOperationException(
                 "Refusing to start in server mode (0.0.0.0 bind) without a valid PicHarbor:PasswordHash configured.");

@@ -1,7 +1,7 @@
 import { libraryApi, runCommand, serverApi } from "../api.js";
 import { openFolderBrowserModal } from "../components/folder-browser-modal.js";
 import { scheduleInlineLoading } from "../components/loading-indicator.js";
-import { showToast } from "../components/modal-stack.js";
+import { pushModal, showToast } from "../components/modal-stack.js";
 import { t, tError } from "../i18n.js";
 import { store } from "../shell-store.js";
 
@@ -46,9 +46,114 @@ export function initServerSettingsPanel() {
     }
   }
 
+  function resolveTargetUrl(port, bindMode) {
+    const proto = window.location.protocol === "https:" ? "https:" : "http:";
+    const host = window.location.hostname || "127.0.0.1";
+    const isLocalHost = host === "127.0.0.1" || host === "localhost" || host === "::1";
+    const targetHost = bindMode === "local" && !isLocalHost ? "127.0.0.1" : host;
+    return `${proto}//${targetHost}:${port}/`;
+  }
+
+  function showRestartRedirectModal(newUrl) {
+    const body = document.createElement("div");
+    body.className = "stack";
+    const msg = document.createElement("div");
+    msg.textContent = t("ServerNetworkRestartingBody", newUrl);
+    const urlLine = document.createElement("div");
+    urlLine.className = "mono";
+    urlLine.style.wordBreak = "break-all";
+    urlLine.textContent = newUrl;
+    body.append(msg, urlLine);
+
+    const openLink = document.createElement("a");
+    openLink.className = "tool-btn primary";
+    openLink.id = "srvNetworkNewUrlLink";
+    openLink.href = newUrl;
+    openLink.textContent = t("ServerNetworkOpenNewUrl");
+
+    pushModal({
+      id: "server-network-restarting",
+      title: t("ServerNetworkRestartingTitle"),
+      body,
+      footer: [openLink]
+    });
+  }
+
   function render() {
     if (!current) return;
     container.innerHTML = "";
+
+    // 0. Network & Listening (Port & BindMode)
+    const netCard = document.createElement("div");
+    netCard.className = "card";
+    netCard.id = "srvNetworkCard";
+    const effectivePort = Number(current.savedPort ?? current.port ?? 5080);
+    const effectiveBind = (current.savedBindMode || current.bindMode || "local") === "server" ? "server" : "local";
+    const hasCliOverride = Boolean(current.cliPortOverride || current.cliBindOverride);
+    netCard.innerHTML = `
+      <div class="card-head card-head-row">
+        <span style="display:inline-flex;align-items:center;gap:6px;">
+          <svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-globe"></use></svg>
+          <span>${escapeHtml(t("ServerCardNetwork"))}</span>
+        </span>
+      </div>
+      <div class="card-body stack">
+        <div class="form-row">
+          <label for="srvNetworkPort">${escapeHtml(t("ServerNetworkPortLabel"))}</label>
+          <input id="srvNetworkPort" type="number" min="1" max="65535" class="field-input mono" style="width:120px" value="${effectivePort}" />
+        </div>
+        <div class="form-row">
+          <label for="srvNetworkBindMode">${escapeHtml(t("ServerNetworkBindLabel"))}</label>
+          <select id="srvNetworkBindMode" class="field-select">
+            <option value="local" ${effectiveBind === "local" ? "selected" : ""}>${escapeHtml(t("ServerNetworkBindLocal"))}</option>
+            <option value="server" ${effectiveBind === "server" ? "selected" : ""}>${escapeHtml(t("ServerNetworkBindLan"))}</option>
+          </select>
+        </div>
+        <div class="muted small" id="srvNetworkLanHint">${escapeHtml(t("ServerNetworkLanHint"))}</div>
+        ${hasCliOverride ? `<div class="inline-status info" id="srvNetworkCliHint">${escapeHtml(t("ServerNetworkCliOverrideHint", String(current.port ?? effectivePort)))}</div>` : ""}
+        <div class="inline-status hidden" id="srvNetworkStatus"></div>
+        <div class="action-row">
+          <button type="button" class="tool-btn primary" id="srvNetworkSaveRestartBtn">${escapeHtml(t("ServerNetworkSaveRestartBtn"))}</button>
+        </div>
+      </div>
+    `;
+    const portInput = netCard.querySelector("#srvNetworkPort");
+    const bindSelect = netCard.querySelector("#srvNetworkBindMode");
+    const netStatus = netCard.querySelector("#srvNetworkStatus");
+    netCard.querySelector("#srvNetworkSaveRestartBtn").addEventListener("click", (e) => {
+      netStatus.className = "inline-status hidden";
+      netStatus.textContent = "";
+      const port = Number(portInput.value);
+      const bindMode = bindSelect.value === "server" ? "server" : "local";
+      if (!Number.isInteger(port) || port < 1 || port > 65535) {
+        netStatus.className = "inline-status err";
+        netStatus.textContent = t("ServerNetworkInvalidPort");
+        return;
+      }
+      runCommand(
+        e.currentTarget,
+        async () => {
+          const res = await serverApi.updateNetwork({ port, bindMode, restart: true });
+          current.savedPort = res.port;
+          current.savedBindMode = res.bindMode;
+          const newUrl = resolveTargetUrl(res.port, res.bindMode);
+          if (res.restarting) {
+            showRestartRedirectModal(newUrl);
+          } else {
+            netStatus.className = "inline-status ok";
+            netStatus.textContent = t("ServerNetworkSavedNoRestart", newUrl);
+            showToast(t("ToastSaved"), "ok");
+          }
+        },
+        (err) => {
+          const text = err.code && err.code !== "UNKNOWN" ? tError(err.code) : (err.message || tError("UNKNOWN"));
+          netStatus.className = "inline-status err";
+          netStatus.textContent = text;
+          showToast(text, "err");
+        }
+      );
+    });
+    container.appendChild(netCard);
 
     // 1. Single Unlock Duration
     const unlockCard = document.createElement("div");

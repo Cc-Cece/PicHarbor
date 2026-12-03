@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -375,7 +377,42 @@ public static class ServerLaunchManager
         return record.Url.Replace("://0.0.0.0:", "://127.0.0.1:", StringComparison.Ordinal);
     }
 
-    public static IReadOnlyList<string> BuildRestartLaunchArgs(PidRecord? existing, string dataDir, string[]? fallbackArgs = null)
+    public static bool TryProbePortAvailable(int port, string bindMode, out string? error)
+    {
+        if (port is < 1 or > 65535)
+        {
+            error = "Port must be between 1 and 65535.";
+            return false;
+        }
+
+        IPAddress addr = string.Equals(bindMode, ServerOptions.ModeServer, StringComparison.OrdinalIgnoreCase)
+            ? IPAddress.Any
+            : IPAddress.Loopback;
+        try
+        {
+            using var listener = new TcpListener(addr, port);
+            listener.Start();
+            listener.Stop();
+            error = null;
+            return true;
+        }
+        catch (SocketException ex)
+        {
+            error = $"Port {port} is already in use ({ex.SocketErrorCode}).";
+            return false;
+        }
+        catch (Exception ex)
+        {
+            error = $"Port {port} cannot be bound: {ex.Message}";
+            return false;
+        }
+    }
+
+    public static IReadOnlyList<string> BuildRestartLaunchArgs(
+        PidRecord? existing,
+        string dataDir,
+        string[]? fallbackArgs = null,
+        bool stripNetworkOverrides = false)
     {
         var result = new List<string>();
         string[] source = existing?.LaunchArgs is { Length: > 0 }
@@ -400,6 +437,21 @@ public static class ServerLaunchManager
                 continue;
             }
 
+            if (stripNetworkOverrides)
+            {
+                if (a.Equals("--port", StringComparison.OrdinalIgnoreCase)
+                    || a.Equals("--bind", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (i + 1 < source.Length) i++;
+                    continue;
+                }
+                if (a.StartsWith("--port=", StringComparison.OrdinalIgnoreCase)
+                    || a.StartsWith("--bind=", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+            }
+
             if (a.Equals("--port", StringComparison.OrdinalIgnoreCase) || a.StartsWith("--port=", StringComparison.OrdinalIgnoreCase))
                 hasPort = true;
             else if (a.Equals("--bind", StringComparison.OrdinalIgnoreCase) || a.StartsWith("--bind=", StringComparison.OrdinalIgnoreCase))
@@ -414,13 +466,13 @@ public static class ServerLaunchManager
             result.Add(a);
         }
 
-        if (!hasPort && existing is { Port: > 0 })
+        if (!stripNetworkOverrides && !hasPort && existing is { Port: > 0 })
         {
             result.Add("--port");
             result.Add(existing.Port.ToString());
         }
 
-        if (!hasBind && !string.IsNullOrWhiteSpace(existing?.BindMode))
+        if (!stripNetworkOverrides && !hasBind && !string.IsNullOrWhiteSpace(existing?.BindMode))
         {
             result.Add("--bind");
             result.Add(existing.BindMode);

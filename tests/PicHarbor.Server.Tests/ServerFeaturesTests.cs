@@ -1,6 +1,9 @@
 using Xunit;
 using System.Net;
+using System.Net.Http.Json;
+using System.Net.Sockets;
 using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using PicHarbor.Core.Device;
@@ -181,5 +184,118 @@ public sealed class ServerFeaturesTests
 
         Task completed = await Task.WhenAny(stoppingTriggered.Task, Task.Delay(TimeSpan.FromSeconds(5), ct));
         Assert.Same(stoppingTriggered.Task, completed);
+    }
+
+    [Fact]
+    public void NetworkSettings_PriorityCliOverPersistedOverDefault_AndDoesNotWriteBack()
+    {
+        string dataDir = Path.Combine(Path.GetTempPath(), "picharbor-net-prio-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dataDir);
+        try
+        {
+            var seedStore = new ServerSettingsStore(new ServerOptions { DataDir = dataDir });
+            seedStore.Update(s => s with { PasswordHash = PasswordHasher.Hash("lan-pass-1234", iterations: 10_000) });
+            seedStore.UpdateServerOnly(s => s with { ListenPort = 6095, BindMode = ServerOptions.ModeServer });
+
+            // 1. Persisted settings apply when no CLI override is given
+            WebApplication appFromSettings = PicHarborServerApp.Build(
+                ["--data-dir", dataDir],
+                configureOptions: opts => ServerCliOptions.Parse(["--data-dir", dataDir]).ApplyRuntimeOverrides(opts),
+                overrideUrls: ["http://127.0.0.1:0"]);
+            ServerOptions opts1 = appFromSettings.Services.GetRequiredService<ServerOptions>();
+            Assert.Equal(6095, opts1.Port);
+            Assert.Equal(ServerOptions.ModeServer, opts1.BindMode);
+
+            // 2. CLI --port / --bind overrides persisted settings without writing back
+            string[] cliArgs = ["--data-dir", dataDir, "--port", "6099", "--bind", "local"];
+            WebApplication appFromCli = PicHarborServerApp.Build(
+                cliArgs,
+                configureOptions: opts => ServerCliOptions.Parse(cliArgs).ApplyRuntimeOverrides(opts),
+                overrideUrls: ["http://127.0.0.1:0"]);
+            ServerOptions opts2 = appFromCli.Services.GetRequiredService<ServerOptions>();
+            Assert.Equal(6099, opts2.Port);
+            Assert.Equal(ServerOptions.ModeLocal, opts2.BindMode);
+
+            // Persisted values remain untouched
+            ServerOnlySettings? after = new ServerSettingsStore(new ServerOptions { DataDir = dataDir }).Snapshot().ServerOnly;
+            Assert.Equal(6095, after?.ListenPort);
+            Assert.Equal(ServerOptions.ModeServer, after?.BindMode);
+
+            // 3. BuildRestartLaunchArgs with stripNetworkOverrides drops old --port / --bind
+            var rec = new PidRecord(1234, "http://127.0.0.1:6099", DateTimeOffset.UtcNow, "2.8.0", 6099, "local", dataDir, true, null, cliArgs);
+            IReadOnlyList<string> stripped = ServerLaunchManager.BuildRestartLaunchArgs(rec, dataDir, cliArgs, stripNetworkOverrides: true);
+            Assert.DoesNotContain("--port", stripped);
+            Assert.DoesNotContain("--bind", stripped);
+            Assert.Contains("--data-dir", stripped);
+        }
+        finally
+        {
+            try { Directory.Delete(dataDir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public async Task NetworkEndpoint_ValidatesRangePortConflictPersistsAndTriggersRestart()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        var restartTriggered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using ServerTestHost host = await ServerTestHost.StartAsync(
+            ct,
+            configureServices: services =>
+            {
+                services.AddSingleton(new ServerUpdateEnvironment(
+                    EnableStartupAutoCheck: false,
+                    ShutdownTrigger: () => restartTriggered.TrySetResult()));
+            });
+        using HttpClient client = host.CreateClient(out _);
+
+        // Unauthenticated rejected
+        HttpResponseMessage unauth = await client.PostAsJsonAsync("/api/server/network", new { port = 6100, bindMode = "local" }, ct);
+        Assert.Equal(HttpStatusCode.Unauthorized, unauth.StatusCode);
+
+        // Authenticate
+        Assert.Equal(HttpStatusCode.OK, (await host.LoginAsync(client, ServerTestHost.TestPassword, ct)).StatusCode);
+
+        // Invalid port range rejected
+        HttpResponseMessage badPort = await client.PostAsJsonAsync("/api/server/network", new { port = 70000, bindMode = "local" }, ct);
+        Assert.Equal(HttpStatusCode.BadRequest, badPort.StatusCode);
+
+        // Occupied port rejected with 409 PORT_IN_USE and NOT saved
+        using var blocker = new TcpListener(IPAddress.Loopback, 0);
+        blocker.Start();
+        int occupiedPort = ((IPEndPoint)blocker.LocalEndpoint).Port;
+
+        HttpResponseMessage busyResp = await client.PostAsJsonAsync("/api/server/network", new { port = occupiedPort, bindMode = "local" }, ct);
+        Assert.Equal(HttpStatusCode.Conflict, busyResp.StatusCode);
+        using (JsonDocument errDoc = JsonDocument.Parse(await busyResp.Content.ReadAsStringAsync(ct)))
+        {
+            Assert.Equal("PORT_IN_USE", errDoc.RootElement.GetProperty("error").GetProperty("code").GetString());
+        }
+        ServerSettingsStore store = host.Services.GetRequiredService<ServerSettingsStore>();
+        Assert.NotEqual(occupiedPort, store.Snapshot().ServerOnly?.ListenPort);
+
+        blocker.Stop();
+
+        // Free port + LAN mode succeeds, persists, and triggers restart
+        using var freeProbe = new TcpListener(IPAddress.Loopback, 0);
+        freeProbe.Start();
+        int freePort = ((IPEndPoint)freeProbe.LocalEndpoint).Port;
+        freeProbe.Stop();
+
+        HttpResponseMessage okResp = await client.PostAsJsonAsync("/api/server/network", new { port = freePort, bindMode = "server", restart = true }, ct);
+        Assert.Equal(HttpStatusCode.OK, okResp.StatusCode);
+        using (JsonDocument okDoc = JsonDocument.Parse(await okResp.Content.ReadAsStringAsync(ct)))
+        {
+            Assert.True(okDoc.RootElement.GetProperty("ok").GetBoolean());
+            Assert.Equal(freePort, okDoc.RootElement.GetProperty("port").GetInt32());
+            Assert.Equal("server", okDoc.RootElement.GetProperty("bindMode").GetString());
+            Assert.True(okDoc.RootElement.GetProperty("restarting").GetBoolean());
+        }
+
+        Assert.Equal(freePort, store.Snapshot().ServerOnly?.ListenPort);
+        Assert.Equal("server", store.Snapshot().ServerOnly?.BindMode);
+
+        Task done = await Task.WhenAny(restartTriggered.Task, Task.Delay(TimeSpan.FromSeconds(5), ct));
+        Assert.Same(restartTriggered.Task, done);
     }
 }

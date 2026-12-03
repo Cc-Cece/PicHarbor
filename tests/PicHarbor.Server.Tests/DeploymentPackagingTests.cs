@@ -136,6 +136,8 @@ public sealed class DeploymentPackagingTests
         macAppText.ShouldContain("取消");
         macAppText.ShouldContain("--restart");
         macAppText.ShouldContain("--stop");
+        macAppText.ShouldContain("PORT_ARGS");
+        macAppText.ShouldNotContain("PORT=\"${PICHARBOR_PORT:-5080}\"");
         macAppText.ShouldContain("hdiutil create");
         macAppText.ShouldContain("/Applications");
         // LaunchServices on macOS 15 rejects bundles without

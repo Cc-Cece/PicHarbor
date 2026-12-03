@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Net.Sockets;
+using Microsoft.AspNetCore.Connections;
 using PicHarbor.Server;
 using PicHarbor.Server.Auth;
 using PicHarbor.Server.Configuration;
@@ -218,6 +220,13 @@ try
 {
     app.Run();
 }
+catch (Exception ex) when (IsAddressInUseException(ex))
+{
+    string msg = $"PicHarbor.Server 无法启动：端口 {options.Port} ({options.ResolveBindHost()}) 已被占用。请在「设置 → 服务器 → 网络与监听」中更换端口，或使用 --port <端口> 启动。";
+    Console.Error.WriteLine($"[{DateTimeOffset.Now:O}] {msg}");
+    NotifyPortInUseIfHeaded(msg, isHeaded, silentMode);
+    return 2;
+}
 finally
 {
     trayHost?.Dispose();
@@ -226,3 +235,54 @@ finally
 }
 
 return 0;
+
+static bool IsAddressInUseException(Exception? ex)
+{
+    for (Exception? cur = ex; cur is not null; cur = cur.InnerException)
+    {
+        if (cur is AddressInUseException)
+        {
+            return true;
+        }
+        if (cur is SocketException { SocketErrorCode: SocketError.AddressAlreadyInUse })
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void NotifyPortInUseIfHeaded(string message, bool isHeaded, bool silentMode)
+{
+    if (!isHeaded) return;
+    try
+    {
+        if (OperatingSystem.IsMacOS())
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = "osascript",
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            psi.ArgumentList.Add("-e");
+            psi.ArgumentList.Add("on run argv\ndisplay alert \"PicHarbor Server 启动失败\" message (item 1 of argv) as critical\nend run");
+            psi.ArgumentList.Add(message);
+            using Process? p = Process.Start(psi);
+            p?.WaitForExit(15_000);
+        }
+        else if (OperatingSystem.IsWindows() && silentMode && !Console.IsInputRedirected)
+        {
+            if (ServerInstanceMenu.EnsureConsoleAttached())
+            {
+                Console.WriteLine(message);
+                Console.WriteLine("按回车键退出...");
+                Console.ReadLine();
+            }
+        }
+    }
+    catch
+    {
+        // Best-effort user notification; error is already written to log/stderr.
+    }
+}

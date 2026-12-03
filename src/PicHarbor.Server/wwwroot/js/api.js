@@ -313,6 +313,7 @@ export const serverApi = {
   downloadUpdate: () => apiFetch("/api/server/update/download", { method: "POST" }),
   installUpdate: () => apiFetch("/api/server/update/install", { method: "POST" }),
   skipUpdate: (version) => apiFetch("/api/server/update/skip", { method: "POST", body: { version } }),
+  updateNetwork: (payload) => apiFetch("/api/server/network", { method: "POST", body: payload }),
   stopServer: () => apiFetch("/api/server/stop", { method: "POST" })
 };
 

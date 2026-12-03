@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using PicHarbor.Server.Auth;
 using PicHarbor.Server.Configuration;
 using PicHarbor.Server.Runtime;
@@ -11,12 +12,24 @@ public static class ServerFeaturesEndpoints
 {
     public static void MapServerFeaturesEndpoints(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/api/server/settings", (ServerSettingsStore settingsStore) =>
+        app.MapGet("/api/server/settings", (
+            ServerOptions options,
+            ServerSettingsStore settingsStore,
+            ServerPasswordStore passwordStore,
+            ServerUpdateEnvironment updateEnv) =>
         {
             ServerOnlySettings s = settingsStore.Snapshot().ServerOnly ?? new ServerOnlySettings();
             AutostartStatus auto = ServerLaunchManager.GetAutostartStatus(s.AutostartEnabled);
+            ServerCliOptions cli = ServerCliOptions.Parse(updateEnv.StartupArgs ?? []);
             return Results.Ok(new
             {
+                port = options.Port,
+                bindMode = options.BindMode,
+                savedPort = s.ListenPort ?? 5080,
+                savedBindMode = string.IsNullOrWhiteSpace(s.BindMode) ? ServerOptions.ModeLocal : s.BindMode,
+                cliPortOverride = cli.PortOverride,
+                cliBindOverride = cli.BindOverride,
+                hasPassword = !passwordStore.IsSetupRequired,
                 defaultUnlockDurationMinutes = s.DefaultUnlockDurationMinutes,
                 autoBackupEnabledByDevice = s.AutoBackupEnabledByDevice ?? new Dictionary<string, bool>(),
                 scheduledGoogleSyncEnabled = s.ScheduledGoogleSyncEnabled,
@@ -28,6 +41,129 @@ public static class ServerFeaturesEndpoints
                 watchFolderSubdirMode = s.WatchFolderSubdirMode,
                 watchFolderSourcePolicy = s.WatchFolderSourcePolicy,
                 autostart = auto
+            });
+        });
+
+        app.MapPost("/api/server/network", (
+            UpdateServerNetworkRequest? body,
+            ServerOptions options,
+            ServerSettingsStore settingsStore,
+            ServerPasswordStore passwordStore,
+            ServerUpdateEnvironment updateEnv,
+            IHostApplicationLifetime lifetime) =>
+        {
+            if (body is null)
+            {
+                return ApiError.Result(StatusCodes.Status400BadRequest, "INVALID_REQUEST", "Request body is required.");
+            }
+
+            if (body.Port is < 1 or > 65535)
+            {
+                return ApiError.Result(StatusCodes.Status400BadRequest, "INVALID_PORT", "Port must be between 1 and 65535.");
+            }
+
+            string normalizedBind = (body.BindMode ?? "").Trim().ToLowerInvariant();
+            if (normalizedBind is not (ServerOptions.ModeLocal or ServerOptions.ModeServer))
+            {
+                return ApiError.Result(StatusCodes.Status400BadRequest, "INVALID_REQUEST", "BindMode must be 'local' or 'server'.");
+            }
+
+            if (normalizedBind == ServerOptions.ModeServer && passwordStore.IsSetupRequired)
+            {
+                return ApiError.Result(
+                    StatusCodes.Status400BadRequest,
+                    "PASSWORD_REQUIRED_FOR_LAN",
+                    "A login password must be configured before enabling LAN (0.0.0.0) mode.");
+            }
+
+            // Probe port availability when switching to a different port.
+            if (body.Port != options.Port
+                && !ServerLaunchManager.TryProbePortAvailable(body.Port, normalizedBind, out string? probeErr))
+            {
+                return ApiError.Result(
+                    StatusCodes.Status409Conflict,
+                    "PORT_IN_USE",
+                    probeErr ?? $"Port {body.Port} is already in use.");
+            }
+
+            settingsStore.UpdateServerOnly(cur => cur with
+            {
+                ListenPort = body.Port,
+                BindMode = normalizedBind
+            });
+
+            string? exePath = updateEnv.ExecutablePathOverride ?? Environment.ProcessPath;
+            bool isRealExecutable = !string.IsNullOrWhiteSpace(exePath)
+                && File.Exists(exePath)
+                && !Path.GetFileNameWithoutExtension(exePath).Equals("dotnet", StringComparison.OrdinalIgnoreCase);
+
+            bool restarting = false;
+            if (body.Restart)
+            {
+                if (updateEnv.ShutdownTrigger is not null)
+                {
+                    restarting = true;
+                    _ = Task.Run(async () =>
+                    {
+                        await Task.Delay(250).ConfigureAwait(false);
+                        updateEnv.ShutdownTrigger();
+                    });
+                }
+                else if (isRealExecutable)
+                {
+                    restarting = true;
+                    string dataDir = options.ResolveDataDir();
+                    PidRecord? rec = ServerLaunchManager.ReadRunningInstance(dataDir);
+                    IReadOnlyList<string> restartArgs = ServerLaunchManager.BuildRestartLaunchArgs(
+                        rec,
+                        dataDir,
+                        updateEnv.StartupArgs,
+                        stripNetworkOverrides: true);
+
+                    lifetime.ApplicationStopped.Register(() =>
+                    {
+                        try
+                        {
+                            var psi = new ProcessStartInfo
+                            {
+                                FileName = exePath!,
+                                UseShellExecute = OperatingSystem.IsWindows(),
+                                CreateNoWindow = !OperatingSystem.IsWindows(),
+                                WindowStyle = ProcessWindowStyle.Hidden
+                            };
+                            if (psi.UseShellExecute)
+                            {
+                                psi.Arguments = string.Join(" ", restartArgs.Select(a =>
+                                    a.Contains(' ') || a.Contains('"') ? $"\"{a.Replace("\"", "\\\"")}\"" : a));
+                            }
+                            else
+                            {
+                                foreach (string a in restartArgs) psi.ArgumentList.Add(a);
+                            }
+
+                            Process.Start(psi);
+                        }
+                        catch
+                        {
+                        }
+                    });
+
+                    _ = Task.Run(async () =>
+                    {
+                        await Task.Delay(250).ConfigureAwait(false);
+                        lifetime.StopApplication();
+                    });
+                }
+            }
+
+            string localUrl = $"http://127.0.0.1:{body.Port}/";
+            return Results.Ok(new
+            {
+                ok = true,
+                port = body.Port,
+                bindMode = normalizedBind,
+                restarting,
+                localUrl
             });
         });
 
@@ -347,4 +483,5 @@ public static class ServerFeaturesEndpoints
     public sealed record SetAutostartRequest(bool Enabled);
     public sealed record TriggerBackupRequest(string? Scope = "inbox", string? LibraryId = null);
     public sealed record SkipServerUpdateRequest(string? Version = null);
+    public sealed record UpdateServerNetworkRequest(int Port, string? BindMode = null, bool Restart = true);
 }

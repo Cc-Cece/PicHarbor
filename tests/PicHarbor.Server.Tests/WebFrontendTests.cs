@@ -440,5 +440,19 @@ public sealed class WebFrontendTests
         updateCardJs.ShouldContain(".nav-tab[data-tab=\"settings\"]");
         updateCardJs.ShouldContain("[data-settings-sub=\"other\"]");
         updateCardJs.ShouldNotContain("[data-settings-sub=\"more\"]");
+
+        // Network & Listening card is placed first in Settings -> Server panel (above Unlock Duration)
+        string serverPanelJs = await (await client.GetAsync("/js/views/server-settings-panel.js", ct)).Content.ReadAsStringAsync(ct);
+        string apiJs = await (await client.GetAsync("/js/api.js", ct)).Content.ReadAsStringAsync(ct);
+        int netCardIdx = serverPanelJs.IndexOf("srvNetworkCard", StringComparison.Ordinal);
+        int unlockCardIdx = serverPanelJs.IndexOf("ServerCardUnlockDuration", StringComparison.Ordinal);
+        netCardIdx.ShouldBeGreaterThan(0);
+        unlockCardIdx.ShouldBeGreaterThan(netCardIdx);
+        serverPanelJs.ShouldContain("srvNetworkPort");
+        serverPanelJs.ShouldContain("srvNetworkBindMode");
+        serverPanelJs.ShouldContain("srvNetworkSaveRestartBtn");
+        serverPanelJs.ShouldContain("srvNetworkNewUrlLink");
+        serverPanelJs.ShouldContain("ServerNetworkLanHint");
+        apiJs.ShouldContain("/api/server/network");
     }
 }

@@ -54,7 +54,9 @@ public sealed record ServerOnlySettings(
     string WatchFolderSourcePolicy = "delete",
     bool AutostartEnabled = false,
     List<PersistedApiToken>? ApiTokens = null,
-    string? SkippedUpdateVersion = null);
+    string? SkippedUpdateVersion = null,
+    int? ListenPort = null,
+    string? BindMode = null);
 
 public sealed record PersistedServerSettings(
     string? PasswordHash = null,

@@ -65,12 +65,17 @@ cat > "$MACOS_DIR/picharbor-launcher" <<'EOF'
 #!/usr/bin/env bash
 APP_MACOS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SERVER="$APP_MACOS_DIR/PicHarbor.Server"
-PORT="${PICHARBOR_PORT:-5080}"
-if STATUS_LINE="$("$SERVER" --status --port "$PORT" 2>/dev/null)"; then
-  URL="http://127.0.0.1:${PORT}/"
+PORT_ARGS=()
+if [[ -n "${PICHARBOR_PORT:-}" ]]; then
+  PORT_ARGS=(--port "$PICHARBOR_PORT")
+fi
+if STATUS_LINE="$("$SERVER" --status "${PORT_ARGS[@]}" 2>/dev/null)"; then
+  URL=""
   if [[ "$STATUS_LINE" =~ URL[[:space:]]+([^,[:space:]]+) ]]; then
     URL="${BASH_REMATCH[1]}"
   fi
+  URL="${URL:-http://127.0.0.1:${PICHARBOR_PORT:-5080}/}"
+  URL="${URL/0.0.0.0/127.0.0.1}"
   PID_TEXT=""
   if [[ "$STATUS_LINE" =~ PID[[:space:]]+([0-9]+) ]]; then
     PID_TEXT="PID: ${BASH_REMATCH[1]}"
@@ -101,10 +106,10 @@ APPLESCRIPT
         open "$URL" || true
         ;;
       "重启服务")
-        "$SERVER" --restart --port "$PORT" >/dev/null 2>&1 || true
+        "$SERVER" --restart "${PORT_ARGS[@]}" >/dev/null 2>&1 || true
         ;;
       "停止服务")
-        "$SERVER" --stop --port "$PORT" >/dev/null 2>&1 || true
+        "$SERVER" --stop "${PORT_ARGS[@]}" >/dev/null 2>&1 || true
         ;;
       "CANCEL"|"")
         ;;
@@ -114,7 +119,7 @@ APPLESCRIPT
   fi
   exit 0
 fi
-exec "$SERVER" --port "$PORT"
+exec "$SERVER" "${PORT_ARGS[@]}"
 EOF
 chmod +x "$MACOS_DIR/picharbor-launcher"
 
