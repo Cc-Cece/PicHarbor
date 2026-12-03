@@ -6,7 +6,7 @@ import { clearAllGalleryCache, getGalleryCache, putGalleryCache } from "../compo
 import { createLoadingOverlay } from "../components/loading-indicator.js";
 import { bindVideoCompatFallback, openLightbox } from "../components/lightbox.js";
 import { openManualModal } from "../components/manual-modal.js";
-import { showToast } from "../components/modal-stack.js";
+import { pushModal, showToast } from "../components/modal-stack.js";
 import { getVaultStatus, openVaultUnlockOverlay } from "../components/vault-overlay.js";
 
 const PAGE_SIZE = 200;
@@ -191,6 +191,19 @@ export function initGalleryView() {
   // Build Canvas DOM
   canvas.innerHTML = `
     <div class="gal-shell">
+      <div class="gal-mobile-cats" id="galMobileCats">
+        <button type="button" class="mobile-pill active" data-gal-m-cat="all" data-i18n="CatAll"></button>
+        <button type="button" class="mobile-pill" data-gal-m-cat="photo" data-i18n="CatPhotos"></button>
+        <button type="button" class="mobile-pill" data-gal-m-cat="video" data-i18n="CatVideos"></button>
+        <button type="button" class="mobile-pill" data-gal-m-cat="live" data-i18n="CatLivePhotos"></button>
+        <button type="button" class="mobile-pill" data-gal-m-cat="screenshot" data-i18n="CatScreenshots"></button>
+        <button type="button" class="mobile-pill" data-gal-m-cat="inbox" data-i18n="CatWatchFolder"></button>
+        <button type="button" class="mobile-pill" data-gal-m-cat="pending" data-i18n="PendingList"></button>
+      </div>
+      <div class="gal-mobile-bar" id="galMobileBar">
+        <input type="search" class="field-input" id="galMobileSearchInput" data-i18n-placeholder="SearchBoxHint" />
+        <button type="button" class="tool-btn" id="galMobileFilterBtn" data-i18n="MobileFilterBtn"></button>
+      </div>
       <div class="gal-toolbar">
         <div class="gal-row">
           <input type="search" class="field-input gal-search" id="galSearchInput" data-i18n-placeholder="SearchBoxHint" />
@@ -249,6 +262,14 @@ export function initGalleryView() {
         <div class="archive-banner hidden" id="galArchiveBanner"></div>
         <div class="gal-status hidden" id="galStatus"></div>
         <div class="gal-album-host" id="galleryAlbumHost"></div>
+        <div class="gal-mobile-grid" id="galMobileGrid"></div>
+        <div class="gal-mobile-select-bar hidden" id="galMobileSelectBar">
+          <span class="mono small" id="galMobileSelectCount"></span>
+          <div class="action-row">
+            <button type="button" class="tool-btn primary" id="galMobileSelectAddBtn" data-i18n="MobileSelectAddPending"></button>
+            <button type="button" class="tool-btn" id="galMobileSelectCancelBtn" data-i18n="MobileSelectCancel"></button>
+          </div>
+        </div>
         <div class="gal-table-wrap hidden" id="galTableWrap">
           <table class="data-table gal-table">
             <thead>
@@ -294,9 +315,215 @@ export function initGalleryView() {
     status: document.getElementById("galStatus"),
     stage: canvas.querySelector(".gal-stage"),
     albumHost: document.getElementById("galleryAlbumHost"),
+    mobileCats: document.getElementById("galMobileCats"),
+    mobileSearchInput: document.getElementById("galMobileSearchInput"),
+    mobileFilterBtn: document.getElementById("galMobileFilterBtn"),
+    mobileGrid: document.getElementById("galMobileGrid"),
+    mobileSelectBar: document.getElementById("galMobileSelectBar"),
+    mobileSelectCount: document.getElementById("galMobileSelectCount"),
+    mobileSelectAddBtn: document.getElementById("galMobileSelectAddBtn"),
+    mobileSelectCancelBtn: document.getElementById("galMobileSelectCancelBtn"),
     tableWrap: document.getElementById("galTableWrap"),
     tableBody: document.getElementById("galTableBody")
   };
+
+  let mobileSelectMode = false;
+  const mobileSelectedIds = new Set();
+
+  function updateMobileSelectBar() {
+    if (!els.mobileSelectBar) return;
+    const show = mobileSelectMode && mobileSelectedIds.size > 0;
+    els.mobileSelectBar.classList.toggle("hidden", !show);
+    if (els.mobileSelectCount) {
+      els.mobileSelectCount.textContent = t("MobileSelectCountFormat", mobileSelectedIds.size);
+    }
+  }
+
+  function exitMobileSelectMode() {
+    mobileSelectMode = false;
+    mobileSelectedIds.clear();
+    updateMobileSelectBar();
+    els.mobileGrid?.querySelectorAll(".gal-m-tile.selected").forEach((n) => n.classList.remove("selected"));
+  }
+
+  function renderMobileGrid() {
+    if (!els.mobileGrid) return;
+    els.mobileCats?.querySelectorAll("[data-gal-m-cat]").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.galMCat === state.category);
+    });
+    els.mobileGrid.innerHTML = "";
+    if (!state.items.length) return;
+    const frag = document.createDocumentFragment();
+    state.items.forEach((item, idx) => {
+      const tile = document.createElement("div");
+      tile.className = "gal-m-tile";
+      if (mobileSelectedIds.has(item.id)) tile.classList.add("selected");
+      const img = document.createElement("img");
+      img.loading = "lazy";
+      img.decoding = "async";
+      img.alt = item.fileName || "";
+      img.src = item.thumbUrl || "";
+      tile.appendChild(img);
+
+      if (item.isLivePhoto) {
+        const b = document.createElement("span");
+        b.className = "gal-m-badge";
+        b.textContent = "LIVE";
+        tile.appendChild(b);
+      } else if (item.isVideo) {
+        const b = document.createElement("span");
+        b.className = "gal-m-badge";
+        b.textContent = "VIDEO";
+        tile.appendChild(b);
+      }
+
+      if (store.isPending(item)) {
+        const c = document.createElement("span");
+        c.className = "gal-m-check";
+        c.textContent = "✓";
+        tile.appendChild(c);
+      }
+
+      let pressTimer = null;
+      let longPressed = false;
+      tile.addEventListener("touchstart", () => {
+        longPressed = false;
+        pressTimer = setTimeout(() => {
+          longPressed = true;
+          mobileSelectMode = true;
+          mobileSelectedIds.add(item.id);
+          tile.classList.add("selected");
+          updateMobileSelectBar();
+        }, 450);
+      }, { passive: true });
+      const cancelPress = () => {
+        if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
+      };
+      tile.addEventListener("touchmove", cancelPress, { passive: true });
+      tile.addEventListener("touchend", cancelPress, { passive: true });
+      tile.addEventListener("touchcancel", cancelPress, { passive: true });
+
+      tile.addEventListener("click", () => {
+        if (longPressed) { longPressed = false; return; }
+        if (mobileSelectMode) {
+          if (mobileSelectedIds.has(item.id)) {
+            mobileSelectedIds.delete(item.id);
+            tile.classList.remove("selected");
+          } else {
+            mobileSelectedIds.add(item.id);
+            tile.classList.add("selected");
+          }
+          if (mobileSelectedIds.size === 0) mobileSelectMode = false;
+          updateMobileSelectBar();
+          return;
+        }
+        openLightbox({ libraryId: state.libraryId, items: state.items, index: idx });
+      });
+
+      frag.appendChild(tile);
+    });
+    els.mobileGrid.appendChild(frag);
+  }
+
+  els.mobileCats?.querySelectorAll("[data-gal-m-cat]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      exitMobileSelectMode();
+      store.setGalleryCategory(btn.dataset.galMCat);
+    });
+  });
+
+  els.mobileSearchInput?.addEventListener("input", () => {
+    els.searchInput.value = els.mobileSearchInput.value;
+    els.searchInput.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  els.mobileSelectCancelBtn?.addEventListener("click", () => exitMobileSelectMode());
+  els.mobileSelectAddBtn?.addEventListener("click", () => {
+    let added = 0;
+    for (const item of state.items) {
+      if (mobileSelectedIds.has(item.id) && !store.isPending(item)) {
+        store.togglePending(item, state.libraryId);
+        added += 1;
+      }
+    }
+    exitMobileSelectMode();
+    renderMobileGrid();
+    if (added > 0) showToast(t("ToastSaved"), "ok");
+  });
+
+  els.mobileFilterBtn?.addEventListener("click", () => {
+    const body = document.createElement("div");
+    body.className = "stack";
+    body.innerHTML = `
+      <div class="form-row">
+        <label>${t("SortByCaptured")}</label>
+        <select class="field-select" id="mGalSort">
+          <option value="captured">${t("SortByCaptured")}</option>
+          <option value="name">${t("SortByName")}</option>
+          <option value="size">${t("SortBySize")}</option>
+          <option value="type">${t("SortByType")}</option>
+          <option value="camera">${t("SortByCamera")}</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label>${t("FilterDateLabelShort")}</label>
+        <select class="field-select" id="mGalDate">
+          <option value="all">${t("DatePresetAll")}</option>
+          <option value="thisYear">${t("DatePresetThisYear")}</option>
+          <option value="lastYear">${t("DatePresetLastYear")}</option>
+          <option value="last90">${t("DatePreset90")}</option>
+          <option value="last30">${t("DatePreset30")}</option>
+        </select>
+      </div>
+      <label class="check-row"><input type="checkbox" id="mGalGps" /><span>${t("FilterHasGps")}</span></label>
+      <label class="check-row"><input type="checkbox" id="mGalHeic" /><span>${t("FilterIncludeHeic")}</span></label>
+    `;
+    const mSort = body.querySelector("#mGalSort");
+    const mDate = body.querySelector("#mGalDate");
+    const mGps = body.querySelector("#mGalGps");
+    const mHeic = body.querySelector("#mGalHeic");
+    mSort.value = state.sort;
+    mDate.value = state.datePreset === "custom" ? "all" : state.datePreset;
+    mGps.checked = state.hasGps;
+    mHeic.checked = state.includeHeic;
+
+    const resetBtn = document.createElement("button");
+    resetBtn.type = "button";
+    resetBtn.className = "tool-btn";
+    resetBtn.textContent = t("BtnResetFilters");
+
+    const applyBtn = document.createElement("button");
+    applyBtn.type = "button";
+    applyBtn.className = "tool-btn primary";
+    applyBtn.textContent = t("BtnSave") || "OK";
+
+    const modal = pushModal({
+      id: "mobile-gallery-filters",
+      title: t("MobileFilterTitle"),
+      body,
+      footer: [resetBtn, applyBtn]
+    });
+
+    resetBtn.addEventListener("click", () => {
+      modal.close();
+      els.resetBtn?.click();
+    });
+    applyBtn.addEventListener("click", () => {
+      els.sortSelect.value = mSort.value;
+      els.sortSelect.dispatchEvent(new Event("change", { bubbles: true }));
+      els.datePresetSelect.value = mDate.value;
+      els.datePresetSelect.dispatchEvent(new Event("change", { bubbles: true }));
+      if (els.hasGpsCheck.checked !== mGps.checked) {
+        els.hasGpsCheck.checked = mGps.checked;
+        els.hasGpsCheck.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      if (els.includeHeicCheck.checked !== mHeic.checked) {
+        els.includeHeicCheck.checked = mHeic.checked;
+        els.includeHeicCheck.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      modal.close();
+    });
+  });
   const stageLoader = createLoadingOverlay(els.stage, { defaultTextKey: "SearchLoadingText" });
 
   function formatSummaryCount(count) {
@@ -634,6 +861,7 @@ export function initGalleryView() {
   }
 
   async function syncAlbum(resetScroll) {
+    renderMobileGrid();
     const Ctor = await ensureSweetAlbum();
     const sortOpts = albumSortOptions(state.sort, state.desc);
     const sweetLocale = toSweetLocale(getLocale());
@@ -858,6 +1086,7 @@ export function initGalleryView() {
   }
 
   function applyViewMode() {
+    renderMobileGrid();
     const isGrid = state.viewMode === "grid";
     els.albumHost.classList.toggle("hidden", !isGrid || state.items.length === 0);
     els.tableWrap.classList.toggle("hidden", isGrid || state.items.length === 0);

@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>PicHarbor</title>
   <script>
     (function () {
@@ -18,6 +18,7 @@
   <meta name="theme-color" content="#2563eb" />
   <link rel="apple-touch-icon" href="/icons/pwa-192.png" />
   <link rel="stylesheet" href="/app.css" />
+  <link rel="stylesheet" href="/mobile.css" />
 </head>
 <body>
   <!-- AUTH / FIRST-RUN SETUP OVERLAY -->
@@ -98,6 +99,8 @@
         <img class="tb-logo-img" src="/icons/pwa-192.png" alt="" />
       </div>
       <span class="tb-title" data-i18n="AppTitle"></span>
+      <button type="button" class="tb-ctrl tb-ctrl-icon mobile-back-btn hidden" id="mobileBackBtn" aria-label="Back"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-chevron-l"></use></svg></button>
+      <span class="mobile-page-title" id="mobilePageTitle"></span>
     </div>
 
     <nav class="tb-tabs" aria-label="Primary">
@@ -114,6 +117,13 @@
       <button type="button" class="tb-ctrl tb-ctrl-icon tb-ctrl-danger" id="stopServerBtn" data-i18n-title="ServerBtnStop" aria-label="Stop Server"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-power"></use></svg></button>
       <button type="button" class="tb-ctrl tb-ctrl-icon tb-ctrl-danger" id="logoutBtn" data-i18n-title="SignOut" aria-label="Sign Out"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-logout"></use></svg></button>
       <button type="button" class="tb-ctrl tb-ctrl-icon hidden" id="vaultLockBtn" data-i18n-title="AppLockBtnLockNow" aria-label="Lock"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-tb-lock"></use></svg></button>
+    </div>
+    <div class="tb-mobile-right" id="mobileTopActions">
+      <button type="button" class="tb-ctrl tb-ctrl-icon" id="mobileTaskBtn" data-i18n-title="TaskCenterTitle" aria-label="Tasks">
+        <svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-list"></use></svg>
+        <span class="mobile-task-badge hidden" id="mobileTaskBadge">0</span>
+      </button>
+      <button type="button" class="tb-ctrl tb-ctrl-icon" id="mobileMoreBtn" data-i18n-title="MobileMoreActions" aria-label="More">⋯</button>
     </div>
   </header>
 
@@ -150,6 +160,11 @@
         <button type="button" class="side-item" data-sync-sub="iphone"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-phone"></use></svg><span data-i18n="NavIPhoneSyncPill"></span></button>
         <button type="button" class="side-item" data-sync-sub="android"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-android"></use></svg><span data-i18n="NavAndroidSyncPill"></span></button>
       </aside>
+      <div class="mobile-sub-bar" id="mobileSyncSubBar">
+        <button type="button" class="mobile-pill active" data-mobile-sync-sub="google" data-i18n="NavGooglePhotosPill"></button>
+        <button type="button" class="mobile-pill" data-mobile-sync-sub="iphone" data-i18n="NavIPhoneSyncPill"></button>
+        <button type="button" class="mobile-pill" data-mobile-sync-sub="android" data-i18n="NavAndroidSyncPill"></button>
+      </div>
       <div class="canvas-pane" id="syncCanvas"></div>
     </section>
 
@@ -167,6 +182,7 @@
         <button type="button" class="side-item" data-settings-sub="more"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-setup"></use></svg><span data-i18n="SettingsNavMore"></span></button>
       </aside>
 
+      <div class="mobile-settings-menu" id="mobileSettingsMenu"></div>
       <div class="canvas-pane">
         <!-- SETTINGS 0: BACKUP -->
         <div class="settings-section" id="settings-sec-backup">
@@ -189,7 +205,7 @@
             </div>
             <div class="card-body stack">
               <div class="inline-status hidden" id="settingsCrossDriveSummary"></div>
-              <div class="table-wrap">
+              <div class="table-wrap" id="settingsRootsTableWrap">
                 <table class="data-table">
                   <thead>
                     <tr>
@@ -203,6 +219,7 @@
                   <tbody id="settingsRootsBody"></tbody>
                 </table>
               </div>
+              <div class="mobile-roots-cards" id="settingsRootsCards"></div>
 
               <form class="inline-form" id="addRootForm">
                 <input id="addRootPath" type="text" class="field-input mono grow" data-i18n-placeholder="FieldRootPath" required />
@@ -665,6 +682,26 @@
       </div>
     </section>
   </main>
+
+  <!-- MOBILE BOTTOM 4-TAB BAR (<=768px) -->
+  <nav class="mobile-tab-bar" id="mobileTabBar" aria-label="Mobile Navigation">
+    <button type="button" class="mobile-tab-btn active" data-mobile-tab="backup">
+      <svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-launch"></use></svg>
+      <span data-i18n="TabBackup"></span>
+    </button>
+    <button type="button" class="mobile-tab-btn" data-mobile-tab="gallery">
+      <svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-gallery"></use></svg>
+      <span data-i18n="TabGallery"></span>
+    </button>
+    <button type="button" class="mobile-tab-btn" data-mobile-tab="sync">
+      <svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-cloud"></use></svg>
+      <span data-i18n="TabSync"></span>
+    </button>
+    <button type="button" class="mobile-tab-btn" data-mobile-tab="settings">
+      <svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-settings"></use></svg>
+      <span data-i18n="TabSettings"></span>
+    </button>
+  </nav>
 
   <!-- FLOATING TASK DOCK & MODAL HOST (mounted for Rounds 2-4) -->
   <div class="task-dock hidden" id="taskDock"></div>

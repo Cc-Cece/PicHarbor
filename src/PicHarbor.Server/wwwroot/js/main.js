@@ -14,6 +14,7 @@ import { initBackupView } from "./views/backup-view.js";
 import { initGalleryView } from "./views/gallery-view.js";
 import { initSyncView } from "./views/sync-view.js";
 import { initSettingsView } from "./views/settings-view.js";
+import { initMobileShell } from "./mobile-shell.js";
 
 function renderShellNav() {
   const { tab, deviceMode, syncSubTab, showTaskBall } = store.navState();
@@ -452,6 +453,10 @@ async function boot() {
   initVaultController();
   initPwaInstallGuide();
   initMobileNavDrawer();
+  initMobileShell({
+    onRestartServer: () => openRestartServerConfirmModal(),
+    onStopServer: () => openStopServerConfirmModal()
+  });
 
   store.on("nav", renderShellNav);
   store.on("theme", renderThemeButton);

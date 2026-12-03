@@ -46,6 +46,7 @@ export function initSettingsView() {
 
   // Roots elements
   const rootsBody = document.getElementById("settingsRootsBody");
+  const rootsCards = document.getElementById("settingsRootsCards");
   const rootsStatus = document.getElementById("settingsRootsStatus");
   const addRootForm = document.getElementById("addRootForm");
   const addRootPath = document.getElementById("addRootPath");
@@ -205,6 +206,7 @@ export function initSettingsView() {
     addRootPath.placeholder = pathExample ? `${t("FieldRootPath")} (${pathExample})` : t("FieldRootPath");
 
     rootsBody.innerHTML = "";
+    if (rootsCards) rootsCards.innerHTML = "";
     let anyInaccessible = false;
     for (const root of roots) {
       const tr = document.createElement("tr");
@@ -281,6 +283,99 @@ export function initSettingsView() {
       }
       tr.appendChild(tdActions);
       rootsBody.appendChild(tr);
+
+      // Wave 3 mobile storage root card (visible only <=768px)
+      if (rootsCards) {
+        const card = document.createElement("div");
+        card.className = "mobile-root-card";
+
+        const head = document.createElement("div");
+        head.className = "mobile-root-card-head";
+        const nameSpan = document.createElement("span");
+        nameSpan.textContent = root.name || root.driveLetter || root.id;
+        head.appendChild(nameSpan);
+        if (root.isPrimary) {
+          const badge = document.createElement("span");
+          badge.className = "pill ok";
+          badge.textContent = t("BadgePrimary");
+          head.appendChild(badge);
+        }
+        card.appendChild(head);
+
+        const pathDiv = document.createElement("div");
+        pathDiv.className = "mobile-root-card-path mono";
+        pathDiv.textContent = root.rootPath || root.storageRootPath || "";
+        card.appendChild(pathDiv);
+
+        const total = Number(root.totalBytes) || 0;
+        const free = Number(root.availableFreeBytes) || 0;
+        if (total > 0) {
+          const usedPct = Math.min(100, Math.max(0, Math.round(((total - free) / total) * 100)));
+          const bar = document.createElement("div");
+          bar.className = "mobile-root-space-bar";
+          const fill = document.createElement("div");
+          fill.className = "mobile-root-space-fill";
+          fill.style.width = `${usedPct}%`;
+          bar.appendChild(fill);
+          card.appendChild(bar);
+        }
+
+        const meta = document.createElement("div");
+        meta.className = "mobile-root-card-meta";
+        const spaceSpan = document.createElement("span");
+        spaceSpan.className = "mono";
+        spaceSpan.textContent = total > 0
+          ? t("MobileStorageUsedFormat", formatBytes(free), formatBytes(total))
+          : `${t("FieldFreeSpace")}: ${formatBytes(free)}`;
+        const stateSpan = document.createElement("span");
+        stateSpan.textContent = (root.isInaccessible || root.accessState === "inaccessible")
+          ? t("RootInaccessible")
+          : (root.hasArchive ? t("RootHasArchive") : t("RootEmpty"));
+        meta.append(spaceSpan, stateSpan);
+        card.appendChild(meta);
+
+        if (!root.isPrimary || root.isUserAdded) {
+          const act = document.createElement("div");
+          act.className = "mobile-root-card-actions";
+          if (!root.isPrimary) {
+            const btnP = document.createElement("button");
+            btnP.type = "button";
+            btnP.className = "tool-btn";
+            btnP.textContent = t("BtnSetPrimary");
+            btnP.addEventListener("click", () =>
+              runCommand(
+                btnP,
+                async () => {
+                  await store.setPrimaryRoot(root.id);
+                  setInlineStatus(rootsStatus, t("ToastSaved"), "ok");
+                },
+                (err) => setInlineStatus(rootsStatus, tError(err.code), "err")
+              )
+            );
+            act.appendChild(btnP);
+          }
+          if (root.isUserAdded) {
+            const btnR = document.createElement("button");
+            btnR.type = "button";
+            btnR.className = "tool-btn danger";
+            btnR.textContent = t("BtnRemove");
+            btnR.addEventListener("click", () =>
+              runCommand(
+                btnR,
+                async () => {
+                  await store.removeRoot(root.id);
+                  setInlineStatus(rootsStatus, t("ToastSaved"), "ok");
+                },
+                (err) => setInlineStatus(rootsStatus, tError(err.code), "err")
+              )
+            );
+            act.appendChild(btnR);
+          }
+          card.appendChild(act);
+        }
+
+        rootsCards.appendChild(card);
+      }
     }
 
     if (anyInaccessible) {

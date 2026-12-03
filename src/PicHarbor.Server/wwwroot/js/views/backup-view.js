@@ -1081,7 +1081,30 @@ function renderCanvas() {
 
     const pathLine = document.createElement("div");
     pathLine.className = "mono muted-text";
-    pathLine.textContent = root ? `${root.name} · ${root.rootPath}` : "—";
+    if (root && root.rootPath) {
+      const fullText = `${root.name} · ${root.rootPath}`;
+      const isNarrow = window.matchMedia?.("(max-width: 768px)").matches;
+      const parts = root.rootPath.split(/[\\/]+/).filter(Boolean);
+      const tail = parts.length > 2 ? `…/${parts.slice(-2).join("/")}` : root.rootPath;
+      if (isNarrow && root.rootPath.length > 32) {
+        let expanded = false;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "mobile-path-toggle mono";
+        btn.textContent = `${root.name} · ${tail}`;
+        btn.title = t("MobileExpandPath");
+        btn.addEventListener("click", () => {
+          expanded = !expanded;
+          btn.textContent = expanded ? fullText : `${root.name} · ${tail}`;
+          btn.title = t(expanded ? "MobileCollapsePath" : "MobileExpandPath");
+        });
+        pathLine.appendChild(btn);
+      } else {
+        pathLine.textContent = fullText;
+      }
+    } else {
+      pathLine.textContent = "—";
+    }
 
     const kpis = document.createElement("div");
     kpis.className = "kpi-grid kpi-3";
@@ -1211,7 +1234,7 @@ function renderCanvas() {
     const wrap = document.createElement("div");
     wrap.className = "table-wrap";
     const table = document.createElement("table");
-    table.className = "data-table";
+    table.className = "data-table mobile-card-table";
     table.innerHTML = `
       <thead>
         <tr>
@@ -2420,7 +2443,7 @@ function openDeviceSessionsModal(dev) {
         return;
       }
       const ft = document.createElement("table");
-      ft.className = "data-table";
+      ft.className = "data-table mobile-card-table";
       ft.innerHTML = `
         <thead>
           <tr>

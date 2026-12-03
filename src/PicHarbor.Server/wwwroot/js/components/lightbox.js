@@ -116,8 +116,11 @@ class LightboxController {
     this.items = items;
     this.index = Math.max(0, Math.min(index, items.length - 1));
     this.#ensureDom();
-    this.root.classList.remove("hidden");
+    this.root.classList.remove("hidden", "lb-chrome-hidden");
     store.openModal("lightbox");
+    if (window.matchMedia?.("(max-width: 768px)").matches) {
+      try { window.history.pushState({ mobileLightbox: true }, ""); } catch (_) {}
+    }
     window.addEventListener("keydown", this.onKeyDown);
     if (!this.unsubPending) {
       this.unsubPending = store.on("pending", () => this.#updatePendingButton());
@@ -207,6 +210,12 @@ class LightboxController {
         </div>
         <aside class="lb-props hidden" data-lb="propsPanel"></aside>
       </div>
+      <div class="lb-mobile-actions" data-lb="mobileActions">
+        <button type="button" class="tool-btn hidden" data-lb="mLive"></button>
+        <button type="button" class="tool-btn" data-lb="mPending"></button>
+        <a class="tool-btn" data-lb="mDownload" download></a>
+        <button type="button" class="tool-btn" data-lb="mCopyPath"></button>
+      </div>
       <div class="lb-filmstrip" data-lb="filmstrip"></div>
     `;
     document.body.appendChild(el);
@@ -244,6 +253,11 @@ class LightboxController {
       scrub: q("scrub"),
       time: q("time"),
       propsPanel: q("propsPanel"),
+      mobileActions: q("mobileActions"),
+      mLive: q("mLive"),
+      mPending: q("mPending"),
+      mDownload: q("mDownload"),
+      mCopyPath: q("mCopyPath"),
       filmstrip: q("filmstrip")
     };
 
@@ -259,14 +273,26 @@ class LightboxController {
     this.els.copyPath.addEventListener("click", () => {
       const item = this.items[this.index];
       if (!item?.relativePath) return;
-      navigator.clipboard?.writeText(item.relativePath).catch(() => {});
+      navigator.clipboard?.writeText(item.relativePath).then(() => showToast(t("CopiedToast"), "ok")).catch(() => {});
+    });
+    this.els.mLive?.addEventListener("click", () => this.#playLiveOnce());
+    this.els.mPending?.addEventListener("click", () => {
+      const item = this.items[this.index];
+      if (item) store.togglePending(item, this.libraryId);
+    });
+    this.els.mCopyPath?.addEventListener("click", () => {
+      const item = this.items[this.index];
+      if (!item?.relativePath) return;
+      navigator.clipboard?.writeText(item.relativePath).then(() => showToast(t("CopiedToast"), "ok")).catch(() => {});
     });
 
-    // Touch gestures: swipe left/right to navigate + 2-finger pinch to zoom
+    // Touch gestures: swipe left/right to navigate + 2-finger pinch to zoom + single-tap chrome toggle + double-tap zoom
     let touchStartX = 0;
     let touchStartY = 0;
     let pinchStartDist = 0;
     let pinchStartScale = 1;
+    let lastTapTime = 0;
+    let tapTimer = null;
     this.els.stage.addEventListener("touchstart", (e) => {
       if (e.touches.length === 2) {
         const dx = e.touches[0].clientX - e.touches[1].clientX;
@@ -287,9 +313,7 @@ class LightboxController {
         const dist = Math.hypot(dx, dy);
         if (dist > 0) {
           this.scale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, pinchStartScale * (dist / pinchStartDist)));
-          if (typeof this.applyTransform === "function") {
-            this.applyTransform();
-          }
+          this.#applyTransform();
         }
       }
     }, { passive: true });
@@ -299,11 +323,26 @@ class LightboxController {
         if (e.touches.length < 2) pinchStartDist = 0;
         return;
       }
-      if (e.changedTouches.length === 1 && (this.scale || 1) <= 1.05) {
+      if (e.changedTouches.length === 1) {
         const dx = e.changedTouches[0].clientX - touchStartX;
         const dy = e.changedTouches[0].clientY - touchStartY;
-        if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+        if ((this.scale || 1) <= 1.05 && Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.4) {
           this.go(dx < 0 ? 1 : -1);
+          return;
+        }
+        if (Math.abs(dx) < 12 && Math.abs(dy) < 12 && !e.target?.closest?.("button, a, input")) {
+          const now = Date.now();
+          if (now - lastTapTime < 280) {
+            if (tapTimer) { clearTimeout(tapTimer); tapTimer = null; }
+            lastTapTime = 0;
+            this.#setScale(this.scale > 1.2 ? 1 : 2.2);
+          } else {
+            lastTapTime = now;
+            tapTimer = setTimeout(() => {
+              this.root?.classList.toggle("lb-chrome-hidden");
+              tapTimer = null;
+            }, 260);
+          }
         }
       }
     }, { passive: true });
@@ -582,6 +621,14 @@ class LightboxController {
     this.els.download.href = libraryApi.fileUrl(itemRootId, item.relativePath);
     this.els.download.setAttribute("download", item.fileName || "");
     this.els.copyPath.textContent = t("BtnCopyPath");
+    if (this.els.mDownload) {
+      this.els.mDownload.textContent = t("BtnDownloadOriginal");
+      this.els.mDownload.href = this.els.download.href;
+      this.els.mDownload.setAttribute("download", item.fileName || "");
+    }
+    if (this.els.mCopyPath) {
+      this.els.mCopyPath.textContent = t("BtnCopyPath");
+    }
     this.els.propsToggle.textContent = t("PropHeader");
     this.els.propsToggle.classList.toggle("active", this.propsOpen);
     this.els.propsPanel.classList.toggle("hidden", !this.propsOpen);
@@ -608,6 +655,10 @@ class LightboxController {
 
     this.els.live.classList.toggle("hidden", !isLive);
     this.els.live.textContent = t("BadgeLive");
+    if (this.els.mLive) {
+      this.els.mLive.classList.toggle("hidden", !isLive);
+      this.els.mLive.textContent = t("BadgeLive");
+    }
     this.els.toolsBar.classList.toggle("hidden", isVideo);
     this.els.toolsMute.classList.toggle("hidden", !isLive);
     this.els.transportBar.classList.toggle("hidden", !isVideo);
@@ -691,8 +742,13 @@ class LightboxController {
     const item = this.items[this.index];
     if (!item || !this.els) return;
     const inPending = store.isPending(item);
+    const label = inPending ? t("PendingBadgeText") : t("BtnAddPending");
     this.els.pending.classList.toggle("primary", inPending);
-    this.els.pending.textContent = inPending ? t("PendingBadgeText") : t("BtnAddPending");
+    this.els.pending.textContent = label;
+    if (this.els.mPending) {
+      this.els.mPending.classList.toggle("primary", inPending);
+      this.els.mPending.textContent = label;
+    }
   }
 
   #renderFilmstrip() {

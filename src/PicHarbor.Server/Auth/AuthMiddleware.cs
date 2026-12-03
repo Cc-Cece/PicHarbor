@@ -100,6 +100,7 @@ public sealed class AuthMiddleware(
         || path.Equals("/", StringComparison.OrdinalIgnoreCase)
         || path.Equals("/index.html", StringComparison.OrdinalIgnoreCase)
         || path.Equals("/app.css", StringComparison.OrdinalIgnoreCase)
+        || path.Equals("/mobile.css", StringComparison.OrdinalIgnoreCase)
         || path.Equals("/manifest.webmanifest", StringComparison.OrdinalIgnoreCase)
         || path.Equals("/sw.js", StringComparison.OrdinalIgnoreCase)
         || path.StartsWithSegments("/js", StringComparison.OrdinalIgnoreCase)
