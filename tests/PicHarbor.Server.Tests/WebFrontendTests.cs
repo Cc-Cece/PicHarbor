@@ -48,6 +48,39 @@ public sealed class WebFrontendTests
     }
 
     [Fact]
+    public async Task StaticFrontendAssetsAndFallback_ReturnNoCacheAndSupportETag304()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        await using ServerTestHost host = await ServerTestHost.StartAsync(ct);
+        using HttpClient client = host.CreateClient(out _);
+
+        foreach (string path in new[]
+        {
+            "/",
+            "/app.css",
+            "/mobile.css",
+            "/js/main.js",
+            "/manifest.webmanifest",
+            "/sw.js",
+            "/spa-fallback-route"
+        })
+        {
+            HttpResponseMessage first = await client.GetAsync(path, ct);
+            first.StatusCode.ShouldBe(HttpStatusCode.OK, $"Expected 200 for {path}");
+            first.Headers.CacheControl.ShouldNotBeNull($"Expected Cache-Control for {path}");
+            first.Headers.CacheControl!.NoCache.ShouldBeTrue($"Expected no-cache for {path}");
+            first.Headers.ETag.ShouldNotBeNull($"Expected ETag for {path}");
+
+            using var req = new HttpRequestMessage(HttpMethod.Get, path);
+            req.Headers.IfNoneMatch.Add(first.Headers.ETag!);
+            HttpResponseMessage second = await client.SendAsync(req, ct);
+            second.StatusCode.ShouldBe(HttpStatusCode.NotModified, $"Expected 304 for {path}");
+            second.Headers.CacheControl.ShouldNotBeNull();
+            second.Headers.CacheControl!.NoCache.ShouldBeTrue();
+        }
+    }
+
+    [Fact]
     public async Task LocaleFiles_AreValidJsonWithIdenticalKeyParityAcrossAllThreeLocales()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;

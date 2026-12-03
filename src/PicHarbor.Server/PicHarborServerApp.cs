@@ -153,7 +153,11 @@ public static class PicHarborServerApp
             });
             app.UseStaticFiles(new StaticFileOptions
             {
-                FileProvider = wwwrootProvider
+                FileProvider = wwwrootProvider,
+                OnPrepareResponse = ctx =>
+                {
+                    ctx.Context.Response.Headers.CacheControl = "no-cache";
+                }
             });
         }
 
@@ -168,7 +172,11 @@ public static class PicHarborServerApp
             app.UseStaticFiles(new StaticFileOptions
             {
                 FileProvider = new PhysicalFileProvider(galleryAssetsDir),
-                RequestPath = "/gallery-assets"
+                RequestPath = "/gallery-assets",
+                OnPrepareResponse = ctx =>
+                {
+                    ctx.Context.Response.Headers.CacheControl = "no-cache";
+                }
             });
         }
 
@@ -200,6 +208,23 @@ public static class PicHarborServerApp
                 {
                     context.Response.StatusCode = StatusCodes.Status404NotFound;
                     return;
+                }
+
+                context.Response.Headers.CacheControl = "no-cache";
+                var fi = new FileInfo(indexHtmlPath);
+                if (fi.Exists)
+                {
+                    string etag = $"\"{fi.LastWriteTimeUtc.Ticks:x}-{fi.Length:x}\"";
+                    context.Response.Headers.ETag = etag;
+                    string ifNoneMatch = context.Request.Headers.IfNoneMatch.ToString();
+                    if (!string.IsNullOrWhiteSpace(ifNoneMatch)
+                        && (string.Equals(ifNoneMatch.Trim(), "*", StringComparison.Ordinal)
+                            || ifNoneMatch.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                                .Contains(etag, StringComparer.Ordinal)))
+                    {
+                        context.Response.StatusCode = StatusCodes.Status304NotModified;
+                        return;
+                    }
                 }
 
                 context.Response.ContentType = "text/html; charset=utf-8";
