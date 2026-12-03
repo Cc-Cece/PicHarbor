@@ -1131,8 +1131,9 @@ export function initSettingsView() {
       refreshOrganizeScheme();
     } else if (store.settingsSubTab === "security") {
       refreshVaultStatus({ promptIfLocked: false }).catch(() => {});
-    } else if (store.settingsSubTab === "more") {
+    } else if (store.settingsSubTab === "other") {
       serverUpdateController.refreshStatus();
+    } else if (store.settingsSubTab === "more") {
       moreController.ensureLoaded();
     } else if (store.settingsSubTab === "server") {
       serverPanel.reload();

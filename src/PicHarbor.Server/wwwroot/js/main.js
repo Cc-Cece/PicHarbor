@@ -266,12 +266,6 @@ function initTopBar() {
       store.setAuthState({ authenticated: false, setupRequired: false });
     });
   });
-
-  document.getElementById("sidebarToggleBtn").addEventListener("click", () => {
-    if (window.innerWidth > 768) {
-      document.body.classList.toggle("sidebar-open");
-    }
-  });
 }
 
 async function boot() {

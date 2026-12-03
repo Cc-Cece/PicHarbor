@@ -399,4 +399,46 @@ public sealed class WebFrontendTests
         HttpResponseMessage missingApi = await client.GetAsync("/api/does-not-exist", ct);
         missingApi.StatusCode.ShouldBe(HttpStatusCode.NotFound);
     }
+
+    [Fact]
+    public async Task HamburgerButtonHiddenAbove768px_AndServerUpdateMergedIntoAboutWithOtherBadge()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        await using ServerTestHost host = await ServerTestHost.StartAsync(ct);
+        using HttpClient client = host.CreateClient(out _);
+
+        string html = await (await client.GetAsync("/", ct)).Content.ReadAsStringAsync(ct);
+        string css = await (await client.GetAsync("/app.css", ct)).Content.ReadAsStringAsync(ct);
+        string updateCardJs = await (await client.GetAsync("/js/components/server-update-card.js", ct)).Content.ReadAsStringAsync(ct);
+
+        // Hamburger button hidden by default and only revealed at <=768px (not <=820px)
+        int media820Idx = css.IndexOf("@media (max-width: 820px)", StringComparison.Ordinal);
+        int media768Idx = css.IndexOf("@media (max-width: 768px)", StringComparison.Ordinal);
+        media820Idx.ShouldBeGreaterThan(0);
+        media768Idx.ShouldBeGreaterThan(media820Idx);
+        string between820And768 = css[media820Idx..media768Idx];
+        between820And768.ShouldNotContain(".sidebar-toggle-btn");
+        string after768 = css[media768Idx..];
+        after768.ShouldContain(".sidebar-toggle-btn");
+
+        // Server update container lives inside settings-sec-other (below version info) and NOT inside settings-sec-more
+        int otherIdx = html.IndexOf("id=\"settings-sec-other\"", StringComparison.Ordinal);
+        int serverIdx = html.IndexOf("id=\"settings-sec-server\"", StringComparison.Ordinal);
+        int moreIdx = html.IndexOf("id=\"settings-sec-more\"", StringComparison.Ordinal);
+        otherIdx.ShouldBeGreaterThan(0);
+        serverIdx.ShouldBeGreaterThan(otherIdx);
+        moreIdx.ShouldBeGreaterThan(serverIdx);
+
+        string otherSection = html[otherIdx..serverIdx];
+        string moreSection = html[moreIdx..];
+        otherSection.ShouldContain("id=\"settingsServerUpdateCard\"");
+        otherSection.IndexOf("id=\"settingsServerUpdateCard\"", StringComparison.Ordinal)
+            .ShouldBeGreaterThan(otherSection.IndexOf("id=\"aboutVersion\"", StringComparison.Ordinal));
+        moreSection.ShouldNotContain("id=\"settingsServerUpdateCard\"");
+
+        // Update badge attaches to topbar settings tab + sidebar "other" entry (not "more")
+        updateCardJs.ShouldContain(".nav-tab[data-tab=\"settings\"]");
+        updateCardJs.ShouldContain("[data-settings-sub=\"other\"]");
+        updateCardJs.ShouldNotContain("[data-settings-sub=\"more\"]");
+    }
 }

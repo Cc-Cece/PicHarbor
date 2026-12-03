@@ -17,7 +17,7 @@ function formatBytes(bytes) {
 export function applyUpdateNavBadge(show) {
   const active = Boolean(show);
   document.body.dataset.serverUpdateBadge = active ? "1" : "0";
-  document.querySelectorAll('.nav-tab[data-tab="settings"], [data-settings-sub="more"]').forEach((el) => {
+  document.querySelectorAll('.nav-tab[data-tab="settings"], [data-settings-sub="other"]').forEach((el) => {
     el.classList.toggle("has-update-badge", active);
   });
 }
@@ -139,11 +139,11 @@ export function createServerUpdateController(container) {
     container.innerHTML = "";
 
     const card = document.createElement("div");
-    card.className = "card";
+    card.className = "stack";
     card.id = "serverUpdateCardInner";
 
     const head = document.createElement("div");
-    head.className = "card-head card-head-row";
+    head.className = "about-update-head";
     const titleSpan = document.createElement("span");
     titleSpan.textContent = t("ServerUpdateCardTitle");
     const checkBtn = document.createElement("button");
@@ -163,7 +163,7 @@ export function createServerUpdateController(container) {
     head.append(titleSpan, checkBtn);
 
     const body = document.createElement("div");
-    body.className = "card-body stack";
+    body.className = "stack";
 
     const st = status;
     const tbl = document.createElement("table");

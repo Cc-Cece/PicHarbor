@@ -2050,9 +2050,6 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
     border-bottom: 1px solid var(--border-soft);
     padding: 8px 12px;
   }
-  .sidebar-toggle-btn {
-    display: inline-flex;
-  }
 
   .titlebar {
     grid-template-columns: auto 1fr auto;
@@ -2694,6 +2691,21 @@ details.pcl-expander > .expander-body {
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+.about-update-section {
+  border-top: 1px solid var(--border-soft);
+  padding-top: 12px;
+  margin-top: 4px;
+}
+
+.about-update-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-weight: 600;
+  font-size: 13px;
 }
 
 @media (max-width: 768px) {
