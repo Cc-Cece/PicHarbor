@@ -974,38 +974,26 @@ export function initSettingsView() {
   }
 
   const aboutInstallAppBtn = document.getElementById("aboutInstallAppBtn");
-  const aboutInstallAppStatus = document.getElementById("aboutInstallAppStatus");
-  function renderPwaInstallStatus(hintKey = null) {
-    if (!aboutInstallAppStatus) return;
+  function renderPwaInstallButton() {
+    if (!aboutInstallAppBtn) return;
     const state = getPwaInstallState();
-    if (aboutInstallAppBtn) {
-      aboutInstallAppBtn.disabled = state === "standalone";
-    }
-    if (hintKey) {
-      aboutInstallAppStatus.textContent = t(hintKey);
-    } else if (state === "standalone") {
-      aboutInstallAppStatus.textContent = t("PwaStatusInstalled");
-    } else if (state === "prompt-ready") {
-      aboutInstallAppStatus.textContent = t("PwaStatusReady");
-    } else if (state === "https-required") {
-      aboutInstallAppStatus.textContent = t("PwaHttpsRequiredHint");
-    } else if (state === "safari") {
-      aboutInstallAppStatus.textContent = t("PwaSafariInstallHint");
-    } else {
-      aboutInstallAppStatus.textContent = t("PwaMenuInstallHint");
-    }
+    const installed = state === "standalone";
+    aboutInstallAppBtn.disabled = installed;
+    aboutInstallAppBtn.title = t(installed ? "PwaStatusInstalled" : "PwaBtnInstall");
   }
   if (aboutInstallAppBtn) {
-    renderPwaInstallStatus();
-    onLocaleChange(() => renderPwaInstallStatus());
+    renderPwaInstallButton();
+    onLocaleChange(() => renderPwaInstallButton());
     aboutInstallAppBtn.addEventListener("click", async () => {
       const result = await promptPwaInstall();
       if (result === "accepted") {
-        renderPwaInstallStatus("PwaStatusInstalled");
+        aboutInstallAppBtn.disabled = true;
+        aboutInstallAppBtn.title = t("PwaStatusInstalled");
+        showToast(t("PwaStatusInstalled"), "ok");
       } else if (result === "dismissed") {
-        renderPwaInstallStatus();
+        renderPwaInstallButton();
       } else {
-        renderPwaInstallStatus(result);
+        showToast(t(result), "info");
       }
     });
   }

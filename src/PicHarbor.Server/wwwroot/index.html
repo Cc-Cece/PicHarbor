@@ -108,10 +108,11 @@
     </nav>
 
     <div class="tb-right">
-      <button type="button" class="tb-ctrl hidden" id="vaultLockBtn" data-i18n-title="AppLockBtnLockNow"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-lock"></use></svg></button>
-      <button type="button" class="tb-ctrl" id="themeToggleBtn" data-i18n-title="ThemeToggle">◐</button>
-      <button type="button" class="tb-ctrl tb-ctrl-danger" id="stopServerBtn" data-i18n-title="ServerBtnStop"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-close"></use></svg><span data-i18n="ServerBtnStop"></span></button>
-      <button type="button" class="tb-ctrl" id="logoutBtn" data-i18n-title="SignOut" data-i18n="SignOut"></button>
+      <button type="button" class="tb-ctrl tb-ctrl-icon" id="langToggleBtn" data-i18n-title="LanguageToggle" aria-label="Language"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-globe"></use></svg></button>
+      <button type="button" class="tb-ctrl tb-ctrl-icon" id="themeToggleBtn" data-i18n-title="ThemeToggle">◐</button>
+      <button type="button" class="tb-ctrl tb-ctrl-icon tb-ctrl-danger" id="stopServerBtn" data-i18n-title="ServerBtnStop" aria-label="Stop Server"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-power"></use></svg></button>
+      <button type="button" class="tb-ctrl tb-ctrl-icon tb-ctrl-danger" id="logoutBtn" data-i18n-title="SignOut" aria-label="Sign Out"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-logout"></use></svg></button>
+      <button type="button" class="tb-ctrl tb-ctrl-icon hidden" id="vaultLockBtn" data-i18n-title="AppLockBtnLockNow" aria-label="Lock"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-lock"></use></svg></button>
     </div>
   </header>
 
@@ -621,7 +622,10 @@
           <div class="card">
             <div class="card-head card-head-row">
               <span data-i18n="SettingsCardAbout"></span>
-              <button type="button" class="tool-btn" id="aboutRerunWizardBtn" data-i18n="AboutBtnRerunWizard"></button>
+              <div class="action-row">
+                <button type="button" class="tool-btn" id="aboutInstallAppBtn" data-i18n="PwaBtnInstall"></button>
+                <button type="button" class="tool-btn" id="aboutRerunWizardBtn" data-i18n="AboutBtnRerunWizard"></button>
+              </div>
             </div>
             <div class="card-body stack">
               <div class="muted small" data-i18n="AboutVersionText"></div>
@@ -643,13 +647,6 @@
                   </div>
                 </td></tr>
               </table>
-              <div class="form-row">
-                <span class="row-label" data-i18n="PwaInstallRowLabel"></span>
-                <div class="action-row">
-                  <button type="button" class="tool-btn" id="aboutInstallAppBtn" data-i18n="PwaBtnInstall"></button>
-                  <span class="muted small" id="aboutInstallAppStatus"></span>
-                </div>
-              </div>
               <div id="settingsServerUpdateCard" class="about-update-section"></div>
             </div>
           </div>

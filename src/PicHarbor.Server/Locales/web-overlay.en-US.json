@@ -293,6 +293,7 @@
   "ServerNetworkSavedNoRestart": "Saved new network settings ({0}). Restart the server manually to apply.",
   "ServerNetworkOpenNewUrl": "Open New Address",
   "AboutBtnRerunWizard": "Re-run Setup Wizard",
+  "LanguageToggle": "Switch Language",
   "WizardTitleFirstRun": "PicHarbor First-Run Setup Wizard",
   "WizardTitleRerun": "Re-run Setup Wizard",
   "WizardStepPassword": "Password",

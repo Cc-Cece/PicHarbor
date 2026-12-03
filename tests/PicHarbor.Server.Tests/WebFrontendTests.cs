@@ -207,7 +207,7 @@ public sealed class WebFrontendTests
         html.ShouldContain("id=\"stopServerBtn\"");
         html.ShouldContain("id=\"serverStoppedOverlay\"");
         html.ShouldContain("id=\"serverStoppedReloadBtn\"");
-        html.ShouldContain("data-i18n=\"ServerBtnStop\"");
+        html.ShouldContain("data-i18n-title=\"ServerBtnStop\"");
         apiJs.ShouldContain("/api/server/stop");
 
         // 6 Settings sections and core controls
@@ -416,12 +416,32 @@ public sealed class WebFrontendTests
         // staying in the language it first rendered with.
         pwaJs.ShouldContain("onLocaleChange(refreshBannerTexts)");
         pwaJs.ShouldContain("renderBanner(\"PwaInstallBannerText\"");
-        // Settings About offers a permanent install entry so dismissing the
-        // banner does not remove the only way to install.
+        // Settings About offers a permanent install entry in the card header alongside Re-run Wizard,
+        // without persistent hint text on the page.
         pwaJs.ShouldContain("export async function promptPwaInstall()");
         pwaJs.ShouldContain("export function getPwaInstallState()");
         html.ShouldContain("id=\"aboutInstallAppBtn\"");
-        html.ShouldContain("id=\"aboutInstallAppStatus\"");
+        html.ShouldNotContain("id=\"aboutInstallAppStatus\"");
+
+        // Topbar right icon buttons in exact visual order (left-to-right: lang, theme, stop, logout, lock)
+        int tbRightStart = html.IndexOf("class=\"tb-right\"", StringComparison.Ordinal);
+        int tbRightEnd = html.IndexOf("</header>", tbRightStart, StringComparison.Ordinal);
+        tbRightStart.ShouldBeGreaterThan(0);
+        string tbRight = html[tbRightStart..tbRightEnd];
+        int langIdx = tbRight.IndexOf("id=\"langToggleBtn\"", StringComparison.Ordinal);
+        int themeIdx = tbRight.IndexOf("id=\"themeToggleBtn\"", StringComparison.Ordinal);
+        int stopIdx = tbRight.IndexOf("id=\"stopServerBtn\"", StringComparison.Ordinal);
+        int logoutIdx = tbRight.IndexOf("id=\"logoutBtn\"", StringComparison.Ordinal);
+        int lockIdx = tbRight.IndexOf("id=\"vaultLockBtn\"", StringComparison.Ordinal);
+        langIdx.ShouldBeGreaterThan(0);
+        themeIdx.ShouldBeGreaterThan(langIdx);
+        stopIdx.ShouldBeGreaterThan(themeIdx);
+        logoutIdx.ShouldBeGreaterThan(stopIdx);
+        lockIdx.ShouldBeGreaterThan(logoutIdx);
+        tbRight.ShouldContain("#pcl-globe");
+        tbRight.ShouldContain("#pcl-power");
+        tbRight.ShouldContain("#pcl-logout");
+        tbRight.ShouldContain("#pcl-lock");
 
         // Hamburger button hidden by default with higher specificity than .tb-ctrl, and only revealed at <=768px
         css.ShouldContain(".tb-ctrl.sidebar-toggle-btn");
@@ -446,7 +466,10 @@ public sealed class WebFrontendTests
 
         string otherSection = html[otherIdx..serverIdx];
         string moreSection = html[moreIdx..];
+        otherSection.ShouldContain("id=\"aboutInstallAppBtn\"");
         otherSection.ShouldContain("id=\"aboutRerunWizardBtn\"");
+        otherSection.IndexOf("id=\"aboutInstallAppBtn\"", StringComparison.Ordinal)
+            .ShouldBeLessThan(otherSection.IndexOf("id=\"aboutBindMode\"", StringComparison.Ordinal));
         otherSection.ShouldNotContain("id=\"aboutCheckLatestBtn\"");
         otherSection.ShouldNotContain("id=\"aboutVersion\"");
         otherSection.ShouldNotContain("id=\"aboutLatestStatus\"");

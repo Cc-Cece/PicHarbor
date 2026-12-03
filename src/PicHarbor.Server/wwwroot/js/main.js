@@ -43,6 +43,21 @@ function renderShellNav() {
   document.body.classList.remove("sidebar-open");
 }
 
+const LOCALE_CYCLE = ["zh-CN", "en-US", "zh-HK"];
+const LOCALE_LABELS = {
+  "zh-CN": "简体中文",
+  "en-US": "English",
+  "zh-HK": "繁體中文（香港）"
+};
+
+function renderLanguageButton() {
+  const btn = document.getElementById("langToggleBtn");
+  if (!btn) return;
+  const cur = getLocale();
+  const label = LOCALE_LABELS[cur] || cur;
+  btn.title = `${t("LanguageToggle")}: ${label}`;
+}
+
 function renderThemeButton() {
   const btn = document.getElementById("themeToggleBtn");
   if (!btn) return;
@@ -251,6 +266,13 @@ function initTopBar() {
     btn.addEventListener("click", () => store.navigate("sync", btn.dataset.syncSub));
   });
 
+  document.getElementById("langToggleBtn")?.addEventListener("click", async () => {
+    const cur = getLocale();
+    const idx = LOCALE_CYCLE.indexOf(cur);
+    const next = LOCALE_CYCLE[(idx + 1) % LOCALE_CYCLE.length];
+    await loadLocale(next);
+  });
+
   document.getElementById("themeToggleBtn").addEventListener("click", () => store.cycleTheme());
 
   const stopServerBtn = document.getElementById("stopServerBtn");
@@ -295,6 +317,7 @@ async function boot() {
     if (store.authenticated) store.loadPending().catch(() => {});
   });
   onLocaleChange((lang) => {
+    renderLanguageButton();
     renderThemeButton();
     renderLoginLangButtons();
     refreshPasswordToggleLabels();
@@ -312,6 +335,7 @@ async function boot() {
   });
 
   renderShellNav();
+  renderLanguageButton();
   renderThemeButton();
 
   const status = await authApi.status();

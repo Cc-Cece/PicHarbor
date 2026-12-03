@@ -293,6 +293,7 @@
   "ServerNetworkSavedNoRestart": "已保存新监听配置（{0}），请手动重启服务使其生效。",
   "ServerNetworkOpenNewUrl": "前往新地址",
   "AboutBtnRerunWizard": "重新运行设置向导",
+  "LanguageToggle": "切换语言",
   "WizardTitleFirstRun": "PicHarbor 首次设置向导",
   "WizardTitleRerun": "重新运行设置向导",
   "WizardStepPassword": "登录密码",

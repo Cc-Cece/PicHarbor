@@ -293,6 +293,7 @@
   "ServerNetworkSavedNoRestart": "已儲存新監聽設定（{0}），請手動重新啟動服務令其生效。",
   "ServerNetworkOpenNewUrl": "前往新網址",
   "AboutBtnRerunWizard": "重新執行設定精靈",
+  "LanguageToggle": "切換語言",
   "WizardTitleFirstRun": "PicHarbor 首次設定精靈",
   "WizardTitleRerun": "重新執行設定精靈",
   "WizardStepPassword": "登入密碼",

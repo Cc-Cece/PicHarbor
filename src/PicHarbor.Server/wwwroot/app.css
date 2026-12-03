@@ -443,6 +443,11 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
   background: rgba(255, 255, 255, 0.16);
 }
 
+.tb-ctrl-icon {
+  width: 32px;
+  padding: 0;
+}
+
 .tb-ctrl-danger {
   gap: 4px;
 }
