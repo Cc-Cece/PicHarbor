@@ -125,6 +125,8 @@ public static class PicHarborServerApp
         builder.Services.AddSingleton<IAndroidSyncRunner, CoreAndroidSyncRunner>();
         builder.Services.AddSingleton<ServerWirelessLinkService>();
         builder.Services.AddSingleton<IRemoteMoreRuntime, CoreRemoteMoreRuntime>();
+        builder.Services.AddSingleton<ServerRemoteService>();
+        builder.Services.AddHostedService<ServerRemoteHostedService>();
         builder.Services.AddSingleton<TaskProgressHub>();
         builder.Services.AddSingleton<ServerTaskManager>();
 

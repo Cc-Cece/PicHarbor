@@ -244,6 +244,10 @@ export const remoteApi = {
     apiFetch("/api/remote/dialog/prepare", { method: "POST", body: { dialog } }),
   dialogComplete: (dialog, button) =>
     apiFetch("/api/remote/dialog/complete", { method: "POST", body: { dialog, button } }),
+  startupUi: () => apiFetch("/api/remote/startup-ui"),
+  ackStartupUi: () => apiFetch("/api/remote/startup-ui/ack", { method: "POST" }),
+  policy: () => apiFetch("/api/remote/policy"),
+  consumeHint: (key) => apiFetch("/api/remote/hint", { method: "POST", body: { key } }),
   submitFeedback: async (values, attachments = []) => {
     const form = new FormData();
     form.append("values", JSON.stringify(values || {}));

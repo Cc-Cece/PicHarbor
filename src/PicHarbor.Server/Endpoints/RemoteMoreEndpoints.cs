@@ -3,18 +3,29 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using PicHarbor.Core.Remote;
+using PicHarbor.Server.Configuration;
 using PicHarbor.Server.GooglePhotos;
+using PicHarbor.Server.Runtime;
 
 namespace PicHarbor.Server.Endpoints;
 
 public interface IRemoteMoreRuntime
 {
+    string DataDirectory => RemoteRuntime.Home;
     Task<JsonObject> CallAsync(string action, JsonObject? payload = null, CancellationToken ct = default);
 }
 
 public sealed class CoreRemoteMoreRuntime : IRemoteMoreRuntime
 {
-    private readonly RemoteRuntime runtime = new();
+    private readonly RemoteRuntime runtime;
+
+    public CoreRemoteMoreRuntime(ServerOptions options)
+    {
+        string servicesDir = Path.Combine(options.ResolveDataDir(), "services");
+        runtime = new RemoteRuntime(servicesDir, host: "server");
+    }
+
+    public string DataDirectory => runtime.DataDirectory;
 
     public Task<JsonObject> CallAsync(string action, JsonObject? payload = null, CancellationToken ct = default) =>
         runtime.CallAsync(action, payload, ct);
@@ -168,12 +179,12 @@ public static class RemoteMoreEndpoints
                     values = body?["values"] is JsonObject vals ? vals.DeepClone().AsObject() : new JsonObject();
                 }
 
-                // Server generates email and account_ref matching WPF RemoteMoreControl.cs
+                // Server generates email and account_ref matching WPF RemoteMoreControl.cs (using server services dir)
                 string email = credentialStore.GetSnapshot().Email?.Trim() ?? "";
                 values["email"] = email;
                 values["account_ref"] = string.IsNullOrEmpty(email)
                     ? ""
-                    : Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(RemoteRuntime.Home + email)));
+                    : Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(runtime.DataDirectory + email)));
 
                 var payload = new JsonObject
                 {
@@ -187,6 +198,47 @@ public static class RemoteMoreEndpoints
             {
                 try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true); } catch { }
             }
+        });
+
+        app.MapGet("/api/remote/startup-ui", (ServerRemoteService remoteService) =>
+        {
+            JsonObject? ui = remoteService.PeekPendingStartupUi();
+            var payload = new JsonObject { ["ui"] = ui };
+            return Results.Text(payload.ToJsonString(), "application/json");
+        });
+
+        app.MapPost("/api/remote/startup-ui/ack", (ServerRemoteService remoteService) =>
+        {
+            remoteService.ClearPendingStartupUi();
+            return Results.Ok(new { ok = true });
+        });
+
+        app.MapGet("/api/remote/policy", (ServerRemoteService remoteService) =>
+        {
+            RemotePolicyStateDto state = remoteService.GetPolicyState();
+            return Results.Ok(new
+            {
+                lockedKeys = state.LockedKeys,
+                hints = state.Hints.ToDictionary(
+                    kv => kv.Key,
+                    kv => new { id = kv.Value.Id, scope = kv.Value.Scope, message = kv.Value.Message })
+            });
+        });
+
+        app.MapPost("/api/remote/hint", async (
+            HttpContext httpContext,
+            ServerRemoteService remoteService,
+            CancellationToken ct) =>
+        {
+            JsonObject? body = await ReadJsonObjectAsync(httpContext, ct).ConfigureAwait(false);
+            string key = body?["key"]?.GetValue<string>()?.Trim() ?? "";
+            if (string.IsNullOrEmpty(key))
+            {
+                return ApiError.Result(StatusCodes.Status400BadRequest, "INVALID_REQUEST", "key is required.");
+            }
+
+            (bool hadHint, bool locked, string message) = await remoteService.ConsumeHintAsync(key, ct).ConfigureAwait(false);
+            return Results.Ok(new { ok = true, hadHint, locked, message });
         });
     }
 

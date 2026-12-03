@@ -75,11 +75,24 @@ public static class SettingsEndpoints
         endpoints.MapPut("/api/settings/preferences", (
             UpdatePreferencesRequest? body,
             ServerSettingsStore store,
-            ServerWirelessLinkService wireless) =>
+            ServerWirelessLinkService wireless,
+            ServerRemoteService remoteService) =>
         {
             if (body is null)
             {
                 return ApiError.Result(StatusCodes.Status400BadRequest, "INVALID_REQUEST", "Request body is required.");
+            }
+
+            PersistedServerSettings currentSnap = store.Snapshot();
+            IReadOnlyList<string> lockedViolations = remoteService.FindLockedViolations(
+                body,
+                currentSnap.Preferences ?? new ServerPreferences());
+            if (lockedViolations.Count > 0)
+            {
+                return ApiError.Result(
+                    StatusCodes.Status403Forbidden,
+                    "POLICY_LOCKED",
+                    $"Setting(s) locked by application configuration: {string.Join(", ", lockedViolations)}");
             }
 
             if (body.OrganizeScheme is not null && !ValidOrganizeSchemes.Contains(body.OrganizeScheme.Trim()))

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
@@ -10,6 +11,7 @@ using PicHarbor.Core.Organize;
 using PicHarbor.Server;
 using PicHarbor.Server.Auth;
 using PicHarbor.Server.Configuration;
+using PicHarbor.Server.Endpoints;
 using StbImageWriteSharp;
 
 namespace PicHarbor.Server.Tests;
@@ -79,7 +81,11 @@ internal sealed class ServerTestHost : IAsyncDisposable
                 configureOptions?.Invoke(opts);
             },
             overrideUrls: ["http://127.0.0.1:0"],
-            configureServices: configureServices);
+            configureServices: services =>
+            {
+                services.AddSingleton<IRemoteMoreRuntime>(new NoOpRemoteMoreRuntime(Path.Combine(dataDir, "services")));
+                configureServices?.Invoke(services);
+            });
 
         await app.StartAsync(ct);
 
@@ -188,5 +194,13 @@ internal sealed class ServerTestHost : IAsyncDisposable
         var file = new RemoteFile(sourcePath, size, null);
         journal.EnsurePending(file);
         journal.MarkDone(file.Path, file.Size, destRel, metadata, DateTimeOffset.UtcNow);
+    }
+
+    private sealed class NoOpRemoteMoreRuntime(string dataDirectory) : IRemoteMoreRuntime
+    {
+        public string DataDirectory => dataDirectory;
+
+        public Task<JsonObject> CallAsync(string action, JsonObject? payload = null, CancellationToken ct = default) =>
+            Task.FromResult(new JsonObject { ["ok"] = false, ["error"] = "TEST_STUB" });
     }
 }

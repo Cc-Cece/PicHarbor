@@ -108,6 +108,7 @@ public static class WizardEndpoints
             SessionStore sessions,
             LibraryRootRegistry registry,
             ServerUpdateEnvironment updateEnv,
+            ServerRemoteService remoteService,
             IHostApplicationLifetime lifetime,
             HttpContext context) =>
         {
@@ -269,6 +270,11 @@ public static class WizardEndpoints
                 AutostartEnabled = effectiveAutostart,
                 SetupCompleted = true
             });
+
+            if (!wasInitialized)
+            {
+                _ = Task.Run(() => remoteService.StartIfInitializedAsync(CancellationToken.None));
+            }
 
             bool networkChanged = targetPort != options.Port
                 || !string.Equals(targetBindMode, options.BindMode, StringComparison.OrdinalIgnoreCase);

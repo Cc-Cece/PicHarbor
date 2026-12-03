@@ -1,4 +1,4 @@
-import { authApi, runCommand, serverApi, setUnauthorizedHandler } from "./api.js";
+import { authApi, remoteApi, runCommand, serverApi, setUnauthorizedHandler } from "./api.js";
 import { detectDefaultLocale, getLocale, loadLocale, onLocaleChange, t, tError } from "./i18n.js";
 import { store } from "./shell-store.js";
 import { taskRegistry } from "./task-registry.js";
@@ -7,6 +7,7 @@ import { initTaskDock } from "./components/task-dock.js";
 import { createLoadingOverlay } from "./components/loading-indicator.js";
 import { clearAllGalleryCache } from "./components/gallery-cache.js";
 import { initPwaInstallGuide } from "./components/pwa-install.js";
+import { showRemoteDialog } from "./components/remote-more.js";
 import { openSetupWizard } from "./components/setup-wizard.js";
 import { hideVaultUnlockOverlay, initVaultController, refreshVaultStatus } from "./components/vault-overlay.js";
 import { initBackupView } from "./views/backup-view.js";
@@ -88,6 +89,18 @@ function renderAuthOverlay() {
   setupForm.classList.toggle("hidden", !store.setupRequired);
 }
 
+async function checkPendingRemoteStartupUi() {
+  try {
+    const res = await remoteApi.startupUi();
+    if (res?.ui) {
+      await showRemoteDialog(res.ui);
+      await remoteApi.ackStartupUi().catch(() => {});
+    }
+  } catch {
+    // Remote startup dialog is best-effort.
+  }
+}
+
 async function bootstrapAuthenticatedData() {
   const shellMain = document.querySelector("main.shell-main");
   const bootLoader = createLoadingOverlay(shellMain, { defaultTextKey: "Loading" });
@@ -100,6 +113,7 @@ async function bootstrapAuthenticatedData() {
   } finally {
     bootLoader.hide();
   }
+  checkPendingRemoteStartupUi();
 }
 
 const EYE_OPEN_SVG = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>`;

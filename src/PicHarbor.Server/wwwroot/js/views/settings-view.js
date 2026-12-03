@@ -1,9 +1,9 @@
-import { authApi, fsApi, runCommand, settingsApi, taskApi, toolsApi, vaultApi, wirelessApi } from "../api.js";
+import { authApi, fsApi, remoteApi, runCommand, settingsApi, taskApi, toolsApi, vaultApi, wirelessApi } from "../api.js";
 import { getLocale, loadLocale, onLocaleChange, t, tError } from "../i18n.js";
 import { store } from "../shell-store.js";
 import { taskRegistry } from "../task-registry.js";
 import { openFolderBrowserModal } from "../components/folder-browser-modal.js";
-import { showToast } from "../components/modal-stack.js";
+import { pushModal, showToast } from "../components/modal-stack.js";
 import { createLoadingOverlay } from "../components/loading-indicator.js";
 import { createRemoteMoreController } from "../components/remote-more.js";
 import { createServerUpdateController } from "../components/server-update-card.js";
@@ -1137,8 +1137,99 @@ export function initSettingsView() {
     }
   }
 
+  // Remote policy lock & hint enforcement
+  let remotePolicyLocked = new Set();
+  let remotePolicyHints = {};
+
+  function getPolicyControlBindings() {
+    return [
+      { keys: ["GroupMediaByDevice"], elements: [prefGroupByDevice] },
+      { keys: ["SyncExifToLastWriteTime"], elements: [prefSyncExifMtime] },
+      { keys: ["SyncExifToCreationTime"], elements: [prefSyncExifCtime] },
+      { keys: ["AutoCompleteLivePhotoPair"], elements: [prefLivePair] },
+      { keys: ["AutoCompleteAaeSidecar"], elements: [prefAaeSidecar] },
+      { keys: ["AutoCompleteRawJpg"], elements: [prefRawJpg] },
+      { keys: ["ReadTimeoutSeconds"], elements: [prefReadTimeout] },
+      { keys: ["GooglePhotosThreads"], elements: [prefGpThreads] },
+      { keys: ["GooglePhotosUnlimitedQuality", "GooglePhotosStorageSaver"], elements: [prefGpQuality] },
+      { keys: ["GooglePhotosLiveStrategy"], elements: [prefGpLiveStrategy] },
+      { keys: ["GooglePhotosSkipExistingFilenames"], elements: [prefGpSkipExisting] },
+      { keys: ["GooglePhotosTimeoutSeconds"], elements: [prefGpTimeout] },
+      { keys: ["GooglePhotosAutoRetryAttempts"], elements: [prefGpRetry] },
+      { keys: ["CurrentLanguage"], elements: Array.from(langBtns) }
+    ];
+  }
+
+  function applyRemotePolicyLocks() {
+    for (const binding of getPolicyControlBindings()) {
+      const matchedKey = binding.keys.find((k) => remotePolicyLocked.has(k)) || "";
+      const locked = Boolean(matchedKey);
+      for (const el of binding.elements) {
+        if (!el) continue;
+        el.disabled = locked;
+        const container = el.closest(".toggle-row, .field-row, label") || el.parentElement;
+        if (locked) {
+          el.dataset.policyLockedKey = matchedKey;
+          if (container) container.dataset.policyLockedKey = matchedKey;
+        } else {
+          delete el.dataset.policyLockedKey;
+          if (container && container.dataset.policyLockedKey && binding.keys.includes(container.dataset.policyLockedKey)) {
+            delete container.dataset.policyLockedKey;
+          }
+        }
+      }
+    }
+  }
+
+  async function showPolicyLockedHint(policyKey) {
+    if (!policyKey) return;
+    let message = remotePolicyHints[policyKey]?.message || t("RemoteSettingLockedHint");
+    try {
+      const res = await remoteApi.consumeHint(policyKey);
+      if (res?.message) message = res.message;
+      delete remotePolicyHints[policyKey];
+    } catch {
+      // Best-effort receipt.
+    }
+
+    const okBtn = document.createElement("button");
+    okBtn.type = "button";
+    okBtn.className = "tool-btn primary";
+    okBtn.textContent = t("BtnOk") || "OK";
+
+    const modal = pushModal({
+      id: "remote-policy-hint",
+      title: t("RemoteSettingLockedTitle"),
+      body: message,
+      footer: [okBtn]
+    });
+    okBtn.addEventListener("click", () => modal.close());
+  }
+
+  screen.addEventListener("click", (e) => {
+    const target = e.target?.closest?.("[data-policy-locked-key]");
+    const key = target?.dataset?.policyLockedKey;
+    if (!key) return;
+    e.preventDefault();
+    e.stopPropagation();
+    showPolicyLockedHint(key);
+  }, true);
+
+  async function refreshRemotePolicy() {
+    if (!store.authenticated) return;
+    try {
+      const state = await remoteApi.policy();
+      remotePolicyLocked = new Set(Array.isArray(state?.lockedKeys) ? state.lockedKeys : []);
+      remotePolicyHints = state?.hints && typeof state.hints === "object" ? { ...state.hints } : {};
+      applyRemotePolicyLocks();
+    } catch {
+      // Policy lookup is best-effort.
+    }
+  }
+
   function refreshActiveSubTabData() {
     if (!store.authenticated || store.tab !== "settings") return;
+    refreshRemotePolicy();
     if (store.settingsSubTab === "tools") {
       loadRecycledCopies();
       refreshDbMetrics();
@@ -1163,6 +1254,7 @@ export function initSettingsView() {
     renderSubNav();
     refreshActiveSubTabData();
     if (store.authenticated) {
+      refreshRemotePolicy();
       serverUpdateController.refreshStatus();
       setTimeout(() => {
         if (store.authenticated) serverUpdateController.refreshStatus();

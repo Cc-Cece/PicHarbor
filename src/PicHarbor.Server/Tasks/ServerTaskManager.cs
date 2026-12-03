@@ -16,6 +16,7 @@ using PicHarbor.Core.Transfer;
 using PicHarbor.Core.Util;
 using PicHarbor.Server.Endpoints;
 using PicHarbor.Server.GooglePhotos;
+using PicHarbor.Server.Runtime;
 using PicHarbor.Server.Storage;
 
 namespace PicHarbor.Server.Tasks;
@@ -107,6 +108,7 @@ public sealed class ServerTaskManager : IDisposable
     private readonly TaskProgressHub progressHub;
     private readonly GooglePhotosCredentialStore? googlePhotosCredentialStore;
     private readonly ServerSettingsStore? settingsStore;
+    private readonly ServerRemoteService? remoteService;
     private readonly TimeProvider timeProvider;
     private readonly long minFreeBytesForBackup;
 
@@ -124,7 +126,8 @@ public sealed class ServerTaskManager : IDisposable
         TimeProvider? timeProvider = null,
         long minFreeBytesForBackup = DefaultMinFreeBytesForBackup,
         IIPhoneSyncRunner? iphoneSyncRunner = null,
-        IAndroidSyncRunner? androidSyncRunner = null)
+        IAndroidSyncRunner? androidSyncRunner = null,
+        ServerRemoteService? remoteService = null)
     {
         this.libraryRegistry = libraryRegistry;
         this.androidOrchestrator = androidOrchestrator;
@@ -135,6 +138,7 @@ public sealed class ServerTaskManager : IDisposable
         this.progressHub = progressHub;
         this.googlePhotosCredentialStore = googlePhotosCredentialStore;
         this.settingsStore = settingsStore;
+        this.remoteService = remoteService;
         this.timeProvider = timeProvider ?? TimeProvider.System;
         this.minFreeBytesForBackup = minFreeBytesForBackup;
     }
@@ -1259,6 +1263,8 @@ public sealed class ServerTaskManager : IDisposable
             managed.ErrorCode = errorCode;
             managed.ErrorMessage = errorMessage;
         }
+
+        remoteService?.ObserveTaskTerminal(managed.Snapshot());
     }
 
     private void PublishEvent(ManagedTask managed)
