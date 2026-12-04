@@ -259,6 +259,16 @@ public sealed class LinkHost : IAsyncDisposable
     {
         lifetime.Cancel();
         listener.Stop();
+        foreach (string key in runs.Keys.ToList())
+        {
+            if (runs.TryRemove(key, out SessionRun? run))
+            {
+                lock (run.Gate)
+                {
+                    run.Dispose();
+                }
+            }
+        }
         certificate.Dispose();
         lifetime.Dispose();
         return ValueTask.CompletedTask;
@@ -700,65 +710,88 @@ public sealed class LinkHost : IAsyncDisposable
             throw new InvalidOperationException("归档目录或设备身份还没有准备好。");
         }
 
-        if (!string.IsNullOrWhiteSpace(sha))
+        SessionRun run = GetOrCreateRun(device, archiveId, target);
+        lock (run.Gate)
         {
-            using var probe = TransferJournal.Open(target.Root);
-            probe.BindDevice(archiveId);
-            if (probe.HasCompletedHash(sha, target.Root))
+            TransferJournal journal = run.Journal;
+            if (!string.IsNullOrWhiteSpace(sha) && journal.HasCompletedHash(sha, target.Root))
             {
                 File.Delete(staging);
                 return;
             }
+
+            string source = SourcePath(archiveId, id, name);
+            var when = FromUnix(created);
+            var remote = new RemoteFile(source, size, when);
+            journal.EnsurePending(remote);
+            journal.MarkInProgress(source, size, DateTimeOffset.UtcNow);
+            string? existing = journal.GetDestRelativePath(source, size);
+            var metadata = new ExifMetadataExtractor().Extract(staging);
+            if (metadata.DateTimeOriginal is null && when is not null)
+            {
+                metadata = metadata with { DateTimeOriginal = when.Value.LocalDateTime };
+            }
+
+            string relative;
+            if (existing is not null)
+            {
+                relative = existing;
+            }
+            else
+            {
+                string proposed = new DateFolderOrganizer().GetRelativeDestination(
+                    remote, metadata, run.Scheme, target.GroupByDevice ? device.Name : null);
+                relative = CollisionSuffix.Resolve(proposed, candidate =>
+                    !run.UsedDestPaths.Contains(candidate) && !File.Exists(Path.Combine(target.Root, candidate)));
+                run.UsedDestPaths.Add(relative);
+            }
+
+            string full = Path.Combine(target.Root, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+            MoveIntoPlace(staging, full);
+            journal.MarkDone(source, size, relative, metadata, DateTimeOffset.UtcNow, string.IsNullOrWhiteSpace(sha) ? Sha256(full) : sha);
+            journal.RecordHistoryItem(run.SessionId, source, relative, size, DateTimeOffset.UtcNow, null);
+            run.Files++;
+            run.Bytes += size;
+        }
+    }
+
+    private SessionRun GetOrCreateRun(PairedDevice device, string archiveId, ArchiveTarget target)
+    {
+        if (runs.TryGetValue(device.Id, out SessionRun? existing))
+        {
+            if (string.Equals(existing.Root, target.Root, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(existing.ArchiveId, archiveId, StringComparison.Ordinal))
+            {
+                return existing;
+            }
+
+            if (runs.TryRemove(device.Id, out SessionRun? stale))
+            {
+                lock (stale.Gate)
+                {
+                    stale.Journal.CompleteBackupSession(stale.SessionId, stale.Files, stale.Bytes);
+                    stale.Dispose();
+                }
+            }
         }
 
-        using var journal = TransferJournal.Open(target.Root);
-        journal.BindDevice(archiveId);
-        string registered = journal.RegisterOrUpdateDevice(archiveId, device.Name, null, archiveId, device.Platform, DateTimeOffset.UtcNow);
-        string source = SourcePath(archiveId, id, name);
-        var when = FromUnix(created);
-        var remote = new RemoteFile(source, size, when);
-        journal.EnsurePending(remote);
-        journal.MarkInProgress(source, size, DateTimeOffset.UtcNow);
-        string? existing = journal.GetDestRelativePath(source, size);
-        var metadata = new ExifMetadataExtractor().Extract(staging);
-        if (metadata.DateTimeOriginal is null && when is not null)
+        return runs.GetOrAdd(device.Id, _ =>
         {
-            metadata = metadata with { DateTimeOriginal = when.Value.LocalDateTime };
-        }
+            TransferJournal journal = TransferJournal.Open(target.Root);
+            journal.BindDevice(archiveId);
+            string registered = journal.RegisterOrUpdateDevice(archiveId, device.Name, null, archiveId, device.Platform, DateTimeOffset.UtcNow);
+            OrganizeScheme? recorded = journal.GetOrganizeScheme();
+            OrganizeScheme scheme = recorded ?? target.Scheme;
+            if (recorded is null)
+            {
+                journal.SetOrganizeScheme(scheme);
+            }
 
-        OrganizeScheme? recorded = journal.GetOrganizeScheme();
-        OrganizeScheme scheme = recorded ?? target.Scheme;
-        if (recorded is null)
-        {
-            journal.SetOrganizeScheme(scheme);
-        }
-
-        string relative;
-        if (existing is not null)
-        {
-            relative = existing;
-        }
-        else
-        {
-            var used = journal.GetUsedDestPaths();
-            string proposed = new DateFolderOrganizer().GetRelativeDestination(
-                remote, metadata, scheme, target.GroupByDevice ? device.Name : null);
-            relative = CollisionSuffix.Resolve(proposed, candidate =>
-                !used.Contains(candidate) && !File.Exists(Path.Combine(target.Root, candidate)));
-        }
-
-        string full = Path.Combine(target.Root, relative);
-        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
-        MoveIntoPlace(staging, full);
-        journal.MarkDone(source, size, relative, metadata, DateTimeOffset.UtcNow, string.IsNullOrWhiteSpace(sha) ? Sha256(full) : sha);
-        if (!runs.TryGetValue(device.Id, out SessionRun? run))
-        {
             long sessionId = journal.BeginBackupSession(archiveId, registered, null, DateTimeOffset.UtcNow);
-            run = new SessionRun(sessionId, 0, 0, target.Root);
-        }
-
-        journal.RecordHistoryItem(run.SessionId, source, relative, size, DateTimeOffset.UtcNow, null);
-        runs[device.Id] = run with { Files = run.Files + 1, Bytes = run.Bytes + size };
+            var used = new HashSet<string>(journal.GetUsedDestPaths(), StringComparer.OrdinalIgnoreCase);
+            return new SessionRun(sessionId, target.Root, archiveId, scheme, journal, used);
+        });
     }
 
     private void FinishRun(string pairingId)
@@ -770,8 +803,11 @@ public sealed class LinkHost : IAsyncDisposable
             return;
         }
 
-        using var journal = TransferJournal.Open(run.Root);
-        journal.CompleteBackupSession(run.SessionId, run.Files, run.Bytes);
+        lock (run.Gate)
+        {
+            run.Journal.CompleteBackupSession(run.SessionId, run.Files, run.Bytes);
+            run.Dispose();
+        }
     }
 
     private void RememberArchive(PairedDevice device, string archiveId)
@@ -1047,7 +1083,29 @@ public sealed class LinkHost : IAsyncDisposable
 
     private sealed record OfferBody(string? Direction, string? Scope, int Count);
 
-    private sealed record SessionRun(long SessionId, int Files, long Bytes, string Root);
+    private sealed class SessionRun : IDisposable
+    {
+        public SessionRun(long sessionId, string root, string archiveId, OrganizeScheme scheme, TransferJournal journal, HashSet<string> usedDestPaths)
+        {
+            SessionId = sessionId;
+            Root = root;
+            ArchiveId = archiveId;
+            Scheme = scheme;
+            Journal = journal;
+            UsedDestPaths = usedDestPaths;
+        }
+
+        public long SessionId { get; }
+        public string Root { get; }
+        public string ArchiveId { get; }
+        public OrganizeScheme Scheme { get; }
+        public TransferJournal Journal { get; }
+        public HashSet<string> UsedDestPaths { get; }
+        public object Gate { get; } = new();
+        public int Files { get; set; }
+        public long Bytes { get; set; }
+        public void Dispose() => Journal.Dispose();
+    }
 
     private sealed record ArchiveTarget(string Root, OrganizeScheme Scheme, bool GroupByDevice);
 

@@ -27,7 +27,9 @@ public sealed record IPhoneBackupExecutionResult(
     int CopiedCount,
     int SkippedCount,
     int FailedCount,
-    bool WasCancelled);
+    bool WasCancelled,
+    UsbScanDiagnostics? Diagnostics = null,
+    int SuspectedOptimizedCount = 0);
 
 public interface IIPhoneBackupRunner
 {
@@ -63,11 +65,8 @@ public sealed class CoreIPhoneBackupRunner : IIPhoneBackupRunner
         await client.ConnectAsync(cancellationToken).ConfigureAwait(false);
 
         var enumerator = new DcimEnumerator(client);
-        var files = new List<RemoteFile>();
-        await foreach (RemoteFile file in enumerator.EnumerateAsync(cancellationToken: cancellationToken).ConfigureAwait(false))
-        {
-            files.Add(file);
-        }
+        UsbMediaScanResult scanResult = await enumerator.EnumerateMediaRootsAsync(includeCplAssets: true, cancellationToken: cancellationToken).ConfigureAwait(false);
+        var files = scanResult.Files.ToList();
 
         files = ApplyScopeFilter(files, request);
         long totalBytes = files.Sum(f => f.Size);
@@ -171,7 +170,13 @@ public sealed class CoreIPhoneBackupRunner : IIPhoneBackupRunner
             progress.Report(transferProgress.Snapshot());
         }
 
-        return new IPhoneBackupExecutionResult(copied, skipped, failed, WasCancelled: false);
+        return new IPhoneBackupExecutionResult(
+            copied,
+            skipped,
+            failed,
+            WasCancelled: false,
+            Diagnostics: scanResult.Diagnostics,
+            SuspectedOptimizedCount: copier.SuspectedOptimizedCount);
     }
 
     public static List<RemoteFile> ApplyScopeFilter(

@@ -7,10 +7,12 @@ The protobuf layout follows the same create-media fields already used by the iOS
 existing still. Schema reference: xob0t/gotohp create_media_items.go (MIT, copyright 2024 xob0t).
 """
 import base64
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import hashlib
 import json
 import os
 import sys
+import threading
 from pathlib import Path
 
 from blackboxprotobuf import decode_message
@@ -18,9 +20,12 @@ from blackboxprotobuf import decode_message
 # Shared wire schema and payloads are maintained in the canonical gpmc package.
 from gpmc.live import commit_pair, motion_key
 
+_emit_lock = threading.Lock()
+
 
 def emit(event):
-    print(json.dumps(event, ensure_ascii=False, separators=(",", ":")), file=sys.stderr, flush=True)
+    with _emit_lock:
+        print(json.dumps(event, ensure_ascii=False, separators=(",", ":")), file=sys.stderr, flush=True)
 
 
 def result(payload):
@@ -131,16 +136,41 @@ def main():
         return 1
     results = {}
     failed = []
-    for item in config.get("pairs") or []:
+    results_lock = threading.Lock()
+    pairs = list(config.get("pairs") or [])
+    threads = max(1, min(8, int(config.get("threads") or 1)))
+
+    def process_item(item):
         photo = item.get("photo")
         video = item.get("video")
         try:
             key, _state = one_pair(client.api, item, quality, route)
-            results[os.path.abspath(photo)] = key
-            results[os.path.abspath(video)] = key
+            with results_lock:
+                results[os.path.abspath(photo)] = key
+                results[os.path.abspath(video)] = key
         except Exception as error:
-            failed.append({"photo": photo, "video": video, "error": str(error)})
-            emit({"phase": "failed", "filename": os.path.basename(photo or ""), "path": photo or "", "error": str(error), "bytes_completed": 0, "bytes_total": 0})
+            pair_paths = [p for p in (photo, video) if p]
+            with results_lock:
+                failed.append({"photo": photo, "video": video, "error": str(error)})
+            emit({
+                "phase": "failed",
+                "filename": os.path.basename(photo or ""),
+                "path": photo or "",
+                "paths": pair_paths,
+                "error": str(error),
+                "bytes_completed": 0,
+                "bytes_total": 0,
+            })
+
+    if threads <= 1 or len(pairs) <= 1:
+        for item in pairs:
+            process_item(item)
+    else:
+        with ThreadPoolExecutor(max_workers=threads) as executor:
+            futures = [executor.submit(process_item, item) for item in pairs]
+            for fut in as_completed(futures):
+                fut.result()
+
     result({"status": "ok", "results": results, "failed": failed})
     return 0
 

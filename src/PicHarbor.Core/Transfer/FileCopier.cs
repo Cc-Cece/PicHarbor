@@ -81,6 +81,12 @@ public sealed class FileCopier : IDisposable
     private readonly HashSet<string> assignedDestPaths;
     private readonly ForwardProgressWatchdog? progressWatchdog;
 
+    /// <summary>
+    /// Number of unique <c>/PhotoData/CPLAssets/</c> JPEG files smaller than 500 KB copied in this run,
+    /// which may be iCloud Optimize Storage reduced-size copies rather than full originals.
+    /// </summary>
+    public int SuspectedOptimizedCount { get; private set; }
+
     /// <summary>Creates a copier targeting <paramref name="destinationRoot"/>.</summary>
     public FileCopier(
         IMediaSourceClient client,
@@ -335,6 +341,15 @@ public sealed class FileCopier : IDisposable
                 return new CopyResult(CopyStatus.Failed, file, null, 0, error);
             }
 
+            if (file.Source == UsbMediaSource.CplAssets &&
+                !string.IsNullOrWhiteSpace(sha256) &&
+                journal.HasCompletedHash(sha256, destinationRoot))
+            {
+                SafeDelete(stagingPath);
+                progressWatchdog?.RecordProgress();
+                return new CopyResult(CopyStatus.Skipped, file, null, 0, "Duplicate content already backed up from DCIM.");
+            }
+
             MediaMetadata metadata = metadataExtractor.Extract(stagingPath);
             string relativeDest = ResolveUniqueRelativePath(organizer.GetRelativeDestination(file, metadata, organizeScheme, deviceSubfolder));
             string finalPath = PicHarbor.Core.Storage.ArchivePathResolver.Resolve(destinationRoot, relativeDest);
@@ -343,6 +358,10 @@ public sealed class FileCopier : IDisposable
             File.Move(stagingPath, finalPath);
 
             journal.MarkDone(file.Path, file.Size, relativeDest, metadata, clock.GetUtcNow(), sha256);
+            if (file.Source == UsbMediaSource.CplAssets && IsSuspectedOptimizedJpeg(file))
+            {
+                SuspectedOptimizedCount++;
+            }
             progressWatchdog?.RecordProgress();
             return new CopyResult(CopyStatus.Copied, file, relativeDest, written, null, sha256);
         }
@@ -495,6 +514,17 @@ public sealed class FileCopier : IDisposable
     private bool IsAvailable(string relativePath) =>
         !assignedDestPaths.Contains(relativePath) &&
         !File.Exists(Path.Combine(destinationRoot, relativePath));
+
+    private static bool IsSuspectedOptimizedJpeg(RemoteFile file)
+    {
+        if (file.Size >= 500 * 1024)
+        {
+            return false;
+        }
+        string ext = Path.GetExtension(file.Path);
+        return string.Equals(ext, ".jpg", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(ext, ".jpeg", StringComparison.OrdinalIgnoreCase);
+    }
 
     private static void SafeDelete(string path)
     {

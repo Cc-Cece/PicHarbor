@@ -270,7 +270,7 @@ public static class LivePhotoPlanner
                         img,
                         vid,
                         imgId,
-                        [FileSourceFingerprint.Compute(img.Path), FileSourceFingerprint.Compute(vid.Path)]));
+                        [FingerprintOf(img), FingerprintOf(vid)]));
                 }
                 else
                 {
@@ -364,5 +364,10 @@ public static class LivePhotoPlanner
     }
 
     private static LivePlanEntry MakeSingleEntry(LivePlanKind kind, GooglePhotosPreparedFile file, string? id) =>
-        new(kind, file, null, id, [FileSourceFingerprint.Compute(file.Path)]);
+        new(kind, file, null, id, [FingerprintOf(file)]);
+
+    private static FileSourceFingerprint FingerprintOf(GooglePhotosPreparedFile file) =>
+        !string.IsNullOrWhiteSpace(file.Sha256)
+            ? new FileSourceFingerprint(file.Path, file.Size, file.Sha256)
+            : FileSourceFingerprint.Compute(file.Path);
 }

@@ -732,6 +732,29 @@ public sealed class GooglePhotosSessionService : IDisposable
                     failedRecords.Add(record);
                     if (isRetry) FailedCount = failedRecords.Count;
                 }
+
+                if (evt.Paths is { Count: > 1 })
+                {
+                    foreach (string extraPath in evt.Paths.Where(p => !string.IsNullOrWhiteSpace(p) && !string.Equals(p, fullPath, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        string extraSource = string.IsNullOrWhiteSpace(archivePath)
+                            ? extraPath
+                            : Path.GetRelativePath(archivePath, extraPath);
+                        if (failedRecords.FindIndex(f => MatchesPath(f, extraPath, extraSource)) < 0)
+                        {
+                            failedRecords.Add(new GooglePhotosSyncItemRecord(
+                                kind,
+                                extraSource,
+                                target,
+                                extraPath,
+                                0,
+                                GooglePhotosScopeService.FormatSize(0),
+                                statusText,
+                                details));
+                        }
+                    }
+                    if (isRetry) FailedCount = failedRecords.Count;
+                }
             }
         }
 

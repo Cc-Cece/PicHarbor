@@ -817,15 +817,17 @@ public partial class BackupViewModel : ObservableObject
                 DeviceInfo? device = client.Device;
                 AddLog($"[INFO] Connected: {device?.Name ?? "iPhone"} ({device?.ProductType ?? "iOS"})");
 
-                AddLog("[INFO] Scanning /DCIM/ ...");
+                AddLog("[INFO] Scanning /DCIM/ and /PhotoData/CPLAssets/ ...");
                 var enumerator = new DcimEnumerator(client);
-                var files = new List<RemoteFile>();
+                UsbMediaScanResult scanResult = await enumerator.EnumerateMediaRootsAsync(includeCplAssets: true, cancellationToken: ct).ConfigureAwait(false);
+                await PauseGate.WaitAsync(ct).ConfigureAwait(false);
+                var files = scanResult.Files.ToList();
                 long totalBytes = 0;
 
-                await foreach (RemoteFile file in enumerator.EnumerateAsync(cancellationToken: ct).ConfigureAwait(false))
+                AddLog($"[INFO] USB 扫描完成：{scanResult.Diagnostics.FormatSummary()}");
+                if (scanResult.Diagnostics.FormatGuidance() is { } guidance)
                 {
-                    await PauseGate.WaitAsync(ct).ConfigureAwait(false);
-                    files.Add(file);
+                    AddLog($"[INFO] {guidance}");
                 }
 
                 DateTime? dateFrom = DateTime.TryParse(ScopeDateFromText, out var df) ? df : null;
@@ -1006,6 +1008,10 @@ public partial class BackupViewModel : ObservableObject
                     }
 
                     await PauseGate.WaitAsync(ct).ConfigureAwait(false);
+                    if (copier.SuspectedOptimizedCount > 0)
+                    {
+                        AddLog($"[INFO] 发现 {copier.SuspectedOptimizedCount:N0} 个较小体积的 iCloud 本地同步 JPEG（<500 KB），可能为优化版缩略图；已完整保留，如需原图请在设备端下载原片后重新备份。");
+                    }
                     stopwatch.Stop();
                     if (backupSessionId > 0)
                     {
@@ -1082,8 +1088,15 @@ public partial class BackupViewModel : ObservableObject
                 var organizer = new DateFolderOrganizer();
                 OrganizeScheme scheme = ParseSchemeToken(SelectedScheme);
 
+                UsbMediaScanResult scanResult = await enumerator.EnumerateMediaRootsAsync(includeCplAssets: true).ConfigureAwait(false);
+                AddLog($"[DRY RUN] {scanResult.Diagnostics.FormatSummary()}");
+                if (scanResult.Diagnostics.FormatGuidance() is { } guidance)
+                {
+                    AddLog($"[DRY RUN] {guidance}");
+                }
+
                 int count = 0;
-                await foreach (RemoteFile file in enumerator.EnumerateAsync().ConfigureAwait(false))
+                foreach (RemoteFile file in scanResult.Files)
                 {
                     count++;
                     string relative = organizer.GetRelativeDestination(file, null, scheme);
