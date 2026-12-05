@@ -1166,6 +1166,17 @@ https://accounts.google.com/EmbeddedSetup</sys:String>
     <sys:String x:Key="NormalBackupOption">Normal mode: verify backup content on the computer</sys:String>
     <sys:String x:Key="StrictBackupOption">Verify source content before skipping (slower)</sys:String>
     <sys:String x:Key="LibraryCheckButton">Check this photo library</sys:String>
+    <sys:String x:Key="LibraryDeepCheckButton">Deep Verify</sys:String>
+    <sys:String x:Key="LibraryDeepCheckInProgress">Deep verifying…</sys:String>
+    <sys:String x:Key="LibraryCheckPhaseVerifying">Verifying</sys:String>
+    <sys:String x:Key="LibraryCheckPhaseRecycling">Recycling</sys:String>
+    <sys:String x:Key="LibraryCheckPhasePurging">Cleaning up</sys:String>
+    <sys:String x:Key="TaskAlreadyOnComputer">Already on PC</sys:String>
+    <sys:String x:Key="WirelessTaskInterrupted">Interrupted · Resumable</sys:String>
+    <sys:String x:Key="WirelessTaskResuming">Resuming</sys:String>
+    <sys:String x:Key="WirelessTaskCompleted">Completed</sys:String>
+    <sys:String x:Key="WirelessTaskStopped">Stopped</sys:String>
+    <sys:String x:Key="WirelessTaskFailed">Transfer failed</sys:String>
     <sys:String x:Key="LibraryIncludeButton">Include another archive</sys:String>
     <sys:String x:Key="LibraryCheckResult">Checked {0} items, recycled {1} duplicates, purged {2} copies.</sys:String>
     <sys:String x:Key="LibraryIncluded">Archive included in this library.</sys:String>

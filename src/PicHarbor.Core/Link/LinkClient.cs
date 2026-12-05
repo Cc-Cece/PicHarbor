@@ -30,6 +30,15 @@ internal sealed class LinkClient : IAsyncDisposable
         token = json.RootElement.GetProperty("token").GetString();
     }
 
+    public async Task SessionAsync(string deviceId, ECDsa ecdsa, CancellationToken cancellationToken)
+    {
+        string nonce = LinkBytes.Hex(RandomNumberGenerator.GetBytes(16));
+        byte[] sig = ecdsa.SignData(LinkProtocol.SessionMessage(nonce, fingerprint), HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+        string body = LinkJson.Text(new { deviceId, nonce, signature = Convert.ToBase64String(sig) });
+        using var json = await SendAsync("POST", "/v1/session", Encoding.UTF8.GetBytes(body), null, cancellationToken).ConfigureAwait(false);
+        token = json.RootElement.GetProperty("token").GetString();
+    }
+
     public async Task HelloAsync(string archiveId, string platform, bool directory, CancellationToken cancellationToken, string[]? capabilities = null)
     {
         string body = LinkJson.Text(new { archiveId, platform, directory, unreadable = false, name = "测试手机", capabilities });
@@ -54,6 +63,12 @@ internal sealed class LinkClient : IAsyncDisposable
     public async Task FinishAsync(string offerId, CancellationToken cancellationToken)
     {
         using var json = await SendAsync("POST", "/v1/offers/" + offerId + "/finish", [], token, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task FinishAsync(string offerId, bool success, string? error, CancellationToken cancellationToken)
+    {
+        byte[] body = Encoding.UTF8.GetBytes(LinkJson.Text(new { success, error }));
+        using var json = await SendAsync("POST", "/v1/offers/" + offerId + "/finish", body, token, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<JsonDocument> ManifestAsync(string model, object[] items, CancellationToken cancellationToken) =>

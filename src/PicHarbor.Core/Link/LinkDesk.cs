@@ -317,6 +317,11 @@ public sealed class LinkDesk
     /// <summary>Create a request. It carries no file bytes. Unbound/conflicted peers fall back to a model-persistent temporary bucket.</summary>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)]
     public LinkOffer? CreateOffer(string pairingId, string direction, string scope, int count, DateTimeOffset now)
+        => CreateOffer(pairingId, direction, scope, count, now, replaceAccepted: false);
+
+    /// <summary>Create a request, optionally replacing a stale accepted offer from an interrupted transfer.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)]
+    public LinkOffer? CreateOffer(string pairingId, string direction, string scope, int count, DateTimeOffset now, bool replaceAccepted)
     {
         Expire(now);
         if (count < 0)
@@ -344,6 +349,14 @@ public sealed class LinkDesk
         if (string.IsNullOrWhiteSpace(archiveId))
         {
             return null;
+        }
+
+        if (replaceAccepted)
+        {
+            foreach (string staleId in offers.Where(pair => pair.Value.PairingId == pairingId && pair.Value.Accepted).Select(pair => pair.Key).ToList())
+            {
+                offers.Remove(staleId);
+            }
         }
 
         if (offers.Values.Any(offer => offer.PairingId == pairingId && (offer.Accepted || offer.Expires > now)))
@@ -420,6 +433,40 @@ public sealed class LinkDesk
     {
         Expire(now);
         return offers.Values.Any(offer => offer.PairingId == pairingId && offer.Accepted);
+    }
+
+    /// <summary>Returns the currently accepted offer for <paramref name="pairingId"/>, if any.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)]
+    public LinkOffer? ActiveAcceptedOffer(string pairingId) =>
+        offers.Values.FirstOrDefault(offer => offer.PairingId == pairingId && offer.Accepted);
+
+    /// <summary>Restores a previously persisted accepted offer on startup so uploads can resume without re-confirmation.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)]
+    public void RestoreAcceptedOffer(LinkOffer offer)
+    {
+        ArgumentNullException.ThrowIfNull(offer);
+        if (!offer.Accepted || string.IsNullOrWhiteSpace(offer.Id) || string.IsNullOrWhiteSpace(offer.PairingId))
+        {
+            return;
+        }
+
+        offers[offer.Id] = offer;
+        if (!string.IsNullOrWhiteSpace(offer.ArchiveId) && !offer.IsTemporary)
+        {
+            keyToArchive[offer.PairingId] = offer.ArchiveId;
+        }
+    }
+
+    /// <summary>Removes all presence, offers, and identity bindings for an unpaired device.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)]
+    public void Forget(string pairingId)
+    {
+        peers.Remove(pairingId);
+        keyToArchive.Remove(pairingId);
+        foreach (string id in offers.Where(pair => pair.Value.PairingId == pairingId).Select(pair => pair.Key).ToList())
+        {
+            offers.Remove(id);
+        }
     }
 
     /// <summary>Archive id bound to this pairing key, if the identity step finished.</summary>

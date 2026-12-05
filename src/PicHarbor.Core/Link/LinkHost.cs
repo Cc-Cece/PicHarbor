@@ -57,6 +57,15 @@ public sealed class LinkHostOptions
 
     /// <summary>Keep the certificate only in memory. Intended for tests.</summary>
     public bool EphemeralCertificate { get; init; }
+
+    /// <summary>Optional staging root override for isolated tests.</summary>
+    internal string? StagingRootOverride { get; init; }
+
+    /// <summary>Optional link state directory override for isolated persistence/restart tests.</summary>
+    internal string? StateDirectoryOverride { get; init; }
+
+    /// <summary>Optional idle timeout before an active transfer without phone traffic is marked interrupted.</summary>
+    internal TimeSpan? TransferIdleTimeout { get; init; }
 }
 
 /// <summary>Listens for a paired phone and copies photos into the archive.</summary>
@@ -64,6 +73,8 @@ public sealed class LinkHost : IAsyncDisposable
 {
     private const int MaxManifest = 32 * 1024 * 1024;
     private const int MaxChunk = 8 * 1024 * 1024;
+    private static readonly TimeSpan DefaultTransferIdleTimeout = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan DefaultStagingRetention = TimeSpan.FromDays(7);
     private readonly LinkHostOptions options;
     private readonly TcpListener listener;
     private readonly X509Certificate2 certificate;
@@ -71,6 +82,9 @@ public sealed class LinkHost : IAsyncDisposable
     private readonly ConcurrentDictionary<string, PairedDevice> devices = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, string> sessions = new(StringComparer.Ordinal);
     private readonly string stagingRoot;
+    private readonly string stateDirectory;
+    private readonly bool persistState;
+    private readonly TimeSpan transferIdleTimeout;
     private readonly LinkDesk desk = new();
     private readonly ConcurrentDictionary<string, bool> scopePeers = new();
     private readonly ConcurrentDictionary<string, LinkCatalogRequest> catalogRequests = new();
@@ -91,6 +105,8 @@ public sealed class LinkHost : IAsyncDisposable
     private readonly ConcurrentDictionary<string, string> peerModels = new(StringComparer.Ordinal);
     private readonly object transferSync = new();
     private LinkTransferSnapshot? activeTransfer;
+    private int priorRunCopied;
+    private DateTimeOffset lastTransferActivityAt = DateTimeOffset.MinValue;
     private DateTimeOffset lastSpeedSampleAt = DateTimeOffset.MinValue;
     private long lastSpeedSampleBytes;
 
@@ -139,17 +155,22 @@ public sealed class LinkHost : IAsyncDisposable
     private string code;
     private DateTimeOffset codeExpires;
 
-    private LinkHost(LinkHostOptions options, TcpListener listener, X509Certificate2 certificate, IEnumerable<PairedDevice> known)
+    private LinkHost(LinkHostOptions options, TcpListener listener, X509Certificate2 certificate, IEnumerable<PairedDevice> known, string stateDirectory, bool persistState)
     {
         this.options = options;
         this.listener = listener;
         this.certificate = certificate;
+        this.stateDirectory = stateDirectory;
+        this.persistState = persistState;
+        transferIdleTimeout = options.TransferIdleTimeout ?? DefaultTransferIdleTimeout;
         foreach (var device in known)
         {
             devices[device.Id] = device;
         }
 
-        stagingRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PicHarbor", "link-staging");
+        stagingRoot = !string.IsNullOrWhiteSpace(options.StagingRootOverride)
+            ? options.StagingRootOverride!
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PicHarbor", "link-staging");
         Directory.CreateDirectory(stagingRoot);
         code = string.IsNullOrWhiteSpace(options.FixedCode) ? NewCode() : options.FixedCode.Trim();
         codeExpires = DateTimeOffset.UtcNow.AddMinutes(2);
@@ -222,10 +243,144 @@ public sealed class LinkHost : IAsyncDisposable
     {
         if (desk.Find(offerId, DateTimeOffset.UtcNow)?.PairingId != pairingId) return;
         FinishRun(pairingId);
-        FinishTransferTracking(pairingId, failed: false, errorMessage: null);
+        FinishTransferTracking(pairingId, LinkTransferState.Stopped, errorMessage: null);
         desk.Reject(offerId, pairingId);
         TransferStatus(pairingId, "备份已取消，可重新发起。");
         Changed?.Invoke();
+    }
+
+    /// <summary>Stops an active or interrupted wireless transfer from the computer side, preserving cumulative counts.</summary>
+    public void StopTransfer(string? pairingId = null)
+    {
+        string? targetPairing = pairingId;
+        if (string.IsNullOrWhiteSpace(targetPairing))
+        {
+            lock (transferSync) targetPairing = activeTransfer?.PairingId;
+        }
+        if (string.IsNullOrWhiteSpace(targetPairing)) return;
+
+        FinishRun(targetPairing);
+        FinishTransferTracking(targetPairing, LinkTransferState.Stopped, errorMessage: null);
+        TransferStatus(targetPairing, "备份已停止，可重新发起。");
+        Changed?.Invoke();
+    }
+
+    /// <summary>True when <paramref name="pairingId"/> currently has an accepted offer allowing uploads.</summary>
+    public bool IsUploadAllowed(string pairingId) => desk.UploadAllowed(pairingId, DateTimeOffset.UtcNow);
+
+    /// <summary>Marks an active wireless transfer as interrupted (resumable) without clearing counts or revoking upload permission.</summary>
+    public void MarkTransferInterrupted(string pairingId)
+    {
+        LinkTransferSnapshot? snap = null;
+        lock (transferSync)
+        {
+            if (activeTransfer is null || activeTransfer.PairingId != pairingId) return;
+            if (activeTransfer.State is not (LinkTransferState.Running or LinkTransferState.Resuming)) return;
+            snap = activeTransfer with
+            {
+                IsRunning = false,
+                IsCompleted = false,
+                IsFailed = false,
+                SpeedBytesPerSecond = 0,
+                FinishedAt = null,
+                State = LinkTransferState.Interrupted,
+            };
+            activeTransfer = snap;
+            PersistActiveTransferLocked();
+        }
+        if (snap is not null)
+        {
+            TransferStatus(pairingId, "传输已中断，重连后可继续续传。");
+            TransferProgressChanged?.Invoke(snap);
+        }
+    }
+
+    /// <summary>Unpairs a remembered device, removes its active sessions/offers, and deletes its staging <c>.part</c> files.</summary>
+    public bool RemovePairing(string pairingId)
+    {
+        if (string.IsNullOrWhiteSpace(pairingId)) return false;
+        bool existed = devices.TryRemove(pairingId, out _);
+        foreach (var pair in sessions.Where(p => string.Equals(p.Value, pairingId, StringComparison.Ordinal)).ToList())
+        {
+            sessions.TryRemove(pair.Key, out _);
+        }
+        scopePeers.TryRemove(pairingId, out _);
+        catalogRequests.TryRemove(pairingId, out _);
+        catalogs.TryRemove(pairingId, out _);
+        peerModels.TryRemove(pairingId, out _);
+        transferStates.TryRemove(pairingId, out _);
+        FinishRun(pairingId);
+        desk.Forget(pairingId);
+
+        LinkTransferSnapshot? stopped = null;
+        lock (transferSync)
+        {
+            if (activeTransfer is not null && activeTransfer.PairingId == pairingId)
+            {
+                stopped = activeTransfer with
+                {
+                    IsRunning = false,
+                    IsCompleted = false,
+                    IsFailed = false,
+                    SpeedBytesPerSecond = 0,
+                    FinishedAt = DateTimeOffset.UtcNow,
+                    State = LinkTransferState.Stopped,
+                };
+                activeTransfer = stopped;
+                ClearPersistedTransferLocked();
+            }
+        }
+
+        if (existed) SaveDevices();
+        CleanupDeviceStagingFiles(pairingId);
+        if (stopped is not null) TransferProgressChanged?.Invoke(stopped);
+        Changed?.Invoke();
+        return existed;
+    }
+
+    /// <summary>Deletes expired <c>.part</c> files under <c>link-staging</c> that have not been modified within <paramref name="maxAge"/> (default 7 days).</summary>
+    public int CleanupStaleStagingFiles(TimeSpan? maxAge = null, DateTimeOffset? now = null)
+    {
+        if (!Directory.Exists(stagingRoot)) return 0;
+        DateTime cutoffUtc = ((now ?? DateTimeOffset.UtcNow) - (maxAge ?? DefaultStagingRetention)).UtcDateTime;
+        int deleted = 0;
+        foreach (string file in Directory.EnumerateFiles(stagingRoot, "*.part"))
+        {
+            try
+            {
+                if (File.GetLastWriteTimeUtc(file) < cutoffUtc)
+                {
+                    File.Delete(file);
+                    deleted++;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+        return deleted;
+    }
+
+    /// <summary>Deletes all staging <c>.part</c> files belonging to <paramref name="pairingId"/>.</summary>
+    public int CleanupDeviceStagingFiles(string pairingId)
+    {
+        if (string.IsNullOrWhiteSpace(pairingId) || !Directory.Exists(stagingRoot)) return 0;
+        string prefix = pairingId + "-";
+        int deleted = 0;
+        foreach (string file in Directory.EnumerateFiles(stagingRoot, "*.part"))
+        {
+            string fileName = Path.GetFileName(file);
+            if (!fileName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+            try
+            {
+                File.Delete(file);
+                deleted++;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+        return deleted;
     }
 
     /// <summary>Ask an online phone to back up a scope. The phone confirms before any file moves.</summary>
@@ -292,11 +447,19 @@ public sealed class LinkHost : IAsyncDisposable
         {
             Directory.CreateDirectory(options.ArchiveRoot);
         }
-        var certificate = LoadCertificate(options.EphemeralCertificate);
-        var known = options.EphemeralCertificate ? [] : LoadDevices();
-        var listener = Listen(options);
-        var host = new LinkHost(options, listener, certificate, known);
+        string stateDir = !string.IsNullOrWhiteSpace(options.StateDirectoryOverride)
+            ? options.StateDirectoryOverride!
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PicHarbor", "link");
+        bool persistState = !options.EphemeralCertificate || !string.IsNullOrWhiteSpace(options.StateDirectoryOverride);
+        var certificate = LoadCertificate(options.EphemeralCertificate, stateDir);
+        var known = persistState ? LoadDevices(stateDir) : [];
+        var listener = Listen(options, stateDir);
+        var host = new LinkHost(options, listener, certificate, known, stateDir, persistState);
+        host.CleanupStaleStagingFiles();
+        host.RestorePersistedTransfer();
         _ = host.AcceptLoop();
+        _ = host.TransferWatchdogLoop();
+        _ = host.StagingCleanupLoop();
         if (options.Beacon)
         {
             _ = host.BeaconLoop();
@@ -573,7 +736,14 @@ public sealed class LinkHost : IAsyncDisposable
         }
 
         var body = JsonSerializer.Deserialize<OfferBody>(request.Body, LinkJson.Options);
-        LinkOffer? offer = desk.CreateOffer(device.Id, "phone-to-computer", body?.Scope ?? "all", body?.Count ?? 0, DateTimeOffset.UtcNow);
+        bool isInterrupted;
+        lock (transferSync)
+        {
+            isInterrupted = activeTransfer is not null
+                && activeTransfer.PairingId == device.Id
+                && activeTransfer.State == LinkTransferState.Interrupted;
+        }
+        LinkOffer? offer = desk.CreateOffer(device.Id, "phone-to-computer", body?.Scope ?? "all", body?.Count ?? 0, DateTimeOffset.UtcNow, replaceAccepted: isInterrupted);
         if (offer is null)
         {
             await LinkResponses.WriteAsync(stream, 409, "Conflict", """{"error":"no_offer"}""", lifetime.Token).ConfigureAwait(false);
@@ -647,7 +817,7 @@ public sealed class LinkHost : IAsyncDisposable
             FinishRun(device.Id);
             bool failed = outcome?.Success == false;
             string? errMsg = failed ? (outcome?.Error ?? "手机读取或传输失败，请刷新后重试。") : null;
-            FinishTransferTracking(device.Id, failed, errMsg);
+            FinishTransferTracking(device.Id, failed ? LinkTransferState.Failed : LinkTransferState.Completed, errMsg);
             string text = failed ? "备份未完成：" + errMsg
                 : $"备份完成：接收 {completed?.Files ?? 0} 个新文件，{(completed?.Bytes ?? 0) / 1048576.0:F1} MB；已有内容已跳过。";
             TransferStatus(device.Id, text);
@@ -1107,7 +1277,7 @@ public sealed class LinkHost : IAsyncDisposable
 
     private static string SourcePath(string archiveId, ItemBody item) => SourcePath(archiveId, item.Id, item.Name);
 
-    private static TcpListener Listen(LinkHostOptions options)
+    private static TcpListener Listen(LinkHostOptions options, string stateDir)
     {
         if (options.EphemeralCertificate || options.Port != 0)
         {
@@ -1116,8 +1286,7 @@ public sealed class LinkHost : IAsyncDisposable
             return listener;
         }
 
-        string directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PicHarbor", "link");
-        string portFile = Path.Combine(directory, "port.txt");
+        string portFile = Path.Combine(stateDir, "port.txt");
         if (int.TryParse(File.Exists(portFile) ? File.ReadAllText(portFile).Trim() : "", out int saved) && saved is > 0 and < 65536)
         {
             try
@@ -1133,7 +1302,7 @@ public sealed class LinkHost : IAsyncDisposable
 
         var fresh = new TcpListener(IPAddress.Any, 0);
         fresh.Start();
-        Directory.CreateDirectory(directory);
+        Directory.CreateDirectory(stateDir);
         File.WriteAllText(portFile, ((IPEndPoint)fresh.LocalEndpoint).Port.ToString(System.Globalization.CultureInfo.InvariantCulture));
         return fresh;
     }
@@ -1147,10 +1316,9 @@ public sealed class LinkHost : IAsyncDisposable
         return LinkBytes.Hex(SHA256.HashData(stream));
     }
 
-    private static X509Certificate2 LoadCertificate(bool ephemeral)
+    private static X509Certificate2 LoadCertificate(bool ephemeral, string stateDir)
     {
-        string directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PicHarbor", "link");
-        string stored = Path.Combine(directory, "host.pfx");
+        string stored = Path.Combine(stateDir, "host.pfx");
         if (!ephemeral && File.Exists(stored))
         {
             try
@@ -1171,7 +1339,7 @@ public sealed class LinkHost : IAsyncDisposable
         byte[] exported = created.Export(X509ContentType.Pfx);
         if (!ephemeral)
         {
-            Directory.CreateDirectory(directory);
+            Directory.CreateDirectory(stateDir);
             byte[] storedBytes = PlatformServices.DataProtector.Protect(exported);
             File.WriteAllBytes(stored, storedBytes);
         }
@@ -1181,21 +1349,20 @@ public sealed class LinkHost : IAsyncDisposable
 
     private void SaveDevices()
     {
-        if (options.EphemeralCertificate)
+        if (!persistState)
         {
             return;
         }
 
-        string directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PicHarbor", "link");
-        Directory.CreateDirectory(directory);
+        Directory.CreateDirectory(stateDirectory);
         byte[] json = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(devices.Values.ToList(), LinkJson.Options));
         byte[] stored = PlatformServices.DataProtector.Protect(json);
-        File.WriteAllBytes(Path.Combine(directory, "devices.bin"), stored);
+        File.WriteAllBytes(Path.Combine(stateDirectory, "devices.bin"), stored);
     }
 
-    private static List<PairedDevice> LoadDevices()
+    private static List<PairedDevice> LoadDevices(string stateDir)
     {
-        string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PicHarbor", "link", "devices.bin");
+        string path = Path.Combine(stateDir, "devices.bin");
         if (!File.Exists(path))
         {
             return [];
@@ -1264,42 +1431,225 @@ public sealed class LinkHost : IAsyncDisposable
         }
     }
 
+    private async Task TransferWatchdogLoop()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(lifetime.Token).ConfigureAwait(false))
+            {
+                string? stalePairingId = null;
+                DateTimeOffset now = DateTimeOffset.UtcNow;
+                lock (transferSync)
+                {
+                    if (activeTransfer is not null
+                        && activeTransfer.State is LinkTransferState.Running or LinkTransferState.Resuming
+                        && lastTransferActivityAt != DateTimeOffset.MinValue
+                        && now - lastTransferActivityAt >= transferIdleTimeout)
+                    {
+                        stalePairingId = activeTransfer.PairingId;
+                    }
+                }
+
+                if (stalePairingId is not null)
+                {
+                    MarkTransferInterrupted(stalePairingId);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private async Task StagingCleanupLoop()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromDays(1));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(lifetime.Token).ConfigureAwait(false))
+            {
+                CleanupStaleStagingFiles();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private string ActiveTransferStateFilePath => Path.Combine(stateDirectory, "active-transfer.json");
+
+    private void PersistActiveTransferLocked()
+    {
+        if (!persistState || activeTransfer is null) return;
+        LinkOffer? offer = desk.ActiveAcceptedOffer(activeTransfer.PairingId);
+        if (offer is null || !offer.Accepted) return;
+
+        try
+        {
+            Directory.CreateDirectory(stateDirectory);
+            ArchiveTarget target = TargetFor(activeTransfer.PairingId);
+            var payload = new PersistedTransferState(
+                Version: 1,
+                Offer: offer,
+                Target: target,
+                Snapshot: new PersistedTransferSnapshot(
+                    TransferId: activeTransfer.TransferId,
+                    PairingId: activeTransfer.PairingId,
+                    PeerName: activeTransfer.PeerName,
+                    Platform: activeTransfer.Platform,
+                    Direction: activeTransfer.Direction,
+                    IsTemporary: activeTransfer.IsTemporary,
+                    PlannedCount: activeTransfer.PlannedCount,
+                    CopiedCount: activeTransfer.CopiedCount,
+                    SkippedCount: activeTransfer.SkippedCount,
+                    FailedCount: activeTransfer.FailedCount,
+                    TotalBytes: activeTransfer.TotalBytes,
+                    BytesTransferred: activeTransfer.BytesTransferred,
+                    StartedAt: activeTransfer.StartedAt,
+                    CurrentItem: activeTransfer.CurrentItem),
+                UpdatedAt: DateTimeOffset.UtcNow);
+            string json = JsonSerializer.Serialize(payload, LinkJson.Options);
+            string tmp = ActiveTransferStateFilePath + ".tmp";
+            File.WriteAllText(tmp, json, Encoding.UTF8);
+            File.Move(tmp, ActiveTransferStateFilePath, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private void ClearPersistedTransferLocked()
+    {
+        if (!persistState) return;
+        try
+        {
+            if (File.Exists(ActiveTransferStateFilePath))
+            {
+                File.Delete(ActiveTransferStateFilePath);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private void RestorePersistedTransfer()
+    {
+        if (!persistState || !File.Exists(ActiveTransferStateFilePath)) return;
+        try
+        {
+            string json = File.ReadAllText(ActiveTransferStateFilePath, Encoding.UTF8);
+            var persisted = JsonSerializer.Deserialize<PersistedTransferState>(json, LinkJson.Options);
+            if (persisted?.Offer is null || !persisted.Offer.Accepted || persisted.Snapshot is null || string.IsNullOrWhiteSpace(persisted.Offer.PairingId))
+            {
+                return;
+            }
+
+            desk.RestoreAcceptedOffer(persisted.Offer);
+            if (persisted.Target is not null && !string.IsNullOrWhiteSpace(persisted.Target.Root))
+            {
+                transferTargets[persisted.Offer.PairingId] = persisted.Target;
+            }
+
+            var s = persisted.Snapshot;
+            lock (transferSync)
+            {
+                priorRunCopied = Math.Max(0, s.CopiedCount);
+                activeTransfer = new LinkTransferSnapshot(
+                    TransferId: string.IsNullOrWhiteSpace(s.TransferId) ? $"wireless-{Guid.NewGuid():N}" : s.TransferId,
+                    PairingId: s.PairingId,
+                    PeerName: string.IsNullOrWhiteSpace(s.PeerName) ? "Phone" : s.PeerName,
+                    Platform: string.IsNullOrWhiteSpace(s.Platform) ? "wireless" : s.Platform,
+                    Direction: string.IsNullOrWhiteSpace(s.Direction) ? persisted.Offer.Direction : s.Direction,
+                    IsTemporary: s.IsTemporary,
+                    IsRunning: false,
+                    IsCompleted: false,
+                    IsFailed: false,
+                    PlannedCount: Math.Max(0, s.PlannedCount),
+                    CopiedCount: Math.Max(0, s.CopiedCount),
+                    SkippedCount: Math.Max(0, s.SkippedCount),
+                    FailedCount: Math.Max(0, s.FailedCount),
+                    TotalBytes: Math.Max(0, s.TotalBytes),
+                    BytesTransferred: Math.Max(0, s.BytesTransferred),
+                    SpeedBytesPerSecond: 0,
+                    CurrentItem: s.CurrentItem,
+                    ErrorMessage: null,
+                    StartedAt: s.StartedAt,
+                    FinishedAt: null,
+                    State: LinkTransferState.Interrupted);
+                lastTransferActivityAt = DateTimeOffset.MinValue;
+            }
+            transferStates[persisted.Offer.PairingId] = "已恢复中断的传输，手机重连后将自动续传。";
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+        }
+    }
+
     private void StartTransferTracking(string pairingId, string direction, int count, bool isTemporary)
     {
         LinkTransferSnapshot snap;
         lock (transferSync)
         {
-            string peerName = OnlinePeers.FirstOrDefault(p => p.PairingId == pairingId)?.Name
-                ?? devices.GetValueOrDefault(pairingId)?.Name
-                ?? "Phone";
-            string platform = OnlinePeers.FirstOrDefault(p => p.PairingId == pairingId)?.Platform
-                ?? devices.GetValueOrDefault(pairingId)?.Platform
-                ?? "wireless";
             DateTimeOffset now = DateTimeOffset.UtcNow;
-            lastSpeedSampleAt = now;
-            lastSpeedSampleBytes = 0;
-            snap = new LinkTransferSnapshot(
-                TransferId: $"wireless-{Guid.NewGuid():N}",
-                PairingId: pairingId,
-                PeerName: peerName,
-                Platform: platform,
-                Direction: direction,
-                IsTemporary: isTemporary,
-                IsRunning: true,
-                IsCompleted: false,
-                IsFailed: false,
-                PlannedCount: Math.Max(0, count),
-                CopiedCount: 0,
-                SkippedCount: 0,
-                FailedCount: 0,
-                TotalBytes: 0,
-                BytesTransferred: 0,
-                SpeedBytesPerSecond: 0,
-                CurrentItem: null,
-                ErrorMessage: null,
-                StartedAt: now,
-                FinishedAt: null);
-            activeTransfer = snap;
+            lastTransferActivityAt = now;
+            if (activeTransfer is not null
+                && activeTransfer.PairingId == pairingId
+                && activeTransfer.State == LinkTransferState.Interrupted)
+            {
+                priorRunCopied = activeTransfer.CopiedCount;
+                lastSpeedSampleAt = now;
+                lastSpeedSampleBytes = activeTransfer.BytesTransferred;
+                snap = activeTransfer with
+                {
+                    IsRunning = true,
+                    IsCompleted = false,
+                    IsFailed = false,
+                    PlannedCount = Math.Max(activeTransfer.PlannedCount, Math.Max(0, count)),
+                    SpeedBytesPerSecond = 0,
+                    ErrorMessage = null,
+                    FinishedAt = null,
+                    State = LinkTransferState.Resuming,
+                };
+                activeTransfer = snap;
+            }
+            else
+            {
+                string peerName = OnlinePeers.FirstOrDefault(p => p.PairingId == pairingId)?.Name
+                    ?? devices.GetValueOrDefault(pairingId)?.Name
+                    ?? "Phone";
+                string platform = OnlinePeers.FirstOrDefault(p => p.PairingId == pairingId)?.Platform
+                    ?? devices.GetValueOrDefault(pairingId)?.Platform
+                    ?? "wireless";
+                priorRunCopied = 0;
+                lastSpeedSampleAt = now;
+                lastSpeedSampleBytes = 0;
+                snap = new LinkTransferSnapshot(
+                    TransferId: $"wireless-{Guid.NewGuid():N}",
+                    PairingId: pairingId,
+                    PeerName: peerName,
+                    Platform: platform,
+                    Direction: direction,
+                    IsTemporary: isTemporary,
+                    IsRunning: true,
+                    IsCompleted: false,
+                    IsFailed: false,
+                    PlannedCount: Math.Max(0, count),
+                    CopiedCount: 0,
+                    SkippedCount: 0,
+                    FailedCount: 0,
+                    TotalBytes: 0,
+                    BytesTransferred: 0,
+                    SpeedBytesPerSecond: 0,
+                    CurrentItem: null,
+                    ErrorMessage: null,
+                    StartedAt: now,
+                    FinishedAt: null,
+                    State: LinkTransferState.Running);
+                activeTransfer = snap;
+            }
+            PersistActiveTransferLocked();
         }
         TransferProgressChanged?.Invoke(snap);
     }
@@ -1310,13 +1660,41 @@ public sealed class LinkHost : IAsyncDisposable
         lock (transferSync)
         {
             if (activeTransfer is null || activeTransfer.PairingId != pairingId) return;
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            lastTransferActivityAt = now;
+
+            LinkTransferState nextState = activeTransfer.State == LinkTransferState.Interrupted
+                ? LinkTransferState.Resuming
+                : activeTransfer.State;
+            if (activeTransfer.State == LinkTransferState.Interrupted)
+            {
+                priorRunCopied = activeTransfer.CopiedCount;
+                lastSpeedSampleAt = now;
+                lastSpeedSampleBytes = activeTransfer.BytesTransferred;
+            }
+
+            int nextPlanned = Math.Max(activeTransfer.PlannedCount, Math.Max(0, totalCount));
+            int prevSkipped = activeTransfer.SkippedCount;
+            int nextSkipped = Math.Max(prevSkipped, Math.Max(0, skippedCount));
+            int deltaSkipped = Math.Max(0, nextSkipped - prevSkipped);
+            int absorbed = Math.Min(priorRunCopied, deltaSkipped);
+            priorRunCopied -= absorbed;
+            int nextCopied = Math.Max(0, activeTransfer.CopiedCount - absorbed);
+
             snap = activeTransfer with
             {
-                PlannedCount = Math.Max(activeTransfer.PlannedCount, totalCount),
-                SkippedCount = skippedCount,
-                TotalBytes = Math.Max(activeTransfer.TotalBytes, needBytes),
+                IsRunning = true,
+                IsCompleted = false,
+                IsFailed = false,
+                FinishedAt = null,
+                PlannedCount = nextPlanned,
+                CopiedCount = nextCopied,
+                SkippedCount = nextSkipped,
+                TotalBytes = Math.Max(activeTransfer.TotalBytes, activeTransfer.BytesTransferred + Math.Max(0, needBytes)),
+                State = nextState,
             };
             activeTransfer = snap;
+            PersistActiveTransferLocked();
         }
         if (snap is not null) TransferProgressChanged?.Invoke(snap);
     }
@@ -1327,8 +1705,12 @@ public sealed class LinkHost : IAsyncDisposable
         lock (transferSync)
         {
             if (activeTransfer is null || activeTransfer.PairingId != pairingId) return;
-            long nextBytes = activeTransfer.BytesTransferred + Math.Max(0, chunkBytes);
             DateTimeOffset now = DateTimeOffset.UtcNow;
+            lastTransferActivityAt = now;
+            LinkTransferState nextState = activeTransfer.State == LinkTransferState.Interrupted
+                ? LinkTransferState.Resuming
+                : activeTransfer.State;
+            long nextBytes = activeTransfer.BytesTransferred + Math.Max(0, chunkBytes);
             double speed = activeTransfer.SpeedBytesPerSecond;
             double dt = (now - lastSpeedSampleAt).TotalSeconds;
             if (dt >= 0.4)
@@ -1340,9 +1722,13 @@ public sealed class LinkHost : IAsyncDisposable
             }
             snap = activeTransfer with
             {
+                IsRunning = true,
+                IsCompleted = false,
+                IsFailed = false,
                 BytesTransferred = nextBytes,
                 SpeedBytesPerSecond = speed,
                 CurrentItem = currentItem,
+                State = nextState,
             };
             activeTransfer = snap;
         }
@@ -1355,6 +1741,7 @@ public sealed class LinkHost : IAsyncDisposable
         lock (transferSync)
         {
             if (activeTransfer is null || activeTransfer.PairingId != pairingId) return;
+            lastTransferActivityAt = DateTimeOffset.UtcNow;
             snap = activeTransfer with
             {
                 CopiedCount = activeTransfer.CopiedCount + (copied ? 1 : 0),
@@ -1362,29 +1749,56 @@ public sealed class LinkHost : IAsyncDisposable
                 CurrentItem = currentItem,
             };
             activeTransfer = snap;
+            PersistActiveTransferLocked();
         }
         if (snap is not null) TransferProgressChanged?.Invoke(snap);
     }
 
-    private void FinishTransferTracking(string pairingId, bool failed, string? errorMessage)
+    private void FinishTransferTracking(string pairingId, LinkTransferState terminalState, string? errorMessage)
     {
         LinkTransferSnapshot? snap = null;
         lock (transferSync)
         {
             if (activeTransfer is null || activeTransfer.PairingId != pairingId) return;
+            priorRunCopied = 0;
             snap = activeTransfer with
             {
                 IsRunning = false,
-                IsCompleted = !failed,
-                IsFailed = failed,
+                IsCompleted = terminalState == LinkTransferState.Completed,
+                IsFailed = terminalState == LinkTransferState.Failed,
                 SpeedBytesPerSecond = 0,
                 ErrorMessage = errorMessage,
                 FinishedAt = DateTimeOffset.UtcNow,
+                State = terminalState,
             };
             activeTransfer = snap;
+            ClearPersistedTransferLocked();
         }
         if (snap is not null) TransferProgressChanged?.Invoke(snap);
     }
+
+    private sealed record PersistedTransferState(
+        int Version,
+        LinkOffer Offer,
+        ArchiveTarget? Target,
+        PersistedTransferSnapshot Snapshot,
+        DateTimeOffset UpdatedAt);
+
+    private sealed record PersistedTransferSnapshot(
+        string TransferId,
+        string PairingId,
+        string PeerName,
+        string Platform,
+        string Direction,
+        bool IsTemporary,
+        int PlannedCount,
+        int CopiedCount,
+        int SkippedCount,
+        int FailedCount,
+        long TotalBytes,
+        long BytesTransferred,
+        DateTimeOffset StartedAt,
+        string? CurrentItem);
 
     private sealed record PairedDevice(string Id, string Name, string Platform, string PublicKey, string? ArchiveId = null);
 

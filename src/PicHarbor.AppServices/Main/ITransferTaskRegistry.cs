@@ -24,7 +24,10 @@ public sealed record TransferTaskSnapshot(
     string? RunningStateText = null,
     bool IsProgressIndeterminate = false,
     bool CanRetryFailed = false,
-    string RetryFailedLabel = "");
+    string RetryFailedLabel = "",
+    string? SkippedLabel = null,
+    string? EndedStateText = null,
+    bool ForceVisible = false);
 
 /// <summary>
 /// Evaluated bookkeeping state for a single transfer task card.

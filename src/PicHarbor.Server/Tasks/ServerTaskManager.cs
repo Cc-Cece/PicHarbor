@@ -68,6 +68,7 @@ public sealed class ServerTaskManager : IDisposable
         public string? CurrentItem { get; set; }
         public string? ErrorCode { get; set; }
         public string? ErrorMessage { get; set; }
+        public string? Phase { get; set; }
         public List<TaskTransferItem> Items { get; } = new();
 
         public ServerTaskStatus Snapshot()
@@ -92,7 +93,8 @@ public sealed class ServerTaskManager : IDisposable
                     ErrorCode,
                     ErrorMessage,
                     SpeedBytesPerSecond,
-                    SupportsPause);
+                    SupportsPause,
+                    Phase);
             }
         }
     }
@@ -182,6 +184,7 @@ public sealed class ServerTaskManager : IDisposable
             managed.CurrentItem = status.CurrentItem;
             managed.ErrorCode = status.ErrorCode;
             managed.ErrorMessage = status.ErrorMessage;
+            managed.Phase = status.Phase;
         }
 
         if (status.State is ServerTaskState.Queued or ServerTaskState.Running or ServerTaskState.Paused)
@@ -686,7 +689,7 @@ public sealed class ServerTaskManager : IDisposable
         return new TaskOperationResult(true, StatusCodes.Status200OK, Task: managed.Snapshot());
     }
 
-    public TaskOperationResult StartLibraryCheck(string? libraryId)
+    public TaskOperationResult StartLibraryCheck(string? libraryId, bool deep = false)
     {
         if (!TryResolveTargetRoot(libraryId, out LibraryRoot? root, out TaskOperationResult? rootError))
         {
@@ -703,6 +706,10 @@ public sealed class ServerTaskManager : IDisposable
             return Fail(StatusCodes.Status409Conflict, "TASK_ALREADY_RUNNING", "A library check task is already running.");
         }
 
+        lock (managed.SyncLock)
+        {
+            managed.Phase = "verifying";
+        }
         PublishEvent(managed);
         _ = Task.Run(async () =>
         {
@@ -710,18 +717,30 @@ public sealed class ServerTaskManager : IDisposable
             {
                 var catalog = new LibraryCatalog(root.RootPath);
                 long lastPublishTick = 0;
-                var result = await new LibraryMaintenanceService().CheckAsync(catalog, managed.Cts.Token, (done, total) =>
+                LibraryCheckPhase lastPhase = LibraryCheckPhase.Verifying;
+                var result = await new LibraryMaintenanceService().CheckAsync(catalog, deep, progress =>
                 {
                     long now = Environment.TickCount64;
-                    if (done < total && now - lastPublishTick < 250) return;
+                    bool phaseChanged = progress.Phase != lastPhase;
+                    if (!phaseChanged && progress.ProcessedFiles < progress.TotalFiles && now - lastPublishTick < 250) return;
                     lastPublishTick = now;
+                    lastPhase = progress.Phase;
+                    string phaseToken = progress.Phase switch
+                    {
+                        LibraryCheckPhase.Recycling => "recycling",
+                        LibraryCheckPhase.Purging => "purging",
+                        _ => "verifying",
+                    };
                     lock (managed.SyncLock)
                     {
-                        managed.CompletedCount = done;
-                        managed.PlannedCount = Math.Max(managed.PlannedCount, total);
+                        managed.Phase = phaseToken;
+                        managed.CompletedCount = progress.ProcessedFiles;
+                        managed.PlannedCount = Math.Max(managed.PlannedCount, progress.TotalFiles);
+                        managed.BytesTransferred = progress.ProcessedBytes;
+                        managed.TotalBytes = progress.TotalBytes;
                     }
                     PublishEvent(managed);
-                }).ConfigureAwait(false);
+                }, managed.Cts.Token).ConfigureAwait(false);
                 lock (managed.SyncLock)
                 {
                     managed.PlannedCount = result.Checked;
@@ -729,6 +748,7 @@ public sealed class ServerTaskManager : IDisposable
                     managed.CopiedCount = result.Recycled;
                     managed.SkippedCount = result.Purged;
                     managed.FailedCount = result.Errors.Count;
+                    managed.Phase = null;
                     managed.State = ServerTaskState.Completed;
                     managed.FinishedAt = timeProvider.GetUtcNow();
                 }
@@ -1343,7 +1363,8 @@ public sealed class ServerTaskManager : IDisposable
             ErrorCode: snap.ErrorCode,
             ErrorMessage: snap.ErrorMessage,
             SpeedBytesPerSecond: snap.SpeedBytesPerSecond,
-            SupportsPause: snap.SupportsPause));
+            SupportsPause: snap.SupportsPause,
+            Phase: snap.Phase));
     }
 
     private bool TryResolveTargetRoot(string? libraryId, out LibraryRoot? root, out TaskOperationResult? error)

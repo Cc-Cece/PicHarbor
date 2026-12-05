@@ -122,6 +122,10 @@ public sealed class ServerWirelessLinkService : IAsyncDisposable
                 }
             };
             started.TransferProgressChanged += snap => PublishTransferTask(snap);
+            if (started.ActiveTransfer is { } restored)
+            {
+                PublishTransferTask(restored);
+            }
             host = started;
             lastStatus = null;
             return BuildSnapshotLocked();
@@ -427,14 +431,36 @@ public sealed class ServerWirelessLinkService : IAsyncDisposable
             RecentLogs: recentLogs.ToList());
     }
 
+    public bool RemovePairing(string pairingId)
+    {
+        lock (sync)
+        {
+            return host is not null && host.RemovePairing(pairingId);
+        }
+    }
+
     private void PublishTransferTask(LinkTransferSnapshot snap)
     {
         if (taskManager is null) return;
-        ServerTaskState state = snap.IsRunning
-            ? ServerTaskState.Running
-            : snap.IsFailed
-                ? ServerTaskState.Failed
-                : ServerTaskState.Completed;
+        ServerTaskState state = snap.State switch
+        {
+            LinkTransferState.Running or LinkTransferState.Resuming => ServerTaskState.Running,
+            LinkTransferState.Interrupted => ServerTaskState.Interrupted,
+            LinkTransferState.Completed => ServerTaskState.Completed,
+            LinkTransferState.Stopped => ServerTaskState.Cancelled,
+            LinkTransferState.Failed => ServerTaskState.Failed,
+            _ => snap.IsRunning
+                ? ServerTaskState.Running
+                : snap.IsFailed
+                    ? ServerTaskState.Failed
+                    : ServerTaskState.Completed
+        };
+        string? phase = snap.State switch
+        {
+            LinkTransferState.Resuming => "resuming",
+            LinkTransferState.Interrupted => "interrupted",
+            _ => null
+        };
         int completedCount = snap.CopiedCount + snap.SkippedCount + snap.FailedCount;
         string libraryId = libraryRegistry.PrimaryRootId ?? "";
         var status = new ServerTaskStatus(
@@ -455,7 +481,8 @@ public sealed class ServerWirelessLinkService : IAsyncDisposable
             ErrorCode: snap.IsFailed ? "WIRELESS_TRANSFER_FAILED" : null,
             ErrorMessage: snap.ErrorMessage,
             SpeedBytesPerSecond: snap.SpeedBytesPerSecond,
-            SupportsPause: false);
+            SupportsPause: false,
+            Phase: phase);
         taskManager.UpsertExternalTask(status);
     }
 
@@ -591,6 +618,12 @@ public static class WirelessEndpoints
             return ok
                 ? Results.Ok(wireless.GetStatus())
                 : ApiError.Result(StatusCodes.Status409Conflict, "WIRELESS_ASK_FAILED", error ?? "Failed to request wireless backup.");
+        });
+
+        endpoints.MapDelete("/api/wireless/peers/{pairingId}", (string pairingId, ServerWirelessLinkService wireless) =>
+        {
+            wireless.RemovePairing(pairingId);
+            return Results.Ok(wireless.GetStatus());
         });
 
         return endpoints;

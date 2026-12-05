@@ -32,6 +32,37 @@ public sealed record LibraryMedia(string MediaId, string StorageId, string Root,
 {
     /// <summary>First successful archival time, distinct from the photo's capture date.</summary>
     public DateTimeOffset? ArchivedAt { get; init; }
+
+    /// <summary>File size in bytes recorded on the last successful content verification.</summary>
+    public long? VerifiedSize { get; init; }
+
+    /// <summary>UTC last-write-time ticks recorded on the last successful content verification.</summary>
+    public long? VerifiedMtimeTicks { get; init; }
+}
+
+/// <summary>Execution phase of an archive self-check.</summary>
+public enum LibraryCheckPhase
+{
+    /// <summary>Checking file existence, verification stamps, and SHA-256 digests.</summary>
+    Verifying,
+    /// <summary>Re-verifying and recycling identical redundant copies.</summary>
+    Recycling,
+    /// <summary>Expiring aged recycled copies past retention.</summary>
+    Purging,
+}
+
+/// <summary>Byte-weighted, phase-aware progress reported by <see cref="LibraryMaintenanceService"/>.</summary>
+public sealed record LibraryCheckProgress(
+    LibraryCheckPhase Phase,
+    int ProcessedFiles,
+    int TotalFiles,
+    long ProcessedBytes,
+    long TotalBytes)
+{
+    /// <summary>Progress percentage (0-100) weighted by bytes when available, else by file count.</summary>
+    public int Percent => TotalBytes > 0
+        ? (int)Math.Clamp(Math.Round(ProcessedBytes * 100.0 / TotalBytes), 0, 100)
+        : (TotalFiles > 0 ? (int)Math.Clamp(Math.Round(ProcessedFiles * 100.0 / TotalFiles), 0, 100) : 0);
 }
 
 /// <summary>Outcomes of an archive self-check.</summary>

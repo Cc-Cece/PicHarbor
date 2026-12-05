@@ -66,6 +66,23 @@ public sealed record LinkKnownPeer(
     bool IsTemporary = false,
     string? DeviceCode = null);
 
+/// <summary>Lifecycle state of a wireless transfer session across reconnects.</summary>
+public enum LinkTransferState
+{
+    /// <summary>Initial active transfer run.</summary>
+    Running,
+    /// <summary>Connection lost or host restarted before phone reported finish; resumable without losing counts.</summary>
+    Interrupted,
+    /// <summary>Resumed transfer after an interruption; counts continue from the same session.</summary>
+    Resuming,
+    /// <summary>Phone reported finish with success.</summary>
+    Completed,
+    /// <summary>Stopped/cancelled from the computer side.</summary>
+    Stopped,
+    /// <summary>Phone reported finish with failure.</summary>
+    Failed,
+}
+
 /// <summary>Live transfer state snapshot emitted by <see cref="LinkHost"/> for Task Center / Task Dock integration.</summary>
 public sealed record LinkTransferSnapshot(
     string TransferId,
@@ -87,4 +104,5 @@ public sealed record LinkTransferSnapshot(
     string? CurrentItem,
     string? ErrorMessage,
     DateTimeOffset StartedAt,
-    DateTimeOffset? FinishedAt);
+    DateTimeOffset? FinishedAt,
+    LinkTransferState State = LinkTransferState.Running);

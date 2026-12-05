@@ -147,8 +147,8 @@ export const taskApi = {
   pause: (taskId) => apiFetch(`/api/tasks/${encodeURIComponent(taskId)}/pause`, { method: "POST" }),
   resume: (taskId) => apiFetch(`/api/tasks/${encodeURIComponent(taskId)}/resume`, { method: "POST" }),
   cancel: (taskId) => apiFetch(`/api/tasks/${encodeURIComponent(taskId)}/cancel`, { method: "POST" }),
-  startLibraryCheck: (libraryId) =>
-    apiFetch("/api/tasks/tools/library-check", { method: "POST", body: { libraryId } }),
+  startLibraryCheck: (libraryId, deep = false) =>
+    apiFetch("/api/tasks/tools/library-check", { method: "POST", body: { libraryId, deep: Boolean(deep) } }),
   startExifSync: (libraryId, syncLastWriteTime, syncCreationTime) =>
     apiFetch("/api/tasks/tools/exif-sync", { method: "POST", body: { libraryId, syncLastWriteTime, syncCreationTime } }),
   startDbRepair: (libraryId) =>
@@ -202,8 +202,8 @@ export const toolsApi = {
     apiFetch("/api/tools/reorganize/preview", { method: "POST", body: { libraryId, scheme } }),
   reorganizeExecute: (libraryId, scheme) =>
     apiFetch("/api/tools/reorganize/execute", { method: "POST", body: { libraryId, scheme } }),
-  maintenanceCheck: (libraryId) =>
-    apiFetch("/api/tools/maintenance/check", { method: "POST", body: { libraryId } }),
+  maintenanceCheck: (libraryId, deep = false) =>
+    apiFetch("/api/tools/maintenance/check", { method: "POST", body: { libraryId, deep: Boolean(deep) } }),
   listRecycled: (libraryId) => {
     const qs = libraryId ? `?libraryId=${encodeURIComponent(libraryId)}` : "";
     return apiFetch(`/api/tools/maintenance/recycled${qs}`);

@@ -22,7 +22,9 @@ public sealed partial class TransferJournal
     public IReadOnlyList<LibraryMedia> ReadLibraryMedia(string root)
     {
         var identity = GetLibraryIdentity();
-        using var cmd = CreateCommand("SELECT id,dest_path,source_size,sha256,replica_state,COALESCE(exif_datetime_original,source_mtime,copied_at),copied_at FROM files WHERE state IN ('done','missing') AND dest_path IS NOT NULL;");
+        bool hasVerifiedStamp = ColumnExists("files", "verified_size") && ColumnExists("files", "verified_mtime_ticks");
+        string stampCols = hasVerifiedStamp ? ",verified_size,verified_mtime_ticks" : ",NULL,NULL";
+        using var cmd = CreateCommand($"SELECT id,dest_path,source_size,sha256,replica_state,COALESCE(exif_datetime_original,source_mtime,copied_at),copied_at{stampCols} FROM files WHERE state IN ('done','missing') AND dest_path IS NOT NULL;");
         using var reader = cmd.ExecuteReader();
         var result = new List<LibraryMedia>();
         while (reader.Read())
@@ -31,7 +33,12 @@ public sealed partial class TransferJournal
             string? hash = reader.IsDBNull(3) ? null : reader.GetString(3);
             var status = Enum.TryParse<ReplicaState>(reader.GetString(4), out var parsed) ? parsed : ReplicaState.Available;
             result.Add(new(hash ?? identity.StorageId + ":" + reader.GetInt64(0), identity.StorageId, root, path,
-                reader.GetInt64(2), hash, status, reader.IsDBNull(5) ? null : ParseIso(reader.GetString(5))) { ArchivedAt=reader.IsDBNull(6) ? null : ParseIso(reader.GetString(6)) });
+                reader.GetInt64(2), hash, status, reader.IsDBNull(5) ? null : ParseIso(reader.GetString(5)))
+            {
+                ArchivedAt = reader.IsDBNull(6) ? null : ParseIso(reader.GetString(6)),
+                VerifiedSize = reader.IsDBNull(7) ? null : reader.GetInt64(7),
+                VerifiedMtimeTicks = reader.IsDBNull(8) ? null : reader.GetInt64(8),
+            });
         }
         return result;
     }
@@ -81,27 +88,36 @@ public sealed partial class TransferJournal
         transaction.Commit();
     }
 
-    internal void RecordChangedVersion(string relativePath, string hash, long size, DateTime modified)
+    internal void RecordChangedVersion(string relativePath, string hash, long size, DateTime modified, SqliteTransaction? transaction = null)
     {
         using var command=CreateCommand("""
             INSERT OR IGNORE INTO files(device_id,source_path,source_size,source_mtime,dest_path,state,sha256,media_id,replica_state,copied_at)
             VALUES('local-edit',$identity,$size,$modified,$path,'done',$hash,$hash,'Available',$modified);
             """);
+        command.Transaction = transaction;
         command.Parameters.AddWithValue("$identity",relativePath+":"+hash);command.Parameters.AddWithValue("$size",size);
         command.Parameters.AddWithValue("$modified",modified.ToUniversalTime().ToString("O"));command.Parameters.AddWithValue("$path",relativePath);
         command.Parameters.AddWithValue("$hash",hash);command.ExecuteNonQuery();
     }
 
-    internal void UpdatePathReferences(string oldPath, string newPath)
+    internal void UpdatePathReferences(string oldPath, string newPath, SqliteTransaction? existingTransaction = null)
     {
-        using var transaction = connection.BeginTransaction();
-        foreach (string table in new[] {"files","backup_history_records","android_sync_records","iphone_exported_files","iphone_manual_selections","android_manual_selections","google_photos_sync_records","google_photos_manual_selections"})
+        SqliteTransaction? owned = existingTransaction is null ? connection.BeginTransaction() : null;
+        SqliteTransaction tx = existingTransaction ?? owned!;
+        try
         {
-            using var command = connection.CreateCommand(); command.Transaction = transaction;
-            command.CommandText = $"UPDATE OR IGNORE {table} SET dest_path=$new WHERE dest_path=$old;";
-            command.Parameters.AddWithValue("$old",oldPath);command.Parameters.AddWithValue("$new",newPath);command.ExecuteNonQuery();
+            foreach (string table in new[] {"files","backup_history_records","android_sync_records","iphone_exported_files","iphone_manual_selections","android_manual_selections","google_photos_sync_records","google_photos_manual_selections"})
+            {
+                using var command = connection.CreateCommand(); command.Transaction = tx;
+                command.CommandText = $"UPDATE OR IGNORE {table} SET dest_path=$new WHERE dest_path=$old;";
+                command.Parameters.AddWithValue("$old",oldPath);command.Parameters.AddWithValue("$new",newPath);command.ExecuteNonQuery();
+            }
+            owned?.Commit();
         }
-        transaction.Commit();
+        finally
+        {
+            owned?.Dispose();
+        }
     }
 
     /// <summary>Reads an existing content digest and maintenance state for one device source.</summary>
@@ -303,6 +319,8 @@ public sealed partial class TransferJournal
         EnsureColumnExists("files", "media_id", "TEXT");
         EnsureColumnExists("files", "replica_state", "TEXT NOT NULL DEFAULT 'Available'");
         EnsureColumnExists("files", "replica_root", "TEXT");
+        EnsureColumnExists("files", "verified_size", "INTEGER");
+        EnsureColumnExists("files", "verified_mtime_ticks", "INTEGER");
         EnsureColumnExists("source_exclusions", "source_mtime", "TEXT");
         Execute("CREATE INDEX IF NOT EXISTS ix_files_dest_path ON files(dest_path);");
         Execute("""

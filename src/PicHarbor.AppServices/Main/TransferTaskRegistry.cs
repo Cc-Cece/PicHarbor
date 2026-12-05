@@ -111,6 +111,10 @@ public sealed class TransferTaskRegistry : ITransferTaskRegistry
                     totalSpeedBytes += snap.SpeedBytesPerSecond;
                 }
             }
+            else if (snap.ForceVisible && !entry.Dismissed)
+            {
+                entry.HasRun = true;
+            }
 
             entry.WasRunning = running;
 
@@ -135,16 +139,18 @@ public sealed class TransferTaskRegistry : ITransferTaskRegistry
                     ? statePausing
                     : running
                         ? snap.RunningStateText ?? stateRunningDefault
-                        : snap.FailedCount > 0
-                            ? stateEndedFailed
-                            : stateEnded;
+                        : !string.IsNullOrWhiteSpace(snap.EndedStateText)
+                            ? snap.EndedStateText!
+                            : snap.FailedCount > 0
+                                ? stateEndedFailed
+                                : stateEnded;
 
             string resultText = string.Format(
                 CultureInfo.CurrentCulture,
                 resultFmt,
                 snap.CopiedLabel,
                 snap.CopiedCount,
-                skippedLabel,
+                snap.SkippedLabel ?? skippedLabel,
                 snap.SkippedCount,
                 failedLabel,
                 snap.FailedCount);

@@ -107,31 +107,46 @@ public partial class SettingsViewModel : ObservableObject
     {
         if (PicHarbor.Gui.Updates.UpdateWorkGate.IsInstalling) return;
         if (IsCheckingLibrary || !Directory.Exists(ArchivePath) || ProtectedMediaSession.IsLocked) return;
-        await RunLibraryCheckAsync(new LibraryCatalog(ArchivePath));
+        await RunLibraryCheckAsync(new LibraryCatalog(ArchivePath), deep: false);
+    }
+
+    [RelayCommand]
+    private async Task DeepCheckLibraryAsync()
+    {
+        if (PicHarbor.Gui.Updates.UpdateWorkGate.IsInstalling) return;
+        if (IsCheckingLibrary || !Directory.Exists(ArchivePath) || ProtectedMediaSession.IsLocked) return;
+        await RunLibraryCheckAsync(new LibraryCatalog(ArchivePath), deep: true);
     }
 
     [ObservableProperty]
     private string libraryCheckProgressText = string.Empty;
 
-    public async Task RunLibraryCheckAsync(LibraryCatalog catalog)
+    public async Task RunLibraryCheckAsync(LibraryCatalog catalog, bool deep = false)
     {
         if (PicHarbor.Gui.Updates.UpdateWorkGate.IsInstalling) return;
         if (IsCheckingLibrary || ProtectedMediaSession.IsLocked) return;
         IsCheckingLibrary = true;
-        LibraryCheckProgressText = App.GetString("LibraryCheckInProgress", "图库自检中…");
+        string prefix = deep
+            ? App.GetString("LibraryDeepCheckInProgress", "深度校验")
+            : App.GetString("LibraryCheckInProgress", "图库自检中…");
+        LibraryCheckProgressText = prefix;
         using var cts = new CancellationTokenSource(); libraryCheckCts = cts;
         try
         {
-            var result = await new LibraryMaintenanceService().CheckAsync(catalog, cts.Token, (done, total) =>
+            var result = await new LibraryMaintenanceService().CheckAsync(catalog, deep, progress =>
             {
-                string label = total > 0
-                    ? $"{App.GetString("LibraryCheckInProgress", "图库自检中…")} ({done:N0} / {total:N0})"
-                    : App.GetString("LibraryCheckInProgress", "图库自检中…");
+                string phaseLabel = progress.Phase switch
+                {
+                    LibraryCheckPhase.Recycling => App.GetString("LibraryCheckPhaseRecycling", "回收中"),
+                    LibraryCheckPhase.Purging => App.GetString("LibraryCheckPhasePurging", "清理中"),
+                    _ => App.GetString("LibraryCheckPhaseVerifying", "校验中"),
+                };
+                string label = $"{prefix} · {phaseLabel} {progress.Percent}%";
                 if (Application.Current?.Dispatcher is { } dispatcher && !dispatcher.CheckAccess())
                     _ = dispatcher.InvokeAsync(() => LibraryCheckProgressText = label);
                 else
                     LibraryCheckProgressText = label;
-            });
+            }, cts.Token);
             LibraryCheckStatus = string.Format(App.GetString("LibraryCheckResult", "已核验 {0} 项，回收重复副本 {1} 项，清理 {2} 项。"), result.Checked, result.Recycled, result.Purged);
             if (result.Errors.Count > 0) LibraryCheckStatus += Environment.NewLine + string.Join(Environment.NewLine, result.Errors);
             RefreshRecycledCopies();

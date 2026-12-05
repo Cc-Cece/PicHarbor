@@ -22,6 +22,7 @@ public enum ServerTaskState
     Queued,
     Running,
     Paused,
+    Interrupted,
     Completed,
     Cancelled,
     Failed
@@ -45,7 +46,8 @@ public sealed record ServerTaskStatus(
     string? ErrorCode,
     string? ErrorMessage,
     double SpeedBytesPerSecond = 0,
-    bool SupportsPause = true);
+    bool SupportsPause = true,
+    string? Phase = null);
 
 /// <summary>
 /// Stable WebSocket progress event payload consumed by clients on <c>/api/ws/progress</c>.
@@ -67,7 +69,8 @@ public sealed record TaskProgressEvent(
     string? ErrorCode,
     string? ErrorMessage,
     double SpeedBytesPerSecond = 0,
-    bool SupportsPause = true);
+    bool SupportsPause = true,
+    string? Phase = null);
 
 public sealed record TaskTransferItem(
     string Status,

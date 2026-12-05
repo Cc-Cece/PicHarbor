@@ -1853,6 +1853,8 @@
                                             <WrapPanel Margin="0,0,-8,4">
                                                 <controls:PclButton Content="{DynamicResource LibraryCheckButton}" Command="{Binding CheckLibraryCommand}" ButtonType="Highlight" Height="32" Padding="14,0" Margin="0,0,8,8"
                                                                     Visibility="{Binding IsCheckingLibrary, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
+                                                <controls:PclButton Content="{DynamicResource LibraryDeepCheckButton}" Command="{Binding DeepCheckLibraryCommand}" Height="32" Padding="14,0" Margin="0,0,8,8"
+                                                                    Visibility="{Binding IsCheckingLibrary, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
                                                 <controls:PclButton Content="{DynamicResource LibraryCancelCheck}" Command="{Binding CancelLibraryCheckCommand}" Height="32" Padding="14,0" Margin="0,0,8,8"
                                                                     Visibility="{Binding IsCheckingLibrary, Converter={StaticResource BooleanToVisibilityConverter}}" />
                                                 <controls:PclButton Content="{DynamicResource LibraryIncludeButton}" Command="{Binding IncludeLibraryCommand}" Height="32" Padding="14,0" Margin="0,0,8,8" />

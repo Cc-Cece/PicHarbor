@@ -1445,11 +1445,23 @@ function buildSelfCheckBanner() {
   if (!activeLibraryCheckTask) return null;
   const el = document.createElement("div");
   el.className = "self-check-banner";
+  const phase = activeLibraryCheckTask.phase || "verifying";
+  const phaseLabel = phase === "recycling"
+    ? t("LibraryCheckPhaseRecycling")
+    : phase === "purging"
+      ? t("LibraryCheckPhasePurging")
+      : t("LibraryCheckPhaseVerifying");
+  const totalBytes = activeLibraryCheckTask.totalBytes || 0;
+  const doneBytes = activeLibraryCheckTask.bytesTransferred || 0;
   const planned = activeLibraryCheckTask.plannedCount || 0;
   const done = activeLibraryCheckTask.completedCount || 0;
-  const text = planned > 0
-    ? `${t("LibraryCheckInProgress")} (${formatNumber(done)} / ${formatNumber(planned)})`
-    : t("LibraryCheckInProgress");
+  let pct = 0;
+  if (totalBytes > 0) {
+    pct = Math.min(100, Math.max(0, Math.round((doneBytes / totalBytes) * 100)));
+  } else if (planned > 0) {
+    pct = Math.min(100, Math.max(0, Math.round((done / planned) * 100)));
+  }
+  const text = `${t("LibraryCheckInProgress")} · ${phaseLabel} ${pct}%`;
   el.textContent = `⟳ ${text}`;
   return el;
 }

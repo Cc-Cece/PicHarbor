@@ -12,7 +12,7 @@ namespace PicHarbor.Server.Endpoints;
 
 public sealed record ReorganizeToolRequest(string? LibraryId = null, string? Scheme = null);
 
-public sealed record LibraryMaintenanceRequest(string? LibraryId = null);
+public sealed record LibraryMaintenanceRequest(string? LibraryId = null, bool Deep = false);
 
 public sealed record RestoreRecycledRequest(string? LibraryId = null, string? OperationId = null);
 
@@ -189,7 +189,7 @@ public static class ToolsEndpoints
 
             var catalog = new LibraryCatalog(root.RootPath);
             var maintenance = new LibraryMaintenanceService();
-            LibraryCheckResult result = await maintenance.CheckAsync(catalog, ct).ConfigureAwait(false);
+            LibraryCheckResult result = await maintenance.CheckAsync(catalog, ct, deep: body?.Deep ?? false).ConfigureAwait(false);
             IReadOnlyList<RecycledCopy> recycled = maintenance.ListRecycled(catalog);
 
             return Results.Ok(new

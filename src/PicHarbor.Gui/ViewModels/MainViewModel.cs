@@ -1198,7 +1198,7 @@ public partial class MainViewModel : ObservableObject
         TaskCards.Add(MakeCard(
             "wireless-transfer",
             false,
-            () => { if (Wireless.HasOffer) Wireless.RejectOfferCommand.Execute(null); },
+            () => Wireless.StopActiveTransfer(),
             null,
             null,
             null));

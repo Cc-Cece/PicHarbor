@@ -1166,6 +1166,17 @@ https://accounts.google.com/EmbeddedSetup</sys:String>
     <sys:String x:Key="NormalBackupOption">普通模式：核驗電腦上的備份內容</sys:String>
     <sys:String x:Key="StrictBackupOption">嚴格核驗備份內容（會增加讀取時間）</sys:String>
     <sys:String x:Key="LibraryCheckButton">自檢目前圖庫</sys:String>
+    <sys:String x:Key="LibraryDeepCheckButton">深度校驗</sys:String>
+    <sys:String x:Key="LibraryDeepCheckInProgress">深度校驗中…</sys:String>
+    <sys:String x:Key="LibraryCheckPhaseVerifying">校驗中</sys:String>
+    <sys:String x:Key="LibraryCheckPhaseRecycling">回收中</sys:String>
+    <sys:String x:Key="LibraryCheckPhasePurging">清理中</sys:String>
+    <sys:String x:Key="TaskAlreadyOnComputer">電腦已有</sys:String>
+    <sys:String x:Key="WirelessTaskInterrupted">已中斷 · 可續傳</sys:String>
+    <sys:String x:Key="WirelessTaskResuming">續傳中</sys:String>
+    <sys:String x:Key="WirelessTaskCompleted">已完成</sys:String>
+    <sys:String x:Key="WirelessTaskStopped">已停止</sys:String>
+    <sys:String x:Key="WirelessTaskFailed">傳輸失敗</sys:String>
     <sys:String x:Key="LibraryIncludeButton">納入另一個照片庫</sys:String>
     <sys:String x:Key="LibraryCheckResult">已核驗 {0} 項，回收重複副本 {1} 項，清理 {2} 項。</sys:String>
     <sys:String x:Key="LibraryIncluded">已納入目前圖庫。</sys:String>

@@ -186,6 +186,11 @@ public partial class WirelessLinkViewModel : ObservableObject
             host.IdentityConflict += OnConflict;
             host.TransferProgressChanged += OnTransferProgress;
             host.UseArchive(archivePath, scheme, groupByDevice);
+            if (host.ActiveTransfer is { } restored)
+            {
+                latestTransfer = restored;
+                TransferStateChanged?.Invoke();
+            }
             Listening = true;
             StatusText = App.GetString("WirelessFirewallHint", "如果手机一直连不上，请在 Windows 防火墙里允许 PicHarbor.Gui.exe 接收入站连接。");
             clock.Start();
@@ -515,6 +520,19 @@ public partial class WirelessLinkViewModel : ObservableObject
         TransferStateChanged?.Invoke();
     });
 
+    /// <summary>Stops an active or interrupted wireless transfer from the computer side.</summary>
+    public void StopActiveTransfer()
+    {
+        if (HasOffer)
+        {
+            RejectOffer();
+            return;
+        }
+
+        host?.StopTransfer();
+        Refresh();
+    }
+
     /// <summary>Builds a Task Center snapshot reusing the standard TransferTaskSnapshot model.</summary>
     public TransferTaskSnapshot BuildTransferTaskSnapshot()
     {
@@ -538,7 +556,8 @@ public partial class WirelessLinkViewModel : ObservableObject
                 SkippedCount: 0,
                 FailedCount: 0,
                 CopiedLabel: App.GetString("TaskCopied", "已复制"),
-                CopiedDetailsLabel: App.GetString("BtnCopiedDetails", "已复制明细"));
+                CopiedDetailsLabel: App.GetString("BtnCopiedDetails", "已复制明细"),
+                SkippedLabel: App.GetString("TaskAlreadyOnComputer", "电脑已有"));
         }
 
         int done = snap.CopiedCount + snap.SkippedCount + snap.FailedCount;
@@ -561,6 +580,25 @@ public partial class WirelessLinkViewModel : ObservableObject
             ? $"{done:N0} / {total:N0}" + (!string.IsNullOrWhiteSpace(snap.CurrentItem) && snap.IsRunning ? $" · {snap.CurrentItem}" : "")
             : (snap.CurrentItem ?? "");
 
+        string runningStateText = snap.State == LinkTransferState.Resuming
+            ? App.GetString("WirelessTaskResuming", "续传中")
+            : snap.IsTemporary
+                ? App.GetString("WirelessTaskRunningTemp", "临时通道传输中")
+                : App.GetString("TaskStateRunning", "进行中");
+
+        string? endedStateText = snap.State switch
+        {
+            LinkTransferState.Interrupted => App.GetString("WirelessTaskInterrupted", "已中断 · 可续传"),
+            LinkTransferState.Completed => App.GetString("WirelessTaskCompleted", "已完成"),
+            LinkTransferState.Stopped => App.GetString("WirelessTaskStopped", "已停止"),
+            LinkTransferState.Failed => App.GetString("WirelessTaskFailed", "传输失败"),
+            _ => snap.IsFailed
+                ? App.GetString("WirelessTaskFailed", "传输失败")
+                : snap.IsCompleted
+                    ? App.GetString("WirelessTaskCompleted", "已完成")
+                    : null,
+        };
+
         return new TransferTaskSnapshot(
             Key: "wireless-transfer",
             IsRunning: snap.IsRunning,
@@ -580,9 +618,10 @@ public partial class WirelessLinkViewModel : ObservableObject
             CopiedLabel: App.GetString("TaskCopied", "已复制"),
             CopiedDetailsLabel: App.GetString("BtnCopiedDetails", "已复制明细"),
             IsProgressIndeterminate: snap.IsRunning && total == 0,
-            RunningStateText: snap.IsTemporary
-                ? App.GetString("WirelessTaskRunningTemp", "临时通道传输中")
-                : App.GetString("TaskStateRunning", "进行中"));
+            RunningStateText: runningStateText,
+            SkippedLabel: App.GetString("TaskAlreadyOnComputer", "电脑已有"),
+            EndedStateText: endedStateText,
+            ForceVisible: true);
     }
 
     private void UpdatePeers()

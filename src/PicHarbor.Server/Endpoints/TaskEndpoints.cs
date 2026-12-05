@@ -97,7 +97,7 @@ public static class TaskEndpoints
             ToHttpResult(manager.CancelTask(taskId)));
 
         endpoints.MapPost("/api/tasks/tools/library-check", (LibraryMaintenanceRequest? body, ServerTaskManager manager) =>
-            ToHttpResult(manager.StartLibraryCheck(body?.LibraryId)));
+            ToHttpResult(manager.StartLibraryCheck(body?.LibraryId, body?.Deep ?? false)));
 
         endpoints.MapPost("/api/tasks/tools/exif-sync", (ExifSyncToolRequest? body, ServerTaskManager manager) =>
             ToHttpResult(manager.StartExifSync(

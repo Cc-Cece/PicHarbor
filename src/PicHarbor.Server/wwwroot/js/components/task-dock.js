@@ -37,14 +37,27 @@ function taskStateLabel(task) {
     case "Queued":
       return t("TaskStateQueued");
     case "Running":
+      if (task.kind === "WirelessTransfer" && task.phase === "resuming") {
+        return t("WirelessTaskResuming");
+      }
+      if (task.kind === "LibraryCheck" && task.phase) {
+        if (task.phase === "recycling") return t("LibraryCheckPhaseRecycling");
+        if (task.phase === "purging") return t("LibraryCheckPhasePurging");
+        return t("LibraryCheckPhaseVerifying");
+      }
       return t("TaskStateRunning");
     case "Paused":
       return t("TaskPaused");
+    case "Interrupted":
+      return t("WirelessTaskInterrupted");
     case "Cancelled":
-      return t("StatusCancelledShort");
+      return task.kind === "WirelessTransfer" ? t("WirelessTaskStopped") : t("StatusCancelledShort");
     case "Failed":
-      return t("StatusFailed");
+      return task.kind === "WirelessTransfer" ? t("WirelessTaskFailed") : t("StatusFailed");
     case "Completed":
+      if (task.kind === "WirelessTransfer") {
+        return t("WirelessTaskCompleted");
+      }
       return task.failedCount > 0 ? t("TaskStateEndedFailed") : t("TaskStateEnded");
     default:
       return task.state || "";
@@ -52,6 +65,12 @@ function taskStateLabel(task) {
 }
 
 function computeProgress(task) {
+  if (task.kind === "WirelessTransfer" && task.plannedCount > 0) {
+    return {
+      indeterminate: false,
+      percent: Math.min(100, Math.max(0, Math.round((task.completedCount / task.plannedCount) * 100)))
+    };
+  }
   if (task.totalBytes > 0) {
     return {
       indeterminate: false,
@@ -184,9 +203,10 @@ function renderCard(task) {
   }
 
   const copiedLabel = task.kind === "GooglePhotosSync" ? t("TaskUploaded") : t("TaskCopied");
+  const skippedLabel = task.kind === "WirelessTransfer" ? t("TaskAlreadyOnComputer") : t("TaskSkipped");
   const resultLine = document.createElement("div");
   resultLine.className = "task-result-line";
-  resultLine.textContent = `${copiedLabel} ${task.copiedCount} · ${t("TaskSkipped")} ${task.skippedCount} · ${t("TaskFailed")} ${task.failedCount}`;
+  resultLine.textContent = `${copiedLabel} ${task.copiedCount} · ${skippedLabel} ${task.skippedCount} · ${t("TaskFailed")} ${task.failedCount}`;
 
   card.append(head, track, meta, resultLine);
 

@@ -142,6 +142,7 @@ export function initSettingsView() {
   const toolReorgPreviewWrap = document.getElementById("toolReorgPreviewWrap");
   const toolReorgPreviewBody = document.getElementById("toolReorgPreviewBody");
   const toolLibraryCheckBtn = document.getElementById("toolLibraryCheckBtn");
+  const toolLibraryDeepCheckBtn = document.getElementById("toolLibraryDeepCheckBtn");
   const toolMaintStatus = document.getElementById("toolMaintStatus");
   const toolRecycledList = document.getElementById("toolRecycledList");
   const toolDbMetricsRefreshBtn = document.getElementById("toolDbMetricsRefreshBtn");
@@ -736,7 +737,22 @@ export function initSettingsView() {
         toolLibraryCheckBtn,
         async () => {
           setInlineStatus(toolMaintStatus, "", "");
-          const task = await taskApi.startLibraryCheck(store.primaryRootId);
+          const task = await taskApi.startLibraryCheck(store.primaryRootId, false);
+          taskRegistry.upsertTask(task, true);
+          showToast(t("TaskStartedToast"), "info");
+        },
+        (err) => setInlineStatus(toolMaintStatus, err.message || tError(err.code), "err")
+      );
+    });
+  }
+
+  if (toolLibraryDeepCheckBtn) {
+    toolLibraryDeepCheckBtn.addEventListener("click", () => {
+      runCommand(
+        toolLibraryDeepCheckBtn,
+        async () => {
+          setInlineStatus(toolMaintStatus, "", "");
+          const task = await taskApi.startLibraryCheck(store.primaryRootId, true);
           taskRegistry.upsertTask(task, true);
           showToast(t("TaskStartedToast"), "info");
         },
