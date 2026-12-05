@@ -805,6 +805,8 @@ a {
 .download-result {
   border-top: 1px solid var(--border-color);
   padding-top: 22px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .dl-loading {

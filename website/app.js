@@ -1,7 +1,7 @@
 // PicHarbor Website JavaScript (Bilingual, Theme, Tabs, Cascading Download Selector, Mobile Encrypted Gate)
 
 const DESKTOP_REPO = "Cc-Cece/PicHarbor";
-const DESKTOP_RELEASES_API = `https://api.github.com/repos/${DESKTOP_REPO}/releases?per_page=20`;
+const DESKTOP_RELEASES_API = `https://api.github.com/repos/${DESKTOP_REPO}/releases?per_page=50`;
 const DESKTOP_RELEASES_URL = `https://github.com/${DESKTOP_REPO}/releases`;
 const QQ_GROUP_URL = "https://qm.qq.com/q/sTkhSX5HBo";
 const MOBILE_VAULT_URL = "mobile-vault.json";
@@ -169,6 +169,7 @@ const I18N = {
 
     dl_android_guide_title: "Android Installation Notes",
     dl_android_guide_desc: "Download the APK file and tap to install directly on your device. If prompted by Android, enable \"Install unknown apps\" for your browser or file manager in system settings.",
+    dl_android_guide_link: "Read Android Quick Start Guide",
 
     release_notes_label: "View changelog and SHA-256 verification on",
     release_notes_link: "GitHub Releases",
@@ -349,6 +350,7 @@ const I18N = {
 
     dl_android_guide_title: "Android 安装说明",
     dl_android_guide_desc: "下载 APK 后点击直接安装；如系统提示安全限制，请在系统设置中允许当前浏览器或文件管理器「安装未知来源应用」。",
+    dl_android_guide_link: "查看 Android 快速上手与安装说明",
 
     release_notes_label: "查看版本详细更新日志与 SHA-256 校验和：",
     release_notes_link: "GitHub Releases 页面",
@@ -536,13 +538,22 @@ function detectInitialSelection(uaInput, platformInput, maxTouchPointsInput) {
   if (/Android/i.test(ua)) {
     return { platform: "android", variant: null };
   }
-  if (/Windows|Win32|Win64/i.test(ua) || /Win/i.test(plat)) {
+  if (/Windows|Win32|Win64/i.test(ua)) {
     return { platform: "windows", variant: "gui" };
   }
-  if (/Macintosh|Mac OS X|MacIntel|MacARM/i.test(ua) || /Mac/i.test(plat)) {
+  if (/Macintosh|Mac OS X|MacIntel|MacARM/i.test(ua)) {
     return { platform: "macos", variant: "server" };
   }
-  if (/Linux|X11/i.test(ua) || /Linux/i.test(plat)) {
+  if (/Linux|X11/i.test(ua)) {
+    return { platform: "linux", variant: "server" };
+  }
+  if (/Win/i.test(plat)) {
+    return { platform: "windows", variant: "gui" };
+  }
+  if (/Mac/i.test(plat)) {
+    return { platform: "macos", variant: "server" };
+  }
+  if (/Linux/i.test(plat)) {
     return { platform: "linux", variant: "server" };
   }
   return { platform: "windows", variant: "gui" };
@@ -1378,7 +1389,23 @@ function renderMobileGate(container) {
 
 function renderMobileUnlockedResult(container, release) {
   if (!release || !release.assets || release.assets.length === 0) {
-    renderDesktopFallbackResult(container);
+    const fallbackUrl = state.mobilePayload?.releasesPageUrl || DESKTOP_RELEASES_URL;
+    container.innerHTML = `
+      <div class="result-header">
+        <h3 class="result-title">${escapeHtml(t(`dl_title_${state.platform}`))}</h3>
+      </div>
+      <p class="result-desc">${escapeHtml(t("dl_no_asset_notice"))}</p>
+      <div class="result-primary-action">
+        <a id="primaryDownloadBtn" href="${escapeHtml(fallbackUrl)}" target="_blank" rel="noopener" class="btn btn-primary btn-lg btn-download-main">
+          <span>${escapeHtml(t("dl_open_releases_btn"))}</span>
+        </a>
+      </div>
+      <div class="gate-lock-bar">
+        <button type="button" id="mobileLockBtn" class="btn-link-muted">${escapeHtml(t("dl_gate_lock_btn"))}</button>
+      </div>
+    `;
+    const lockBtn = document.getElementById("mobileLockBtn");
+    if (lockBtn) lockBtn.addEventListener("click", lockMobileAccess);
     return;
   }
 
@@ -1399,10 +1426,18 @@ function renderMobileUnlockedResult(container, release) {
       </div>
     `;
   } else if (state.platform === "android") {
+    const androidGuides = state.mobilePayload?.guides?.android || {};
+    const guideUrl = currentLang === "zh"
+      ? (androidGuides.zh || androidGuides.en || release.releaseUrl)
+      : (androidGuides.en || androidGuides.zh || release.releaseUrl);
     guideHtml = `
       <div class="mobile-guide-box">
         <div class="mobile-guide-title">${escapeHtml(t("dl_android_guide_title"))}</div>
         <p class="mobile-guide-desc">${escapeHtml(t("dl_android_guide_desc"))}</p>
+        <a href="${escapeHtml(guideUrl)}" target="_blank" rel="noopener" class="mobile-guide-link">
+          <span>${escapeHtml(t("dl_android_guide_link"))}</span>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>
+        </a>
       </div>
     `;
   }

@@ -228,6 +228,10 @@ async function fetchMobilePayload(repo) {
       ios: {
         zh: `https://github.com/${repo}/blob/main/guides/ios-auto-renewal.zh-CN.md`,
         en: `https://github.com/${repo}/blob/main/guides/ios-auto-renewal.md`
+      },
+      android: {
+        zh: `https://github.com/${repo}/blob/main/README.zh-CN.md#%E5%BC%80%E5%A7%8B%E4%BD%BF%E7%94%A8`,
+        en: `https://github.com/${repo}/blob/main/README.md#quick-start`
       }
     },
     channels
