@@ -34,6 +34,21 @@ public sealed class LinkHostOptions
     /// <summary>Send a UDP announcement on the local network.</summary>
     public bool Beacon { get; init; } = true;
 
+    /// <summary>
+    /// Advertise the LiveLink service over Bonjour/mDNS (<c>_picharbor._tcp.local</c>) while listening.
+    /// When <see langword="null"/>, follows <see cref="Beacon"/>.
+    /// </summary>
+    public bool? Mdns { get; init; }
+
+    /// <summary>Optional transport factory override for mDNS tests.</summary>
+    internal Func<IMdnsTransport>? MdnsTransportFactory { get; init; }
+
+    /// <summary>Optional log sink for mDNS diagnostics.</summary>
+    internal Action<string>? MdnsLog { get; init; }
+
+    /// <summary>Optional delay between initial mDNS announcements (defaults to 1 second).</summary>
+    internal TimeSpan? MdnsRepeatAnnouncementDelay { get; init; }
+
     /// <summary>Android identity already saved for FTP. A different phone must not replace it.</summary>
     public string? AndroidBaselineId { get; set; }
 
@@ -118,6 +133,8 @@ public sealed class LinkHost : IAsyncDisposable
     }
 
     private readonly ConcurrentDictionary<string, SessionRun> runs = new(StringComparer.Ordinal);
+    private MdnsBroadcaster? mdnsBroadcaster;
+    private int disposed;
     private int attempts;
     private string code;
     private DateTimeOffset codeExpires;
@@ -156,6 +173,12 @@ public sealed class LinkHost : IAsyncDisposable
 
     /// <summary>Text encoded by the QR code.</summary>
     public string QrText { get; private set; }
+
+    /// <summary>True while Bonjour/mDNS service advertisement is active.</summary>
+    public bool IsMdnsActive => mdnsBroadcaster?.IsActive == true;
+
+    /// <summary>Bonjour/mDNS service descriptor currently advertised, or <see langword="null"/> if inactive.</summary>
+    public MdnsServiceInfo? MdnsService => mdnsBroadcaster?.Service;
 
     /// <summary>Raised when the code, QR text, or a status line changes.</summary>
     public event Action<string>? Status;
@@ -279,13 +302,42 @@ public sealed class LinkHost : IAsyncDisposable
             _ = host.BeaconLoop();
         }
 
+        if (options.Mdns ?? options.Beacon)
+        {
+            host.mdnsBroadcaster = MdnsBroadcaster.TryStartForLinkHost(
+                computerName: host.ComputerName(),
+                port: host.Port,
+                fingerprint: host.Fingerprint,
+                transportFactory: options.MdnsTransportFactory,
+                log: options.MdnsLog,
+                repeatAnnouncementDelay: options.MdnsRepeatAnnouncementDelay);
+        }
+
         host.Report("正在等待手机连接。");
         return host;
     }
 
     /// <summary>Stops listening and closes the port.</summary>
-    public ValueTask DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
+        if (Interlocked.Exchange(ref disposed, 1) != 0)
+        {
+            return;
+        }
+
+        MdnsBroadcaster? broadcaster = Interlocked.Exchange(ref mdnsBroadcaster, null);
+        if (broadcaster is not null)
+        {
+            try
+            {
+                await broadcaster.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                (options.MdnsLog ?? MdnsBroadcaster.DefaultLog)($"mDNS broadcast stop failed: {ex.Message}");
+            }
+        }
+
         lifetime.Cancel();
         listener.Stop();
         foreach (string key in runs.Keys.ToList())
@@ -300,7 +352,6 @@ public sealed class LinkHost : IAsyncDisposable
         }
         certificate.Dispose();
         lifetime.Dispose();
-        return ValueTask.CompletedTask;
     }
 
     private async Task AcceptLoop()
