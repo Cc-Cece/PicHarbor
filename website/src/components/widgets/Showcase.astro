@@ -1,0 +1,114 @@
+---
+import { Icon } from 'astro-icon/components';
+import type { SiteTranslation } from '~/i18n/translations';
+
+interface Props {
+  t: SiteTranslation;
+}
+
+const { t } = Astro.props;
+---
+
+<section id="showcase" class="py-16 sm:py-24 border-t border-slate-200/70 dark:border-slate-800/80">
+  <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+    <div class="mx-auto max-w-2xl text-center">
+      <p class="text-sm font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400">
+        {t.showcase.tagline}
+      </p>
+      <h2 class="mt-2 text-heading text-2xl sm:text-4xl font-bold tracking-tight">
+        {t.showcase.title}
+      </h2>
+      <p class="mt-3 text-base text-muted">
+        {t.showcase.subtitle}
+      </p>
+    </div>
+
+    <!-- Tab controls -->
+    <div class="mt-10 flex flex-wrap items-center justify-center gap-2" role="tablist" aria-label={t.showcase.title}>
+      {
+        t.showcase.items.map((item, idx) => (
+          <button
+            type="button"
+            role="tab"
+            data-showcase-tab={item.id}
+            aria-selected={idx === 0 ? 'true' : 'false'}
+            aria-controls={`showcase-panel-${item.id}`}
+            class:list={[
+              'rounded-full px-4 py-2 text-sm font-medium transition-colors cursor-pointer border',
+              idx === 0
+                ? 'bg-blue-600 text-white border-blue-600 dark:bg-blue-500 dark:text-slate-950 dark:border-blue-500'
+                : 'bg-surface text-slate-700 border-slate-200 hover:bg-slate-100 dark:text-slate-300 dark:border-slate-700 dark:hover:bg-slate-800',
+            ]}
+          >
+            {item.tabLabel}
+          </button>
+        ))
+      }
+    </div>
+
+    <!-- Tab panels -->
+    <div class="mt-8">
+      {
+        t.showcase.items.map((item, idx) => (
+          <div
+            id={`showcase-panel-${item.id}`}
+            role="tabpanel"
+            data-showcase-panel={item.id}
+            class:list={[
+              'grid grid-cols-1 lg:grid-cols-12 gap-8 items-center rounded-2xl border border-slate-200 dark:border-slate-800 bg-surface p-5 sm:p-8',
+              idx === 0 ? '' : 'hidden',
+            ]}
+          >
+            <div class="lg:col-span-5 space-y-4">
+              <h3 class="text-heading text-xl sm:text-2xl font-bold leading-snug">{item.title}</h3>
+              <p class="text-sm sm:text-base text-muted leading-relaxed">{item.description}</p>
+              <ul class="space-y-2.5 pt-2">
+                {item.points.map((pt) => (
+                  <li class="flex items-start gap-2.5 text-sm text-page">
+                    <Icon name="tabler:check" class="h-5 w-5 shrink-0 text-blue-600 dark:text-blue-400 mt-0.5" />
+                    <span>{pt}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div class="lg:col-span-7">
+              <div class="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-950 shadow-md">
+                <img
+                  src={item.image}
+                  alt={item.alt}
+                  loading="lazy"
+                  class="w-full h-auto block object-contain"
+                />
+              </div>
+            </div>
+          </div>
+        ))
+      }
+    </div>
+  </div>
+</section>
+
+<script is:inline>
+  (function () {
+    var tabs = document.querySelectorAll('[data-showcase-tab]');
+    var panels = document.querySelectorAll('[data-showcase-panel]');
+    var activeClasses = ['bg-blue-600', 'text-white', 'border-blue-600', 'dark:bg-blue-500', 'dark:text-slate-950', 'dark:border-blue-500'];
+    var inactiveClasses = ['bg-surface', 'text-slate-700', 'border-slate-200', 'hover:bg-slate-100', 'dark:text-slate-300', 'dark:border-slate-700', 'dark:hover:bg-slate-800'];
+
+    tabs.forEach(function (tab) {
+      tab.addEventListener('click', function () {
+        var target = tab.getAttribute('data-showcase-tab');
+        tabs.forEach(function (t) {
+          var isSelected = t.getAttribute('data-showcase-tab') === target;
+          t.setAttribute('aria-selected', String(isSelected));
+          activeClasses.forEach(function (c) { t.classList.toggle(c, isSelected); });
+          inactiveClasses.forEach(function (c) { t.classList.toggle(c, !isSelected); });
+        });
+        panels.forEach(function (panel) {
+          var isMatch = panel.getAttribute('data-showcase-panel') === target;
+          panel.classList.toggle('hidden', !isMatch);
+        });
+      });
+    });
+  })();
+</script>

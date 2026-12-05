@@ -1,0 +1,151 @@
+---
+import { Icon } from 'astro-icon/components';
+import { LANG_LIST, type SiteTranslation } from '~/i18n/translations';
+
+interface Props {
+  t: SiteTranslation;
+}
+
+const { t } = Astro.props;
+
+const navLinks = [
+  { href: '#features', label: t.nav.features },
+  { href: '#how-it-works', label: t.nav.howItWorks },
+  { href: '#showcase', label: t.nav.showcase },
+  { href: '#security', label: t.nav.security },
+  { href: '#faq', label: t.nav.faq },
+  { href: '#download', label: t.nav.download },
+];
+---
+
+<header id="header" class="sticky top-0 z-40 w-full transition-colors duration-200 bg-page/90 backdrop-blur-sm">
+  <div class="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
+    <!-- Brand -->
+    <a href={t.path} class="flex shrink-0 items-center gap-2.5 text-heading font-bold text-lg tracking-tight">
+      <img src="/assets/PicHarbor.png" alt="PicHarbor" width="32" height="32" class="h-8 w-8 rounded-lg" />
+      <span>PicHarbor</span>
+    </a>
+
+    <!-- Desktop nav -->
+    <nav aria-label="Main navigation" class="hidden lg:flex items-center gap-1 text-sm font-medium">
+      {
+        navLinks.map((item) => (
+          <a
+            href={item.href}
+            class="rounded-lg px-3 py-2 text-slate-700 hover:bg-slate-100 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-slate-800/80 dark:hover:text-white transition-colors"
+          >
+            {item.label}
+          </a>
+        ))
+      }
+    </nav>
+
+    <!-- Actions -->
+    <div class="flex items-center gap-1.5 sm:gap-2">
+      <!-- Language Switcher -->
+      <div class="relative">
+        <button
+          type="button"
+          data-lang-toggle
+          aria-expanded="false"
+          aria-haspopup="menu"
+          aria-label={t.nav.langSwitch}
+          class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+        >
+          <Icon name="tabler:language" class="h-4 w-4 shrink-0" />
+          <span>{t.shortLabel}</span>
+          <Icon name="tabler:chevron-down" class="h-3.5 w-3.5 opacity-70" />
+        </button>
+        <div
+          id="lang-menu"
+          role="menu"
+          class="hidden absolute right-0 mt-2 w-44 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1 shadow-lg z-50"
+        >
+          {
+            LANG_LIST.map((item) => (
+              <a
+                href={item.path}
+                role="menuitem"
+                data-lang-option={item.lang}
+                class:list={[
+                  'flex items-center justify-between rounded-lg px-3 py-2 text-sm transition-colors',
+                  item.lang === t.lang
+                    ? 'bg-blue-50 text-blue-700 font-semibold dark:bg-blue-950/70 dark:text-blue-300'
+                    : 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800',
+                ]}
+              >
+                <span>{item.label}</span>
+                {item.lang === t.lang && <Icon name="tabler:check" class="h-4 w-4" />}
+              </a>
+            ))
+          }
+        </div>
+      </div>
+
+      <!-- Theme Toggle -->
+      <button
+        type="button"
+        data-theme-toggle
+        aria-label={t.nav.themeToggle}
+        title={t.nav.themeToggle}
+        class="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+      >
+        <Icon name="tabler:sun" class="h-4 w-4 hidden dark:block" />
+        <Icon name="tabler:moon" class="h-4 w-4 block dark:hidden" />
+      </button>
+
+      <!-- GitHub link (desktop) -->
+      <a
+        href="https://github.com/Cc-Cece/PicHarbor"
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label={t.nav.github}
+        title={t.nav.github}
+        class="hidden sm:inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+      >
+        <Icon name="tabler:brand-github" class="h-4 w-4" />
+      </a>
+
+      <!-- Mobile menu button -->
+      <button
+        type="button"
+        data-mobile-menu-toggle
+        aria-expanded="false"
+        aria-controls="mobile-nav"
+        aria-label={t.nav.menuToggle}
+        class="inline-flex lg:hidden h-9 w-9 items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+      >
+        <Icon name="tabler:menu-2" class="h-5 w-5" />
+      </button>
+    </div>
+  </div>
+
+  <!-- Mobile dropdown nav -->
+  <nav
+    id="mobile-nav"
+    aria-label="Mobile navigation"
+    class="hidden lg:hidden border-t border-slate-200 dark:border-slate-800 bg-page px-4 py-3 shadow-md"
+  >
+    <div class="flex flex-col gap-1">
+      {
+        navLinks.map((item) => (
+          <a
+            href={item.href}
+            class="rounded-lg px-3 py-2.5 text-sm font-medium text-slate-800 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            {item.label}
+          </a>
+        ))
+      }
+      <a
+        href="https://github.com/Cc-Cece/PicHarbor"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="mt-1 inline-flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+      >
+        <Icon name="tabler:brand-github" class="h-4 w-4" />
+        <span>GitHub</span>
+      </a>
+    </div>
+  </nav>
+</header>

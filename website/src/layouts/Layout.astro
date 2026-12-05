@@ -1,0 +1,135 @@
+---
+import '~/assets/styles/tailwind.css';
+import { LANG_LIST, type SiteTranslation } from '~/i18n/translations';
+
+interface Props {
+  t: SiteTranslation;
+}
+
+const { t } = Astro.props;
+const siteOrigin = 'https://picharbor.akihito.dpdns.org';
+const canonicalUrl = `${siteOrigin}${t.path}`;
+const ogImageUrl = `${siteOrigin}/assets/PicHarbor.png`;
+---
+
+<!doctype html>
+<html lang={t.htmlLang} class="2xl:text-[18px]">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{t.seo.title}</title>
+    <meta name="description" content={t.seo.description} />
+    <meta name="keywords" content={t.seo.keywords} />
+    <meta name="theme-color" content="#0f62fe" />
+    <link rel="icon" href="/favicon.ico" />
+    <link rel="canonical" href={canonicalUrl} />
+
+    {
+      LANG_LIST.map((item) => (
+        <link rel="alternate" hreflang={item.lang} href={`${siteOrigin}${item.path}`} />
+      ))
+    }
+    <link rel="alternate" hreflang="x-default" href={`${siteOrigin}/`} />
+
+    <!-- Open Graph -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="PicHarbor" />
+    <meta property="og:title" content={t.seo.title} />
+    <meta property="og:description" content={t.seo.description} />
+    <meta property="og:url" content={canonicalUrl} />
+    <meta property="og:locale" content={t.ogLocale} />
+    <meta property="og:image" content={ogImageUrl} />
+
+    <!-- Twitter Card -->
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content={t.seo.title} />
+    <meta name="twitter:description" content={t.seo.description} />
+    <meta name="twitter:image" content={ogImageUrl} />
+
+    <!-- Prevent dark/light theme flash before paint -->
+    <script is:inline>
+      (function () {
+        try {
+          var saved = localStorage.getItem('picharbor-theme');
+          var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var theme = saved === 'dark' || saved === 'light' ? saved : prefersDark ? 'dark' : 'light';
+          if (theme === 'dark') {
+            document.documentElement.classList.add('dark');
+          } else {
+            document.documentElement.classList.remove('dark');
+          }
+          document.documentElement.dataset.theme = theme;
+        } catch (_) {}
+      })();
+    </script>
+  </head>
+  <body class="bg-page text-page tracking-normal antialiased selection:bg-blue-600/20 selection:text-blue-700 dark:selection:text-blue-300">
+    <slot />
+
+    <script is:inline>
+      (function () {
+        // Theme toggle
+        function applyTheme(theme) {
+          document.documentElement.classList.toggle('dark', theme === 'dark');
+          document.documentElement.dataset.theme = theme;
+          try {
+            localStorage.setItem('picharbor-theme', theme);
+          } catch (_) {}
+        }
+
+        document.querySelectorAll('[data-theme-toggle]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var isDark = document.documentElement.classList.contains('dark');
+            applyTheme(isDark ? 'light' : 'dark');
+          });
+        });
+
+        // Sticky header scroll state
+        var header = document.getElementById('header');
+        function onScroll() {
+          if (!header) return;
+          if (window.scrollY > 24) {
+            header.classList.add('scroll');
+          } else {
+            header.classList.remove('scroll');
+          }
+        }
+        window.addEventListener('scroll', onScroll, { passive: true });
+        onScroll();
+
+        // Mobile menu toggle
+        var menuBtn = document.querySelector('[data-mobile-menu-toggle]');
+        var mobileNav = document.getElementById('mobile-nav');
+        if (menuBtn && mobileNav) {
+          menuBtn.addEventListener('click', function () {
+            var isOpen = !mobileNav.classList.contains('hidden');
+            mobileNav.classList.toggle('hidden', isOpen);
+            menuBtn.setAttribute('aria-expanded', String(!isOpen));
+          });
+          mobileNav.querySelectorAll('a').forEach(function (link) {
+            link.addEventListener('click', function () {
+              mobileNav.classList.add('hidden');
+              menuBtn.setAttribute('aria-expanded', 'false');
+            });
+          });
+        }
+
+        // Language dropdown toggle (accessible on click + touch)
+        var langToggle = document.querySelector('[data-lang-toggle]');
+        var langMenu = document.getElementById('lang-menu');
+        if (langToggle && langMenu) {
+          langToggle.addEventListener('click', function (e) {
+            e.stopPropagation();
+            var isHidden = langMenu.classList.contains('hidden');
+            langMenu.classList.toggle('hidden', !isHidden);
+            langToggle.setAttribute('aria-expanded', String(isHidden));
+          });
+          document.addEventListener('click', function () {
+            langMenu.classList.add('hidden');
+            langToggle.setAttribute('aria-expanded', 'false');
+          });
+        }
+      })();
+    </script>
+  </body>
+</html>

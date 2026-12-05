@@ -1,0 +1,36 @@
+---
+import Layout from '~/layouts/Layout.astro';
+import Header from '~/components/widgets/Header.astro';
+import Hero from '~/components/widgets/Hero.astro';
+import Features from '~/components/widgets/Features.astro';
+import Steps from '~/components/widgets/Steps.astro';
+import Showcase from '~/components/widgets/Showcase.astro';
+import Security from '~/components/widgets/Security.astro';
+import DownloadHub from '~/components/widgets/DownloadHub.astro';
+import FAQs from '~/components/widgets/FAQs.astro';
+import CallToAction from '~/components/widgets/CallToAction.astro';
+import Footer from '~/components/widgets/Footer.astro';
+import { TRANSLATIONS, type Lang } from '~/i18n/translations';
+
+interface Props {
+  lang: Lang;
+}
+
+const { lang } = Astro.props;
+const t = TRANSLATIONS[lang];
+---
+
+<Layout t={t}>
+  <Header t={t} />
+  <main>
+    <Hero t={t} />
+    <Features t={t} />
+    <Steps t={t} />
+    <Showcase t={t} />
+    <Security t={t} />
+    <DownloadHub t={t} />
+    <FAQs t={t} />
+    <CallToAction t={t} />
+  </main>
+  <Footer t={t} />
+</Layout>

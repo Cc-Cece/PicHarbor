@@ -1,0 +1,38 @@
+---
+import { Icon } from 'astro-icon/components';
+import type { SiteTranslation } from '~/i18n/translations';
+
+interface Props {
+  t: SiteTranslation;
+}
+
+const { t } = Astro.props;
+---
+
+<section class="py-16 sm:py-20 border-t border-slate-200/70 dark:border-slate-800/80">
+  <div class="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
+    <div class="rounded-3xl border border-blue-200/80 dark:border-blue-900/70 bg-gradient-to-br from-blue-50 to-slate-50 dark:from-blue-950/40 dark:to-slate-900 p-8 sm:p-12 text-center">
+      <h2 class="text-heading text-2xl sm:text-3xl font-bold tracking-tight">
+        {t.cta.title}
+      </h2>
+      <p class="mt-3 mx-auto max-w-2xl text-sm sm:text-base text-muted leading-relaxed">
+        {t.cta.subtitle}
+      </p>
+      <div class="mt-7 flex flex-col sm:flex-row items-center justify-center gap-3">
+        <a href="#download" class="btn-primary w-full sm:w-auto">
+          <Icon name="tabler:download" class="h-5 w-5" />
+          <span>{t.cta.primaryBtn}</span>
+        </a>
+        <a
+          href="https://github.com/Cc-Cece/PicHarbor"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="btn-secondary w-full sm:w-auto"
+        >
+          <Icon name="tabler:brand-github" class="h-5 w-5" />
+          <span>{t.cta.secondaryBtn}</span>
+        </a>
+      </div>
+    </div>
+  </div>
+</section>

@@ -38,7 +38,7 @@ const CODE_LENGTH = 6;
 const MIN_ITERATIONS = 200000;
 const DEFAULT_ITERATIONS = 210000;
 const DEFAULT_REPO = "Cc-Cece/PicHarbor-Mobile";
-const DEFAULT_OUT = path.resolve(__dirname, "..", "mobile-vault.json");
+const DEFAULT_OUT = path.resolve(__dirname, "..", "public", "mobile-vault.json");
 
 function printHelp() {
   console.log(`PicHarbor Mobile Access Code Rotation Script

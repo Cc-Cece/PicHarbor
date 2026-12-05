@@ -1,0 +1,43 @@
+---
+import { Icon } from 'astro-icon/components';
+import type { SiteTranslation } from '~/i18n/translations';
+
+interface Props {
+  t: SiteTranslation;
+}
+
+const { t } = Astro.props;
+---
+
+<section id="faq" class="py-16 sm:py-24 bg-surface border-t border-slate-200/70 dark:border-slate-800/80">
+  <div class="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
+    <div class="mx-auto max-w-2xl text-center">
+      <p class="text-sm font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400">
+        {t.faq.tagline}
+      </p>
+      <h2 class="mt-2 text-heading text-2xl sm:text-4xl font-bold tracking-tight">
+        {t.faq.title}
+      </h2>
+      <p class="mt-3 text-base text-muted">
+        {t.faq.subtitle}
+      </p>
+    </div>
+
+    <div class="mt-10 divide-y divide-slate-200 dark:divide-slate-800 rounded-2xl border border-slate-200 dark:border-slate-800 bg-page">
+      {
+        t.faq.items.map((item, idx) => (
+          <details class="group p-5 sm:p-6" open={idx === 0}>
+            <summary class="flex cursor-pointer list-none items-center justify-between gap-4 text-left text-base sm:text-lg font-semibold text-heading">
+              <span>{item.question}</span>
+              <Icon
+                name="tabler:chevron-down"
+                class="h-5 w-5 shrink-0 text-slate-500 transition-transform duration-200 group-open:rotate-180"
+              />
+            </summary>
+            <p class="mt-3 text-sm sm:text-base text-muted leading-relaxed">{item.answer}</p>
+          </details>
+        ))
+      }
+    </div>
+  </div>
+</section>

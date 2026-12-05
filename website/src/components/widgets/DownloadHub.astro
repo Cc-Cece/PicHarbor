@@ -1,0 +1,117 @@
+---
+import type { SiteTranslation } from '~/i18n/translations';
+
+interface Props {
+  t: SiteTranslation;
+}
+
+const { t } = Astro.props;
+const dl = t.download.client;
+---
+
+<section id="download" class="py-16 sm:py-24 border-t border-slate-200/70 dark:border-slate-800/80">
+  <div class="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
+    <div class="mx-auto max-w-2xl text-center">
+      <p class="text-sm font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400">
+        {t.download.tagline}
+      </p>
+      <h2 class="mt-2 text-heading text-2xl sm:text-4xl font-bold tracking-tight">
+        {t.download.title}
+      </h2>
+      <p class="mt-3 text-base text-muted">
+        {t.download.subtitle}
+      </p>
+    </div>
+
+    <div
+      id="download-hub-root"
+      class="mt-10 rounded-2xl border border-slate-200 dark:border-slate-800 bg-surface p-5 sm:p-8 shadow-sm"
+    >
+      <!-- 3-level cascading selectors -->
+      <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div>
+          <label for="platformSelect" class="block text-xs font-semibold uppercase tracking-wide text-muted mb-1.5">
+            {dl.platformLabel}
+          </label>
+          <select id="platformSelect" class="dl-select">
+            <option value="windows">{dl.platforms.windows}</option>
+            <option value="macos">{dl.platforms.macos}</option>
+            <option value="linux">{dl.platforms.linux}</option>
+            <option value="docker">{dl.platforms.docker}</option>
+            <option value="android">{dl.platforms.android}</option>
+            <option value="ios">{dl.platforms.ios}</option>
+          </select>
+        </div>
+
+        <div id="variantField">
+          <label for="variantSelect" class="block text-xs font-semibold uppercase tracking-wide text-muted mb-1.5">
+            {dl.variantLabel}
+          </label>
+          <select id="variantSelect" class="dl-select">
+            <option value="gui">{dl.variants.gui}</option>
+            <option value="server">{dl.variants.server}</option>
+            <option value="cli">{dl.variants.cli}</option>
+          </select>
+        </div>
+
+        <div id="channelField">
+          <label for="channelSelect" class="block text-xs font-semibold uppercase tracking-wide text-muted mb-1.5">
+            {dl.channelLabel}
+          </label>
+          <select id="channelSelect" class="dl-select">
+            <option value="beta">{dl.channels.beta}</option>
+            <option value="stable">{dl.channels.stable}</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- API / Fallback notice -->
+      <div
+        id="downloadNotice"
+        hidden
+        role="status"
+        class="mt-5 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-4 py-3 text-sm text-amber-900 dark:text-amber-200"
+      >
+      </div>
+
+      <!-- Dynamic download card -->
+      <div
+        id="downloadResult"
+        class="mt-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-page p-5 sm:p-6"
+      >
+        <div class="py-8 text-center text-sm text-muted">{dl.loading}</div>
+      </div>
+
+      <!-- Release notes footer -->
+      <div class="mt-5 flex flex-wrap items-center justify-center gap-1.5 text-xs sm:text-sm text-muted text-center">
+        <span>{dl.releaseNotesLabel}</span>
+        <a
+          id="releaseLink"
+          href="https://github.com/Cc-Cece/PicHarbor/releases"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+        >
+          {dl.releaseNotesLink}
+        </a>
+      </div>
+
+      <script id="download-hub-i18n" type="application/json" set:html={JSON.stringify(dl)} />
+    </div>
+  </div>
+</section>
+
+<script>
+  import { initDownloadHub } from '~/scripts/download-hub';
+
+  const root = document.getElementById('download-hub-root');
+  const dataEl = document.getElementById('download-hub-i18n');
+  if (root && dataEl?.textContent) {
+    try {
+      const i18n = JSON.parse(dataEl.textContent);
+      initDownloadHub(root, i18n);
+    } catch (err) {
+      console.error('Failed to initialize Download Hub:', err);
+    }
+  }
+</script>

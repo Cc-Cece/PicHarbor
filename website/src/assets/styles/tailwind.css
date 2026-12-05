@@ -1,0 +1,123 @@
+/* Based on AstroWind (MIT License) — pruned and adapted for PicHarbor */
+@import 'tailwindcss';
+
+@variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-primary: var(--aw-color-primary);
+  --color-secondary: var(--aw-color-secondary);
+  --color-accent: var(--aw-color-accent);
+  --color-heading: var(--aw-color-text-heading);
+  --color-default: var(--aw-color-text-default);
+  --color-muted: var(--aw-color-text-muted);
+  --color-surface: var(--aw-color-surface);
+  --color-border: var(--aw-color-border);
+
+  --font-sans:
+    'Inter', 'PingFang SC', 'PingFang HK', 'Microsoft YaHei UI', 'Microsoft JhengHei', ui-sans-serif, system-ui,
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-heading:
+    'Inter', 'PingFang SC', 'PingFang HK', 'Microsoft YaHei UI', 'Microsoft JhengHei', ui-sans-serif, system-ui,
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Cascadia Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+:root {
+  --aw-color-primary: rgb(15 98 254);
+  --aw-color-secondary: rgb(11 79 209);
+  --aw-color-accent: rgb(14 165 233);
+
+  --aw-color-text-heading: rgb(15 23 42);
+  --aw-color-text-default: rgb(30 41 59);
+  --aw-color-text-muted: rgb(71 85 105);
+  --aw-color-bg-page: rgb(255 255 255);
+  --aw-color-surface: rgb(248 250 252);
+  --aw-color-border: rgb(226 232 240);
+}
+
+.dark {
+  --aw-color-primary: rgb(59 130 246);
+  --aw-color-secondary: rgb(96 165 250);
+  --aw-color-accent: rgb(56 189 248);
+
+  --aw-color-text-heading: rgb(248 250 252);
+  --aw-color-text-default: rgb(226 232 240);
+  --aw-color-text-muted: rgb(148 163 184);
+  --aw-color-bg-page: rgb(11 15 25);
+  --aw-color-surface: rgb(17 24 39);
+  --aw-color-border: rgb(30 41 59);
+}
+
+html {
+  scroll-behavior: smooth;
+  overflow-x: clip;
+}
+
+body {
+  background-color: var(--aw-color-bg-page);
+  color: var(--aw-color-text-default);
+  font-family: var(--font-sans);
+  overflow-x: clip;
+  -webkit-font-smoothing: antialiased;
+}
+
+@utility bg-page {
+  background-color: var(--aw-color-bg-page);
+}
+
+@utility bg-surface {
+  background-color: var(--aw-color-surface);
+}
+
+@utility text-heading {
+  color: var(--aw-color-text-heading);
+}
+
+@utility text-page {
+  color: var(--aw-color-text-default);
+}
+
+@utility text-muted {
+  color: var(--aw-color-text-muted);
+}
+
+@utility border-subtle {
+  border-color: var(--aw-color-border);
+}
+
+@utility btn {
+  @apply inline-flex items-center justify-center gap-2 rounded-full border font-medium text-center text-sm sm:text-base leading-snug transition py-3 px-6 ease-in duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-950;
+}
+
+@utility btn-primary {
+  @apply btn bg-blue-600 text-white border-blue-600 hover:bg-blue-700 hover:border-blue-700 dark:bg-blue-500 dark:border-blue-500 dark:text-slate-950 dark:font-semibold dark:hover:bg-blue-400 dark:hover:border-blue-400;
+}
+
+@utility btn-secondary {
+  @apply btn bg-transparent text-slate-800 border-slate-300 hover:bg-slate-100 hover:border-slate-400 dark:text-slate-100 dark:border-slate-700 dark:hover:bg-slate-800 dark:hover:border-slate-600;
+}
+
+/* Sticky header backdrop */
+#header.scroll {
+  background-color: color-mix(in srgb, var(--aw-color-bg-page) 92%, transparent);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--aw-color-border);
+}
+
+/* Download Hub interactive elements */
+.dl-select {
+  @apply w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-3.5 py-2.5 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-500 transition;
+}
+
+.dl-code-block {
+  font-family: var(--font-mono);
+  @apply text-xs sm:text-sm leading-relaxed overflow-x-auto p-4 bg-slate-950 text-slate-100 rounded-b-xl m-0;
+}
+
+.dl-badge-stable {
+  @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800;
+}
+
+.dl-badge-beta {
+  @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-200 dark:border-amber-800;
+}

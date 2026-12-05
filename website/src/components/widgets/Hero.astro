@@ -1,0 +1,81 @@
+---
+import { Icon } from 'astro-icon/components';
+import type { SiteTranslation } from '~/i18n/translations';
+
+interface Props {
+  t: SiteTranslation;
+}
+
+const { t } = Astro.props;
+---
+
+<section class="relative overflow-hidden pt-12 pb-16 sm:pt-16 sm:pb-24">
+  <!-- Subtle background accent -->
+  <div
+    aria-hidden="true"
+    class="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[32rem] bg-gradient-to-b from-blue-50/80 via-transparent to-transparent dark:from-blue-950/30"
+  >
+  </div>
+
+  <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+    <div class="mx-auto max-w-3xl text-center">
+      <div
+        class="mb-5 inline-flex items-center gap-2 rounded-full border border-blue-200 dark:border-blue-800/80 bg-blue-50/90 dark:bg-blue-950/60 px-3.5 py-1 text-xs sm:text-sm font-medium text-blue-800 dark:text-blue-200"
+      >
+        <Icon name="tabler:shield-check" class="h-4 w-4 shrink-0" />
+        <span>{t.hero.badge}</span>
+      </div>
+
+      <h1 class="text-heading text-3xl sm:text-5xl lg:text-[3.25rem] font-extrabold tracking-tight leading-[1.15]">
+        {t.hero.title}
+      </h1>
+
+      <p class="mt-5 text-base sm:text-lg text-muted leading-relaxed">
+        {t.hero.subtitle}
+      </p>
+
+      <div class="mt-8 flex flex-col sm:flex-row items-center justify-center gap-3">
+        <a href="#download" class="btn-primary w-full sm:w-auto">
+          <Icon name="tabler:download" class="h-5 w-5" />
+          <span>{t.hero.primaryCta}</span>
+        </a>
+        <a
+          href="https://github.com/Cc-Cece/PicHarbor"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="btn-secondary w-full sm:w-auto"
+        >
+          <Icon name="tabler:brand-github" class="h-5 w-5" />
+          <span>{t.hero.secondaryCta}</span>
+        </a>
+        <a
+          href="https://qm.qq.com/q/sTkhSX5HBo"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="btn-secondary w-full sm:w-auto"
+        >
+          <Icon name="tabler:message-circle" class="h-5 w-5" />
+          <span>{t.hero.qqCta}</span>
+        </a>
+      </div>
+
+      <p class="mt-5 text-xs sm:text-sm text-muted">
+        {t.hero.platformsNote}
+      </p>
+    </div>
+
+    <!-- Real desktop screenshot preview -->
+    <div class="mt-12 sm:mt-16 mx-auto max-w-5xl">
+      <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-100/70 dark:bg-slate-900/70 p-2 sm:p-3 shadow-xl shadow-slate-900/5 dark:shadow-black/40">
+        <img
+          src="/assets/screenshots/overview.png"
+          alt={t.hero.screenshotAlt}
+          width="1280"
+          height="848"
+          loading="eager"
+          class="w-full h-auto rounded-xl border border-slate-200/80 dark:border-slate-800 block"
+        />
+      </div>
+    </div>
+  </div>
+</section>

@@ -1,6 +1,6 @@
 name: Deploy Website
 
-# Deploy the static website to GitHub Pages.
+# Deploy the Astro static website to GitHub Pages.
 # Triggers:
 #   push tags 'v*'    - automatically refresh and redeploy website when a new version tag is cut.
 #   workflow_dispatch - allow manual re-deployment from Actions tab.
@@ -31,14 +31,29 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: 'website/package-lock.json'
+
       - name: Stamp release tag metadata
         shell: bash
         run: |
           REF_NAME="${{ github.ref_name }}"
           if [[ "$REF_NAME" == v* ]]; then
-            echo "Stamping release tag $REF_NAME into website/version.json"
-            python3 -c "import json, datetime; f=open('website/version.json','r+'); d=json.load(f); d['version']='$REF_NAME'; d['published_at']=datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'); f.seek(0); json.dump(d, f, indent=2); f.truncate()"
+            echo "Stamping release tag $REF_NAME into website/public/version.json"
+            python3 -c "import json, datetime; f=open('website/public/version.json','r+'); d=json.load(f); d['version']='$REF_NAME'; d['published_at']=datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'); f.seek(0); json.dump(d, f, indent=2); f.truncate()"
           fi
+
+      - name: Install website dependencies
+        working-directory: website
+        run: npm ci
+
+      - name: Build Astro website
+        working-directory: website
+        run: npm run build
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
@@ -48,7 +63,7 @@ jobs:
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: 'website'
+          path: 'website/dist'
 
       - name: Deploy to GitHub Pages
         id: deployment
