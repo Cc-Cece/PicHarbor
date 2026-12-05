@@ -1,0 +1,406 @@
+name: Server Release (5-Platform Single-File)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: server-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # 1. Build 3-platform login-helper artifacts so Server single-file bundles embed them directly
+  login-helper-win:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build Windows login helper
+        shell: pwsh
+        run: |
+          if (Test-Path tools/login-helper/windows/build.ps1) {
+            pwsh -File tools/login-helper/windows/build.ps1 -Proxy ""
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: login-helper-windows
+          path: tools/login-helper/windows/dist/picharbor-login-helper.exe
+          if-no-files-found: error
+
+  login-helper-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build macOS login helper
+        run: |
+          if [ -f tools/login-helper/macos/build.sh ]; then
+            bash tools/login-helper/macos/build.sh
+          fi
+      - name: Verify helper DMG (mount, platforms, universal archs)
+        run: |
+          DMG="tools/login-helper/macos/dist/PicHarborLoginHelper-macos.dmg"
+          test -f "$DMG"
+          MNT="$(mktemp -d)"
+          hdiutil attach "$DMG" -mountpoint "$MNT" -nobrowse -readonly >/dev/null
+          trap 'hdiutil detach "$MNT" -force >/dev/null 2>&1 || true' EXIT
+          test -L "$MNT/Applications"
+          plutil -lint "$MNT/PicHarborLoginHelper.app/Contents/Info.plist"
+          plutil -extract CFBundleSupportedPlatforms.0 raw "$MNT/PicHarborLoginHelper.app/Contents/Info.plist" | grep -qx MacOSX
+          test -f "$MNT/PicHarborLoginHelper.app/Contents/Resources/AppIcon.icns"
+          codesign --verify --deep --strict "$MNT/PicHarborLoginHelper.app"
+          ARCHS="$(lipo -archs "$MNT/PicHarborLoginHelper.app/Contents/MacOS/PicHarborLoginHelper")"
+          echo "Helper architectures: $ARCHS"
+          case "$ARCHS" in *arm64*x86_64*|*x86_64*arm64*) ;; *) echo "Helper is not universal: $ARCHS" >&2; exit 1 ;; esac
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: login-helper-macos
+          path: tools/login-helper/macos/dist/PicHarborLoginHelper-macos.dmg
+          if-no-files-found: error
+
+  login-helper-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build Linux login helper
+        run: |
+          if [ -f tools/login-helper/linux/build.sh ]; then
+            sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev gcc pkg-config
+            bash tools/login-helper/linux/build.sh
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: login-helper-linux
+          path: tools/login-helper/linux/dist/picharbor-login-helper
+          if-no-files-found: error
+
+  # 2. Build & smoke-test 5-platform true single-file PicHarbor.Server binaries
+  build-server:
+    needs: [login-helper-win, login-helper-macos, login-helper-linux]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: win-x64
+            os: windows-latest
+            ext: .exe
+            can_smoke: true
+          - rid: linux-x64
+            os: ubuntu-latest
+            ext: ""
+            can_smoke: true
+          - rid: linux-arm64
+            os: ubuntu-24.04-arm
+            ext: ""
+            can_smoke: true
+          - rid: osx-x64
+            os: macos-15-intel
+            ext: ""
+            can_smoke: true
+          - rid: osx-arm64
+            os: macos-latest
+            ext: ""
+            can_smoke: true
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Download login-helper artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: staged-login-helpers
+          pattern: login-helper-*
+          merge-multiple: true
+
+      - name: Publish true single-file PicHarbor.Server (${{ matrix.rid }})
+        shell: pwsh
+        run: |
+          pwsh -File scripts/publish-server.ps1 -Rids @("${{ matrix.rid }}") -OutputRoot "artifacts/release" -LoginHelperDir "staged-login-helpers"
+          $src = "artifacts/release/${{ matrix.rid }}/PicHarbor.Server${{ matrix.ext }}"
+          $dst = "artifacts/release/PicHarbor.Server-${{ matrix.rid }}${{ matrix.ext }}"
+          Copy-Item $src $dst -Force
+          $hash = (Get-FileHash $dst -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  PicHarbor.Server-${{ matrix.rid }}${{ matrix.ext }}" | Set-Content "$dst.sha256" -Encoding ascii
+
+      - name: Smoke test single-file binary (--status, Web UI & API)
+        if: matrix.can_smoke
+        shell: pwsh
+        run: |
+          $srcBin = (Resolve-Path "artifacts/release/PicHarbor.Server-${{ matrix.rid }}${{ matrix.ext }}").Path
+          $tmpRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("ph-smoke-" + [guid]::NewGuid().ToString("N"))
+          $tmpRunDir = Join-Path $tmpRoot "run"
+          $tmpData = Join-Path $tmpRoot "data"
+          New-Item -ItemType Directory -Force -Path $tmpRunDir, $tmpData | Out-Null
+          $bin = Join-Path $tmpRunDir ("PicHarbor.Server${{ matrix.ext }}")
+          Copy-Item -Path $srcBin -Destination $bin -Force
+          if (-not $IsWindows) { chmod +x $bin }
+
+          # 1. --status exits 1 when not running (proves single-file self-extract & CLI runtime work)
+          $prevEap = $ErrorActionPreference
+          $ErrorActionPreference = "Continue"
+          $PSNativeCommandUseErrorActionPreference = $false
+          & $bin --status --data-dir $tmpData
+          $exitCode = $LASTEXITCODE
+          $ErrorActionPreference = $prevEap
+          Write-Host "Smoke test --status exited with code: $exitCode"
+          if ($exitCode -notin @(0, 1)) { throw "Unexpected --status exit code: $exitCode" }
+
+          # 2. Allocate a free loopback port and launch single-file instance in a clean dir (no sidecar wwwroot)
+          $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+          $listener.Start()
+          $port = ([System.Net.IPEndPoint]$listener.LocalEndpoint).Port
+          $listener.Stop()
+
+          $baseUrl = "http://127.0.0.1:$port"
+          $proc = $null
+          $cookieJar = [System.Net.CookieContainer]::new()
+          $handler = [System.Net.Http.HttpClientHandler]::new()
+          $handler.CookieContainer = $cookieJar
+          $http = [System.Net.Http.HttpClient]::new($handler)
+          $http.Timeout = [TimeSpan]::FromSeconds(5)
+          try {
+            $proc = Start-Process -FilePath $bin `
+              -ArgumentList @("--daemon-child", "--portable", "--port", "$port", "--data-dir", $tmpData, "--silent", "--no-browser") `
+              -WorkingDirectory $tmpRunDir `
+              -PassThru
+
+            # Wait up to 30s for first-run bundle extraction & HTTP readiness
+            $ready = $false
+            $deadline = (Get-Date).AddSeconds(30)
+            while ((Get-Date) -lt $deadline) {
+              if ($proc.HasExited) {
+                throw "Server exited prematurely during smoke test with exit code $($proc.ExitCode)."
+              }
+              try {
+                $statusResp = $http.GetAsync("$baseUrl/api/auth/status").GetAwaiter().GetResult()
+                if ([int]$statusResp.StatusCode -eq 200) {
+                  $ready = $true
+                  $statusResp.Dispose()
+                  break
+                }
+                $statusResp.Dispose()
+              } catch {
+                Start-Sleep -Milliseconds 250
+              }
+            }
+            if (-not $ready) {
+              throw "Timed out waiting for $baseUrl/api/auth/status to return 200."
+            }
+
+            # 3. Verify GET / returns 200 with PicHarbor Web UI shell markers
+            $rootResp = $http.GetAsync("$baseUrl/").GetAwaiter().GetResult()
+            $rootCode = [int]$rootResp.StatusCode
+            $rootBody = $rootResp.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+            $rootResp.Dispose()
+            if ($rootCode -ne 200) {
+              throw "GET / returned HTTP $rootCode (expected 200)."
+            }
+            if ($rootBody -notmatch "<title>PicHarbor</title>" -or $rootBody -notmatch 'id="loginOverlay"') {
+              throw "GET / body missing expected PicHarbor Web UI markers."
+            }
+
+            # 4. Verify GET /api/auth/status returns 200
+            $authResp = $http.GetAsync("$baseUrl/api/auth/status").GetAwaiter().GetResult()
+            $authCode = [int]$authResp.StatusCode
+            $authResp.Dispose()
+            if ($authCode -ne 200) {
+              throw "GET /api/auth/status returned HTTP $authCode (expected 200)."
+            }
+
+            # 5. Verify all three login helpers are bundled and downloadable.
+            # alpha5 shipped without the macOS helper zip and the download
+            # fell back to a dead GitHub link; this gate keeps that from
+            # passing silently again. Redirects are disabled so a fallback
+            # redirect cannot masquerade as a local download.
+            $setupBody = [System.Net.Http.StringContent]::new('{"password":"smoke-test-password-123"}', [System.Text.Encoding]::UTF8, "application/json")
+            $setupResp = $http.PostAsync("$baseUrl/api/auth/setup", $setupBody).GetAwaiter().GetResult()
+            $setupCode = [int]$setupResp.StatusCode
+            $setupResp.Dispose()
+            $setupBody.Dispose()
+            if ($setupCode -ne 200) {
+              throw "POST /api/auth/setup returned HTTP $setupCode (expected 200)."
+            }
+
+            $dlHandler = [System.Net.Http.HttpClientHandler]::new()
+            $dlHandler.CookieContainer = $cookieJar
+            $dlHandler.AllowAutoRedirect = $false
+            $httpDl = [System.Net.Http.HttpClient]::new($dlHandler)
+            $httpDl.Timeout = [TimeSpan]::FromSeconds(10)
+            try {
+              $infoResp = $httpDl.GetAsync("$baseUrl/api/google-photos/login-helper").GetAwaiter().GetResult()
+              $infoCode = [int]$infoResp.StatusCode
+              $infoBody = $infoResp.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+              $infoResp.Dispose()
+              if ($infoCode -ne 200) {
+                throw "GET /api/google-photos/login-helper returned HTTP $infoCode (expected 200)."
+              }
+              $info = $infoBody | ConvertFrom-Json
+              $notBundled = @($info.platforms | Where-Object { -not $_.bundled })
+              if ($info.platforms.Count -ne 3 -or $notBundled.Count -ne 0) {
+                throw "Login helpers not fully bundled: $infoBody"
+              }
+
+              foreach ($platform in @("windows", "macos", "linux")) {
+                $dlResp = $httpDl.GetAsync("$baseUrl/api/google-photos/login-helper/$platform").GetAwaiter().GetResult()
+                $dlCode = [int]$dlResp.StatusCode
+                $disposition = $dlResp.Content.Headers.ContentDisposition
+                $dlBytes = $dlResp.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult()
+                $dlResp.Dispose()
+                if ($dlCode -ne 200) {
+                  throw "GET /api/google-photos/login-helper/$platform returned HTTP $dlCode (expected 200 local download, not a redirect)."
+                }
+                if ($null -eq $disposition -or $disposition.DispositionType -ne "attachment") {
+                  throw "Login helper $platform download lacks attachment Content-Disposition."
+                }
+                if ($dlBytes.Length -eq 0) {
+                  throw "Login helper $platform download body is empty."
+                }
+              }
+            } finally {
+              $httpDl.Dispose()
+            }
+
+            # 6. Verify bundled standalone Python runtime on macOS/Linux can import gpmc + deps (rich, requests, six)
+            if (-not $IsWindows) {
+              $pyBin = Join-Path $tmpData "runtime-cache/runtimes/${{ matrix.rid }}/python/bin/python3"
+              if (-not (Test-Path $pyBin)) {
+                throw "Bundled standalone Python runtime missing at $pyBin"
+              }
+              $gpmcParent = (Resolve-Path "src/PicHarbor.Core/GooglePhotos/Embedded").Path
+              $prevPyPath = $env:PYTHONPATH
+              $env:PYTHONPATH = $gpmcParent
+              try {
+                $prevEapPy = $ErrorActionPreference
+                $ErrorActionPreference = "Continue"
+                $PSNativeCommandUseErrorActionPreference = $false
+                & $pyBin -c "import rich, requests, six, gpmc; print('Bundled Python gpmc OK:', gpmc.__file__)"
+                $pyExit = $LASTEXITCODE
+                $ErrorActionPreference = $prevEapPy
+                if ($pyExit -ne 0) {
+                  throw "Bundled Python runtime failed to import rich/requests/six/gpmc (exit $pyExit)."
+                }
+              } finally {
+                if ($null -eq $prevPyPath) { Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue } else { $env:PYTHONPATH = $prevPyPath }
+              }
+            }
+
+            Write-Host "Smoke test PASSED: GET / (200, UI shell verified), GET /api/auth/status (200), login helpers bundled & downloadable, Python gpmc verified on $baseUrl"
+          } finally {
+            $http.Dispose()
+            try {
+              $ErrorActionPreference = "Continue"
+              $PSNativeCommandUseErrorActionPreference = $false
+              & $bin --stop --data-dir $tmpData | Out-Null
+            } catch {}
+            if ($null -ne $proc -and -not $proc.HasExited) {
+              try { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue } catch {}
+            }
+            Remove-Item -Recurse -Force -Path $tmpRoot -ErrorAction SilentlyContinue
+          }
+          exit 0
+
+      - name: Package macOS .app bundle
+        if: startsWith(matrix.rid, 'osx-')
+        shell: bash
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [[ "$GITHUB_REF" != refs/tags/* ]]; then VERSION="dev"; fi
+          # hdiutil needs temp space near the uncompressed bundle size; the
+          # publish stage tree is the largest disposable consumer on the runner.
+          rm -rf artifacts/bundle-stage
+          df -h . | tail -1
+          bash scripts/package-macos-app.sh --rid "${{ matrix.rid }}" --version "$VERSION" --binary "artifacts/release/PicHarbor.Server-${{ matrix.rid }}" --output-dir artifacts/release
+          APP_DMG="artifacts/release/PicHarbor-${VERSION}-${{ matrix.rid }}.dmg"
+          test -f "$APP_DMG"
+          test -f "$APP_DMG.sha256"
+          MOUNT_DIR="$(mktemp -d)"
+          hdiutil attach "$APP_DMG" -mountpoint "$MOUNT_DIR" -nobrowse -readonly >/dev/null
+          trap 'hdiutil detach "$MOUNT_DIR" -force >/dev/null 2>&1 || true' EXIT
+          test -L "$MOUNT_DIR/Applications"
+          plutil -lint "$MOUNT_DIR/PicHarbor.app/Contents/Info.plist"
+          test -f "$MOUNT_DIR/PicHarbor.app/Contents/Resources/AppIcon.icns"
+          codesign --verify --deep --strict "$MOUNT_DIR/PicHarbor.app"
+          set +e
+          "$MOUNT_DIR/PicHarbor.app/Contents/MacOS/PicHarbor.Server" --status --data-dir /tmp/app-smoke-data
+          code=$?
+          set -e
+          if [[ "$code" != "0" && "$code" != "1" ]]; then
+            echo "Unexpected --status exit code from .app binary: $code" >&2
+            exit 1
+          fi
+          echo ".app DMG smoke PASSED for ${{ matrix.rid }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server-${{ matrix.rid }}
+          path: |
+            artifacts/release/PicHarbor.Server-${{ matrix.rid }}${{ matrix.ext }}
+            artifacts/release/PicHarbor.Server-${{ matrix.rid }}${{ matrix.ext }}.sha256
+            artifacts/release/PicHarbor-*.dmg
+            artifacts/release/PicHarbor-*.dmg.sha256
+
+  # 3. Publish all 5 Server single-file artifacts + SHA256SUMS to GitHub Releases on tag push
+  publish-release:
+    needs: [build-server]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist-server
+          pattern: server-*
+          merge-multiple: true
+
+      # The login helpers also ship as release assets: the Server's download
+      # fallback (used only if a bundle somehow lacks a helper) points at
+      # these exact names on the release tag.
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist-helpers
+          pattern: login-helper-*
+          merge-multiple: true
+
+      - name: Aggregate SHA256SUMS and attach to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          HELPER_FILES=(picharbor-login-helper.exe PicHarborLoginHelper-macos.dmg picharbor-login-helper)
+          for f in "${HELPER_FILES[@]}"; do
+            test -f "dist-helpers/$f"
+            cp "dist-helpers/$f" dist-server/
+          done
+          cd dist-server
+          for f in "${HELPER_FILES[@]}"; do
+            sha256sum "$f" > "$f.sha256"
+          done
+          cat *.sha256 > PicHarbor.Server-SHA256SUMS.txt
+          TAG="${GITHUB_REF_NAME}"
+          PRERELEASE_FLAG=()
+          if [[ "$TAG" == *-* ]]; then
+            PRERELEASE_FLAG=(--prerelease)
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" PicHarbor.Server-* PicHarbor-*.dmg PicHarbor-*.dmg.sha256 "${HELPER_FILES[@]}" picharbor-login-helper.exe.sha256 PicHarborLoginHelper-macos.dmg.sha256 picharbor-login-helper.sha256 --clobber
+            if [[ "$TAG" == *-* ]]; then
+              gh release edit "$TAG" --prerelease
+            fi
+          else
+            gh release create "$TAG" PicHarbor.Server-* PicHarbor-*.dmg PicHarbor-*.dmg.sha256 "${HELPER_FILES[@]}" picharbor-login-helper.exe.sha256 PicHarborLoginHelper-macos.dmg.sha256 picharbor-login-helper.sha256 --title "$TAG" --notes "PicHarbor Server 5-platform true single-file binaries for $TAG, plus double-clickable macOS .app bundles (ad-hoc signed; first launch needs Open Anyway in Privacy & Security) and the 3-platform headless login helpers." --verify-tag "${PRERELEASE_FLAG[@]}"
+          fi

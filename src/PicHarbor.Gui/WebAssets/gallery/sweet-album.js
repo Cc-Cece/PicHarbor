@@ -389,8 +389,8 @@ class it {
     this.thumbLoader.destroy();
     this.cancelLongPress(), this.content.removeEventListener("click", this.handleClick), this.content.removeEventListener("contextmenu", this.handleContextMenu), this.content.removeEventListener("pointerdown", this.handlePointerDown), this.content.removeEventListener("pointermove", this.handlePointerMove), this.content.removeEventListener("pointerup", this.cancelLongPress), this.content.removeEventListener("pointercancel", this.cancelLongPress), this.content.textContent = "", this.mountedTiles.clear(), this.mountedHeaders.clear(), this.freeTiles = [], this.freeHeaders = [], this.layout = null, this.range = _;
   }
-  setLayout(t) {
-    this.layout = t, this.content.style.height = `${t.totalHeight}px`, this.range = _, this.recycleAll();
+  setLayout(t, preserveMounted = !1) {
+    this.layout = t, this.content.style.height = `${t.totalHeight}px`, this.range = _, preserveMounted || this.recycleAll();
   }
   /** Render the window around `scrollTop`. Cheap to call on every scroll frame. */
   update(t, e, s) {
@@ -424,6 +424,7 @@ class it {
     for (const [i, o] of s) {
       const r = this.mountedTiles.get(i);
       if (r) {
+        r.photo = o.photo;
         this.placeTile(r, o);
         this.thumbLoader.prioritize(r, Math.abs(o.y + o.height / 2 - this.viewportCenter));
         continue;
@@ -650,6 +651,29 @@ class at {
       i.raw.favorite && this.favorites.add(i.key);
     for (const i of [...this.selection])
       this.byKey.has(i) || this.selection.delete(i);
+  }
+  appendData(t, e) {
+    const s = ht(t, "keep");
+    this.rejected = s.rejected;
+    const added = [];
+    for (const i of s.photos) {
+      if (!this.byKey.has(i.key)) {
+        added.push(i);
+        i.raw.favorite && this.favorites.add(i.key);
+      }
+    }
+    if (added.length === 0) return 0;
+    const merged = this.photos.concat(added);
+    if (e !== "keep") {
+      const o = e === "asc" ? 1 : -1;
+      merged.sort((n, a) => n.time !== a.time ? (n.time - a.time) * o : n.key < a.key ? -1 : n.key > a.key ? 1 : 0);
+    }
+    const r = /* @__PURE__ */ new Map();
+    merged.forEach((n, a) => {
+      n.index = a, r.set(n.key, a);
+    });
+    this.photos = merged, this.byKey = r, this.groups = rt(merged, e === "keep");
+    return added.length;
   }
   photoAt(t) {
     return this.photos[t];
@@ -1455,16 +1479,29 @@ class Ht {
       this.fail(new Error(`[sweet-album] skipped photo ${String(e?.id)}: ${s}`));
     this.empty.hidden = this.store.photos.length > 0, this.empty.textContent = this.messages.empty, this.relayout(!0), this.syncToolbar(), this.emit("ready", { count: this.store.photos.length });
   }
+  /** Incrementally append photos while reusing mounted tile DOM nodes and preserving scroll anchor. */
+  appendData(t) {
+    if (this.destroyed || !Array.isArray(t) || t.length === 0) return;
+    if (this.store.photos.length === 0) {
+      this.applyData(t);
+      return;
+    }
+    const addedCount = this.store.appendData(t, this.opt("order"));
+    for (const { item: e, reason: s } of this.store.rejected)
+      this.fail(new Error(`[sweet-album] skipped photo ${String(e?.id)}: ${s}`));
+    if (addedCount <= 0) return;
+    this.empty.hidden = this.store.photos.length > 0, this.relayout(!0, !0), this.syncToolbar(), this.emit("ready", { count: this.store.photos.length });
+  }
   /* -------------------------------------------------------------- layout */
   /** Recompute geometry. Preserves the photo at the top of the viewport. */
-  relayout(t = !1) {
+  relayout(t = !1, preserveMounted = !1) {
     const e = this.content.clientWidth;
     if (e <= 0) {
       this.pendingLayout = !0;
       return;
     }
     if (this.pendingLayout = !1, !t && e === this.layout.width) return;
-    const s = t ? null : Q(this.layout, this.scroller.scrollTop);
+    const s = t && !preserveMounted ? null : Q(this.layout, this.scroller.scrollTop);
     this.layout = $(this.store.groups, {
       width: e,
       gap: this.opt("gap"),
@@ -1472,7 +1509,7 @@ class Ht {
       headerHeight: this.opt("headerHeight"),
       groupSpacing: this.opt("groupSpacing"),
       lastRowMaxRatio: L.lastRowMaxRatio
-    }), this.renderer.setLayout(this.layout);
+    }), this.renderer.setLayout(this.layout, preserveMounted);
     const i = this.content.clientWidth;
     if (i > 0 && i !== e && (this.layout = $(this.store.groups, {
       width: i,
@@ -1481,7 +1518,7 @@ class Ht {
       headerHeight: this.opt("headerHeight"),
       groupSpacing: this.opt("groupSpacing"),
       lastRowMaxRatio: L.lastRowMaxRatio
-    }), this.renderer.setLayout(this.layout)), this.timeline?.setLayout(this.layout), this.timeline?.setVisible(
+    }), this.renderer.setLayout(this.layout, preserveMounted)), this.timeline?.setLayout(this.layout), this.timeline?.setVisible(
       this.opt("timeline") && this.layout.totalHeight > this.scroller.clientHeight
     ), s) {
       const o = this.store.photoByKey(s.key), r = o ? this.tileFor(o) : null;

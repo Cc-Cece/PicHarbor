@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Text;
 using System.Text.Json.Nodes;
 using PicHarbor.Core.GooglePhotos;
+using PicHarbor.Core.Platform;
 
 namespace PicHarbor.Core.Remote;
 
@@ -11,8 +12,17 @@ public sealed class RemoteRuntime
 {
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly string directory;
+    private readonly string host;
     /// <summary>Uses the normal service directory, or an isolated local directory for a host.</summary>
-    public RemoteRuntime(string? dataDirectory = null) => directory = dataDirectory ?? Home;
+    public RemoteRuntime(string? dataDirectory = null, string host = "desktop")
+    {
+        directory = dataDirectory ?? Home;
+        this.host = string.IsNullOrWhiteSpace(host) ? "desktop" : host.Trim();
+    }
+    /// <summary>Resolved local data directory for this runtime instance.</summary>
+    public string DataDirectory => directory;
+    /// <summary>Host identifier reported in the remote request context (e.g. "desktop", "server").</summary>
+    public string Host => host;
     /// <summary>Local data directory, separate from Google credentials and libraries.</summary>
     public static string Home => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PicHarbor", "Services");
     /// <summary>Runs a bounded request; neither request data nor errors are written to a shell command.</summary>
@@ -36,8 +46,8 @@ public sealed class RemoteRuntime
             payload ??= new JsonObject();
             var assembly = typeof(RemoteRuntime).Assembly;
             string version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? assembly.GetName().Version?.ToString() ?? "unknown";
-            payload["context"] = new JsonObject { ["platform"] = "windows", ["version"] = version[..Math.Min(40, version.Length)], ["build"] = assembly.GetName().Version?.ToString() ?? "", ["channel"] = "release", ["language"] = System.Globalization.CultureInfo.CurrentUICulture.Name, ["system"] = Environment.OSVersion.Version.ToString() };
-            string interpreter = await Task.Run(GooglePhotosSyncEngine.LocatePythonExecutable, ct);
+            payload["context"] = new JsonObject { ["platform"] = PlatformServices.PythonRuntime.PlatformName, ["host"] = host, ["version"] = version[..Math.Min(40, version.Length)], ["build"] = assembly.GetName().Version?.ToString() ?? "", ["channel"] = "release", ["language"] = System.Globalization.CultureInfo.CurrentUICulture.Name, ["system"] = Environment.OSVersion.Version.ToString() };
+            string interpreter = await Task.Run(() => PlatformServices.PythonRuntime.LocatePythonExecutable(GooglePhotosSyncEngine.PythonDirectory), ct);
             var start = new ProcessStartInfo(interpreter)
             {
                 UseShellExecute = false,

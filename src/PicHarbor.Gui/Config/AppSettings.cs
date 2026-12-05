@@ -86,8 +86,8 @@ public sealed class AppConfig
     public bool GooglePhotosUnlimitedQuality { get; set; } = true;
     public bool GooglePhotosStorageSaver { get; set; } = false;
 
-    /// <summary>motion, applePair, or appleReconcile. New uploads only.</summary>
-    public string GooglePhotosLiveStrategy { get; set; } = "applePair";
+    /// <summary>automatic, motion, applePair, or appleReconcile. New uploads only.</summary>
+    public string GooglePhotosLiveStrategy { get; set; } = "automatic";
     public bool GooglePhotosSkipExistingFilenames { get; set; } = false;
     public string GooglePhotosGpmcPath { get; set; } = string.Empty;
     public int GooglePhotosTimeoutSeconds { get; set; } = 60;
@@ -99,6 +99,9 @@ public sealed class AppConfig
 
     /// <summary>Listen for a phone while PicHarbor is open. A missing value stays on.</summary>
     public bool WirelessReceiveEnabled { get; set; } = true;
+
+    /// <summary>Prevent computer sleep while active transfers are running.</summary>
+    public bool PreventSleepDuringTransfer { get; set; } = true;
 
     // 应用锁：系统空闲 N 分钟后自动重新锁定（0 = 关闭）。
     public int IdleLockMinutes { get; set; } = 0;
@@ -158,6 +161,7 @@ public static class AppSettings
                         Save(config);
                     }
 
+                    ApplySharedPreferences(config);
                     return Remote.RemoteServices.Overlay(config);
                 }
             }
@@ -229,6 +233,7 @@ public static class AppSettings
             string temporary = ConfigPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
             File.WriteAllText(temporary, json);
             File.Move(temporary, ConfigPath, overwrite: true);
+            SyncToSharedPreferences(config);
         }
         catch (Exception ex)
         {
@@ -265,6 +270,93 @@ public static class AppSettings
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"Failed to save idle lock minutes: {ex.Message}");
+        }
+    }
+
+    private static readonly Core.Storage.SharedPreferencesStore SharedStore = new();
+
+    private static void ApplySharedPreferences(AppConfig config)
+    {
+        try
+        {
+            Core.Storage.SharedPreferences s = SharedStore.Load();
+            config.GroupMediaByDevice = s.GroupMediaByDevice;
+            config.RebackupDeletedPhotos = s.RebackupDeletedPhotos;
+            config.StrictBackupVerification = string.Equals(s.VerificationMode, "strict", StringComparison.OrdinalIgnoreCase);
+            config.FastBackupVerification = string.Equals(s.VerificationMode, "fast", StringComparison.OrdinalIgnoreCase);
+            config.WirelessReceiveEnabled = s.WirelessReceiveEnabled;
+            config.AutoCompleteLivePhotoPair = s.AutoCompleteLivePair;
+            config.AutoCompleteAaeSidecar = s.AutoCompleteAaeSidecar;
+            config.AutoCompleteRawJpg = s.AutoCompleteRawJpg;
+            config.SyncExifToLastWriteTime = s.SyncExifToLastWriteTime;
+            config.SyncExifToCreationTime = s.SyncExifToCreationTime;
+            config.GooglePhotosProxy = s.GooglePhotosProxy;
+            config.GooglePhotosThreads = s.GooglePhotosThreads;
+            config.GooglePhotosTimeoutSeconds = s.GooglePhotosTimeoutSeconds;
+            config.GooglePhotosAutoRetryAttempts = s.GooglePhotosAutoRetryAttempts;
+            config.GooglePhotosUnlimitedQuality = string.Equals(s.GooglePhotosQuality, "unlimited", StringComparison.OrdinalIgnoreCase);
+            config.GooglePhotosStorageSaver = string.Equals(s.GooglePhotosQuality, "storageSaver", StringComparison.OrdinalIgnoreCase);
+            config.GooglePhotosSkipExistingFilenames = s.GooglePhotosSkipExistingFilenames;
+            config.GooglePhotosLiveStrategy = s.GooglePhotosLiveStrategy;
+            config.ReadTimeoutSeconds = s.ReadTimeoutSeconds;
+            config.PreventSleepDuringTransfer = s.PreventSleepDuringTransfer;
+            config.IdleLockMinutes = s.IdleLockMinutes;
+            if (!string.IsNullOrWhiteSpace(s.AndroidFtpHost)) config.AndroidBackupFtpHost = s.AndroidFtpHost;
+            config.AndroidBackupFtpPort = s.AndroidFtpPort;
+            config.AndroidBackupFtpUser = s.AndroidFtpUser;
+            config.SelectedScheme = s.OrganizeScheme switch
+            {
+                "year" => "year (YYYY)",
+                "day" => "day (YYYY-MM-DD)",
+                "year-month" => "year-month (YYYY\\YYYY-MM)",
+                "flat" => "flat",
+                _ => "month (YYYY-MM)"
+            };
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Failed to apply shared preferences: {ex.Message}");
+        }
+    }
+
+    private static void SyncToSharedPreferences(AppConfig config)
+    {
+        try
+        {
+            string verify = config.StrictBackupVerification ? "strict"
+                : config.FastBackupVerification ? "fast"
+                : "normal";
+            string quality = config.GooglePhotosStorageSaver ? "storageSaver"
+                : !config.GooglePhotosUnlimitedQuality ? "original"
+                : "unlimited";
+            SharedStore.Update(_ => new Core.Storage.SharedPreferences(
+                OrganizeScheme: Core.Storage.SharedPreferencesStore.NormalizeSchemeToken(config.SelectedScheme),
+                GroupMediaByDevice: config.GroupMediaByDevice,
+                RebackupDeletedPhotos: config.RebackupDeletedPhotos,
+                VerificationMode: verify,
+                WirelessReceiveEnabled: config.WirelessReceiveEnabled,
+                AutoCompleteLivePair: config.AutoCompleteLivePhotoPair,
+                AutoCompleteAaeSidecar: config.AutoCompleteAaeSidecar,
+                AutoCompleteRawJpg: config.AutoCompleteRawJpg,
+                SyncExifToLastWriteTime: config.SyncExifToLastWriteTime,
+                SyncExifToCreationTime: config.SyncExifToCreationTime,
+                GooglePhotosProxy: config.GooglePhotosProxy ?? "",
+                GooglePhotosThreads: config.GooglePhotosThreads,
+                GooglePhotosTimeoutSeconds: config.GooglePhotosTimeoutSeconds,
+                GooglePhotosAutoRetryAttempts: config.GooglePhotosAutoRetryAttempts,
+                GooglePhotosQuality: quality,
+                GooglePhotosSkipExistingFilenames: config.GooglePhotosSkipExistingFilenames,
+                GooglePhotosLiveStrategy: config.GooglePhotosLiveStrategy ?? "automatic",
+                ReadTimeoutSeconds: config.ReadTimeoutSeconds,
+                PreventSleepDuringTransfer: config.PreventSleepDuringTransfer,
+                IdleLockMinutes: config.IdleLockMinutes,
+                AndroidFtpHost: config.AndroidBackupFtpHost ?? "",
+                AndroidFtpPort: config.AndroidBackupFtpPort,
+                AndroidFtpUser: config.AndroidBackupFtpUser ?? "anonymous"));
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Failed to sync shared preferences: {ex.Message}");
         }
     }
 }

@@ -6,6 +6,13 @@ namespace PicHarbor.Core.GooglePhotos;
 /// </summary>
 public enum GooglePhotosLiveStrategy
 {
+    /// <summary>
+    /// Recommended per-file automatic detection: pairs Apple Live Photos only when content identifiers match,
+    /// uploads valid embedded Motion Photos directly without remuxing, degrades conservatively with warnings,
+    /// and freezes per-pair commit route (joint vs reconcile).
+    /// </summary>
+    Automatic,
+
     /// <summary>Combine the still and video into one motion-photo file, then upload that file.</summary>
     Motion,
 

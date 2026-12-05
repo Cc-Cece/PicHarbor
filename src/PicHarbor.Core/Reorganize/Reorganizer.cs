@@ -131,7 +131,7 @@ public sealed class Reorganizer
                 collisionsResuffixed++;
             }
 
-            moves.Add(new PlannedMove(entry.SourcePath, entry.SourceSize, entry.DestPath, finalTarget) { DeviceId = entry.DeviceId,Sha256=entry.Sha256 });
+            moves.Add(new PlannedMove(entry.SourcePath, entry.SourceSize, entry.DestPath, finalTarget) { DeviceId = entry.DeviceId, Sha256 = entry.Sha256 });
         }
 
         return new ReorganizePlan(targetScheme, moves, alreadyPlaced, collisionsResuffixed);
@@ -150,10 +150,10 @@ public sealed class Reorganizer
     {
         ArgumentNullException.ThrowIfNull(plan);
         using var lease = PicHarbor.Core.Storage.LibraryWriteCoordinator.AcquireLibrary(destinationRoot);
-        return ExecuteWithLease(plan,cancellationToken);
+        return ExecuteWithLease(plan, cancellationToken);
     }
 
-    internal ReorganizeReport ExecuteWithLease(ReorganizePlan plan,CancellationToken cancellationToken=default)
+    internal ReorganizeReport ExecuteWithLease(ReorganizePlan plan, CancellationToken cancellationToken = default)
     {
 
         // Mark the migration in-flight before the first move so any interruption is detectable and resumable.
@@ -214,9 +214,9 @@ public sealed class Reorganizer
         {
             if (File.Exists(currentExtended))
             {
-                string actualHash=PicHarbor.Core.Storage.LibraryMaintenanceService.Digest(currentExtended);
-                if(move.Sha256 is not null && move.Sha256!=actualHash) return false;
-                journal.SetSourceHash(move.SourcePath,move.SourceSize,actualHash);
+                string actualHash = PicHarbor.Core.Storage.LibraryMaintenanceService.Digest(currentExtended);
+                if (move.Sha256 is not null && move.Sha256 != actualHash) return false;
+                journal.SetSourceHash(move.SourcePath, move.SourceSize, actualHash);
                 if (File.Exists(targetExtended))
                 {
                     // The target is unexpectedly occupied (a foreign file, or an earlier failure): never
@@ -235,7 +235,7 @@ public sealed class Reorganizer
             // file is genuinely missing (or the target holds foreign/wrong bytes): a per-file failure, never
             // a heal of the journal onto the wrong file.
             if (File.Exists(targetExtended) && new FileInfo(targetExtended).Length == move.SourceSize &&
-                move.Sha256 is not null && PicHarbor.Core.Storage.LibraryMaintenanceService.Digest(targetExtended)==move.Sha256)
+                move.Sha256 is not null && PicHarbor.Core.Storage.LibraryMaintenanceService.Digest(targetExtended) == move.Sha256)
             {
                 journal.UpdateDestPath(move.SourcePath, move.SourceSize, move.TargetDestPath);
                 return true;
@@ -336,7 +336,12 @@ public sealed class Reorganizer
 
     internal static (string? DevicePrefix, bool IsUnsorted) InspectPath(string relativeDestPath)
     {
-        string? dir = Path.GetDirectoryName(relativeDestPath);
+        if (string.IsNullOrWhiteSpace(relativeDestPath))
+        {
+            return (null, false);
+        }
+
+        string? dir = Path.GetDirectoryName(relativeDestPath.Replace('\\', '/'));
         if (string.IsNullOrWhiteSpace(dir))
         {
             return (null, false);

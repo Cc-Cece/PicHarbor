@@ -7,11 +7,11 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using PicHarbor.AppServices.Abstractions;
+using PicHarbor.AppServices.Search;
 using PicHarbor.Core.Journal;
-using PicHarbor.Core.Organize;
 using PicHarbor.Core.Search;
-using PicHarbor.Core.Util;
-
+using PicHarbor.Gui.Services;
 using PicHarbor.Gui.Util;
 
 namespace PicHarbor.Gui.ViewModels;
@@ -21,7 +21,7 @@ public partial class MediaSearchResultItem : ObservableObject
     public string RelativePath { get; set; } = string.Empty;
     public bool IsOffline { get; set; }
     public string? MediaId { get; set; }
-    public string SelectionKey => MediaId is null ? RelativePath.Replace('\\','/') : "#media/" + MediaId;
+    public string SelectionKey => MediaId is null ? RelativePath.Replace('\\', '/') : "#media/" + MediaId;
     public string FullPath { get; set; } = string.Empty;
     public string CapturedAt { get; set; } = string.Empty;
     public string SizeText { get; set; } = string.Empty;
@@ -56,14 +56,14 @@ public partial class MediaSearchResultItem : ObservableObject
     [ObservableProperty]
     private bool isSyncedToGooglePhotos = false;
 
-    public string FileName => System.IO.Path.GetFileName(RelativePath) + (IsOffline ? " (" + App.GetString("LibraryOffline","离线") + ")" : "");
+    public string FileName => Path.GetFileName(RelativePath) + (IsOffline ? " (" + App.GetString("LibraryOffline", "离线") + ")" : "");
 
     public string FormatUpper
     {
         get
         {
             if (IsLivePhoto) return "LIVE";
-            string ext = System.IO.Path.GetExtension(RelativePath).TrimStart('.').ToUpperInvariant();
+            string ext = Path.GetExtension(RelativePath).TrimStart('.').ToUpperInvariant();
             return string.IsNullOrEmpty(ext) ? (IsVideo ? "MP4" : "JPG") : ext;
         }
     }
@@ -80,8 +80,30 @@ public partial class MediaSearchResultItem : ObservableObject
             return CapturedAt.Replace('T', ' ');
         }
     }
-}
 
+    internal static MediaSearchResultItem FromModel(SearchResultItemModel model) => new()
+    {
+        RelativePath = model.RelativePath,
+        MediaId = model.MediaId,
+        IsOffline = model.IsOffline,
+        FullPath = model.FullPath,
+        CapturedAt = model.CapturedAt,
+        SizeText = model.SizeText,
+        MediaType = model.MediaType,
+        MediaTypeIcon = model.MediaTypeIcon,
+        CameraModel = model.CameraModel,
+        GpsCoordinates = model.GpsCoordinates,
+        HasThumbnail = model.HasThumbnail,
+        IsVideo = model.IsVideo,
+        IsLivePhoto = model.IsLivePhoto,
+        PixelWidth = model.PixelWidth,
+        PixelHeight = model.PixelHeight,
+        IsManualSelectedForIPhone = model.IsManualSelectedForIPhone,
+        IsManualSelectedForAndroid = model.IsManualSelectedForAndroid,
+        IsManualSelectedForGooglePhotos = model.IsManualSelectedForGooglePhotos,
+        IsSyncedToGooglePhotos = model.IsSyncedToGooglePhotos
+    };
+}
 
 public partial class GalleryRow : ObservableObject
 {
@@ -90,16 +112,18 @@ public partial class GalleryRow : ObservableObject
 
 public partial class SearchViewModel : ObservableObject
 {
-    private CancellationTokenSource? thumbnailCts;
+    private readonly SearchSessionService session;
+    private readonly IThumbnailService thumbnailService;
+    private readonly IUiDispatcher uiDispatcher;
+
     private Dictionary<string, (string Camera, string Gps)> displayByPath = new(StringComparer.OrdinalIgnoreCase);
-    private List<string> knownCameraModels = new();
     private string allCamerasLabel = "";
     private bool suppressSort;
     private bool resortRequested;
     private bool suppressFilterSearch;
 
     public event EventHandler? HitsUpdated;
-    public IReadOnlyList<MediaSearchHit> GetCurrentHits() => currentHits;
+    public IReadOnlyList<MediaSearchHit> GetCurrentHits() => session.CurrentHits;
     public IReadOnlyDictionary<string, (string Camera, string Gps)> GetDisplayMeta() => displayByPath;
 
     public IPhoneSyncViewModel? IPhoneSyncVM { get; set; }
@@ -111,9 +135,18 @@ public partial class SearchViewModel : ObservableObject
     public ObservableCollection<string> SortModeLabels { get; } = new();
 
     public SearchViewModel()
+        : this(SearchServiceFactory.Create(), WpfUiDispatcher.Instance)
     {
+    }
+
+    private SearchViewModel((SearchSessionService Session, IThumbnailService Thumbnails) services, IUiDispatcher uiDispatcher)
+    {
+        session = services.Session;
+        thumbnailService = services.Thumbnails;
+        this.uiDispatcher = uiDispatcher;
+
         RefreshSortLabels();
-        RefreshCameraModelItems(knownCameraModels);
+        RefreshCameraModelItems(session.KnownCameraModels);
         RefreshPlaybackLabel();
         _ = LoadCameraModelsAsync();
     }
@@ -122,7 +155,7 @@ public partial class SearchViewModel : ObservableObject
     {
         RefreshSortLabels();
         RefreshFilterLabels();
-        RefreshCameraModelItems(knownCameraModels);
+        RefreshCameraModelItems(session.KnownCameraModels);
         RefreshPlaybackLabel();
         OnPropertyChanged(nameof(ApplyFilterButtonText));
         OnPropertyChanged(nameof(CategoryPendingTransferLabel));
@@ -182,7 +215,6 @@ public partial class SearchViewModel : ObservableObject
 
     [ObservableProperty]
     private string archivePath = MainViewModel.DefaultArchivePath;
-
 
     [ObservableProperty]
     private DateTime? filterFromDate;
@@ -321,26 +353,18 @@ public partial class SearchViewModel : ObservableObject
         if (suppressFilterSearch) return;
 
         suppressFilterSearch = true;
-        switch (value)
+        var range = SearchQueryService.ComputeDatePresetRange((SearchDatePreset)value, DateOnly.FromDateTime(DateTime.Today));
+        if (range.HasValue)
         {
-            case 0:
+            if (range.Value.From is null && range.Value.To is null)
+            {
                 ClearDateRange();
-                break;
-            case 1:
-                SetDatePresetThisYear();
-                break;
-            case 2:
-                FilterToDate = new DateTime(DateTime.Today.Year - 1, 12, 31);
-                FilterFromDate = new DateTime(DateTime.Today.Year - 1, 1, 1);
-                break;
-            case 3:
-                SetDatePresetLast90Days();
-                break;
-            case 4:
-                SetDatePresetLast30Days();
-                break;
-            case 5:
-                break;
+            }
+            else
+            {
+                FilterToDate = range.Value.To?.ToDateTime(TimeOnly.MinValue);
+                FilterFromDate = range.Value.From?.ToDateTime(TimeOnly.MinValue);
+            }
         }
         suppressFilterSearch = false;
     }
@@ -375,8 +399,26 @@ public partial class SearchViewModel : ObservableObject
 
     public bool IsCategoryPhotoAndLive
     {
-        get => SelectedViewCategory == 2;
-        set { if (value) SelectedViewCategory = 2; }
+        get => SelectedViewCategory == 2 || SelectedViewCategory == 5;
+        set { if (value) SelectedViewCategory = 5; }
+    }
+
+    public bool IsCategoryPhotoOnly
+    {
+        get => SelectedViewCategory == 5;
+        set { if (value) SelectedViewCategory = 5; }
+    }
+
+    public bool IsCategoryLivePhoto
+    {
+        get => SelectedViewCategory == 6;
+        set { if (value) SelectedViewCategory = 6; }
+    }
+
+    public bool IsCategoryWatchFolder
+    {
+        get => SelectedViewCategory == 7;
+        set { if (value) SelectedViewCategory = 7; }
     }
 
     public bool IsCategoryScreenshot
@@ -429,6 +471,9 @@ public partial class SearchViewModel : ObservableObject
         OnPropertyChanged(nameof(IsCategoryVideoOnly));
         OnPropertyChanged(nameof(IsCategoryVideo));
         OnPropertyChanged(nameof(IsCategoryPhotoAndLive));
+        OnPropertyChanged(nameof(IsCategoryPhotoOnly));
+        OnPropertyChanged(nameof(IsCategoryLivePhoto));
+        OnPropertyChanged(nameof(IsCategoryWatchFolder));
         OnPropertyChanged(nameof(IsCategoryScreenshot));
         OnPropertyChanged(nameof(IsCategoryPending));
         OnPropertyChanged(nameof(IsCategoryManual));
@@ -462,10 +507,7 @@ public partial class SearchViewModel : ObservableObject
         get => CameraInputMode == 0;
         set
         {
-            if (value)
-            {
-                CameraInputMode = 0;
-            }
+            if (value) CameraInputMode = 0;
         }
     }
 
@@ -474,10 +516,7 @@ public partial class SearchViewModel : ObservableObject
         get => CameraInputMode == 1;
         set
         {
-            if (value)
-            {
-                CameraInputMode = 1;
-            }
+            if (value) CameraInputMode = 1;
         }
     }
 
@@ -497,8 +536,8 @@ public partial class SearchViewModel : ObservableObject
     {
         if (string.IsNullOrWhiteSpace(value))
         {
-            knownCameraModels = new List<string>();
-            RefreshCameraModelItems(knownCameraModels);
+            session.ClearCameraModels();
+            RefreshCameraModelItems(session.KnownCameraModels);
             return;
         }
 
@@ -517,10 +556,7 @@ public partial class SearchViewModel : ObservableObject
 
     partial void OnSortModeIndexChanged(int value)
     {
-        if (suppressSort)
-        {
-            return;
-        }
+        if (suppressSort) return;
 
         if (value is < 0 or > 4)
         {
@@ -692,389 +728,152 @@ public partial class SearchViewModel : ObservableObject
 
     public bool CanLoadMoreInTableView => IsTableView && HasMoreItems;
 
-    private const int BatchSize = 1000;
-    private List<MediaSearchHit> currentHits = new();
-    private int loadedHitIndex = 0;
-    private bool isLoadingMore = false;
-    private HashSet<string> livePairKeys = new(StringComparer.OrdinalIgnoreCase);
-    private Dictionary<string, string> liveVideoFullPathByKey = new(StringComparer.OrdinalIgnoreCase);
-
     public bool IsLivePhotoRelativePath(string relativePath) =>
-        livePairKeys.Contains(relativePath);
+        session.IsLivePhotoRelativePath(relativePath);
 
-    public string? GetLiveVideoFullPath(string relativePath)
-    {
-        liveVideoFullPathByKey.TryGetValue(relativePath, out string? path);
-        return path;
-    }
-
-    private static bool IsScreenshotHit(MediaSearchHit h, string? cameraModel, string? archiveRoot)
-    {
-        // 1. Explicit core classification
-        if (h.Type == MediaType.Screenshot) return true;
-
-        // 2. Path or filename contains screenshot keywords
-        string relLower = h.RelativePath.ToLowerInvariant();
-        string nameLower = Path.GetFileName(h.RelativePath).ToLowerInvariant();
-        if (relLower.Contains("screenshot") || relLower.Contains("screen_shot") || relLower.Contains("screen-shot") ||
-            relLower.Contains("截屏") || relLower.Contains("屏幕截图") || nameLower.StartsWith("screenshot") || nameLower.StartsWith("screen"))
-        {
-            return true;
-        }
-
-        // 3. Intelligent EXIF & aspect ratio:
-        // Screenshots do NOT have a real camera model.
-        if (string.IsNullOrWhiteSpace(cameraModel) && !string.IsNullOrWhiteSpace(archiveRoot))
-        {
-            string ext = Path.GetExtension(h.RelativePath).ToLowerInvariant();
-            if (ext is ".png" or ".jpg" or ".jpeg" or ".webp")
-            {
-                string fullPath = PicHarbor.Core.Storage.ArchivePathResolver.Resolve(h.ArchiveRoot ?? archiveRoot,h.RelativePath);
-                var dims = Util.ImageDimensionHelper.GetDimensions(fullPath);
-                if (dims.HasValue && dims.Value.Width > 0 && dims.Value.Height > 0)
-                {
-                    double ratio = Math.Max(dims.Value.Width, dims.Value.Height) / (double)Math.Min(dims.Value.Width, dims.Value.Height);
-                    // Standard mobile / tablet / desktop screen ratios are >= 1.75 (16:9, 19.5:9, 20:9, 21:9)
-                    if (ratio >= 1.75)
-                    {
-                        return true;
-                    }
-                }
-            }
-        }
-
-        return false;
-    }
+    public string? GetLiveVideoFullPath(string relativePath) =>
+        session.GetLiveVideoFullPath(relativePath);
 
     [RelayCommand]
     private async Task SearchAsync()
     {
-        if (string.IsNullOrWhiteSpace(ArchivePath) || !Directory.Exists(ArchivePath) && !PicHarbor.Core.Storage.LibraryCatalog.HasCachedCatalog(ArchivePath))
+        var category = (SearchViewCategory)SelectedViewCategory;
+        HashSet<string>? pendingSet = null;
+        if (category == SearchViewCategory.PendingTransfer)
         {
-            SetSearchSummary("MsgTargetDirNotExist", "目标归档路径不存在");
-            SearchResults = new();
-            GalleryRows = new();
-            HasMoreItems = false;
-            return;
+            pendingSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var s1 = IPhoneSyncVM?.GetManualSelectionPathsSet();
+            var s2 = AndroidSyncVM?.GetManualSelectionPathsSet();
+            var s3 = GooglePhotosVM?.GetManualSelectionPathsSet();
+            if (s1 != null) foreach (var p in s1) pendingSet.Add(p);
+            if (s2 != null) foreach (var p in s2) pendingSet.Add(p);
+            if (s3 != null) foreach (var p in s3) pendingSet.Add(p);
         }
 
-        thumbnailCts?.Cancel();
-        thumbnailCts = new CancellationTokenSource();
-        CancellationToken ct = thumbnailCts.Token;
-
-        DateTimeOffset? fromDate = DateTimeOffset.TryParse(FilterFrom, CultureInfo.InvariantCulture, out var f) ? f : null;
-        DateTimeOffset? toDate = DateTimeOffset.TryParse(FilterTo, CultureInfo.InvariantCulture, out var t) ? t : null;
-        bool filterLiveOnly = SelectedType.Contains("live") || SelectedType.Contains("实况");
-        MediaType? mediaType = filterLiveOnly ? null : ParseMediaType(SelectedType);
-        string camera = ResolveCameraFilter();
-
-        var criteria = new MediaSearchCriteria(
-            From: fromDate,
-            To: toDate,
-            Type: mediaType,
-            Camera: string.IsNullOrWhiteSpace(camera) ? null : camera,
-            HasGps: HasGpsOnly,
+        var request = new SearchQueryRequest(
+            ArchivePath: ArchivePath,
+            FromDate: FilterFrom,
+            ToDate: FilterTo,
+            SelectedType: "All (全部)",
+            CameraFilter: ResolveCameraFilter(),
+            HasGpsOnly: HasGpsOnly,
             IncludeHeic: IncludeHeic,
-            FileNameKeyword: string.IsNullOrWhiteSpace(FileNameFilter) ? null : FileNameFilter);
+            FileNameKeyword: FileNameFilter,
+            Category: category,
+            PendingSelectionKeys: pendingSet);
 
         IsSearching = true;
         SetSearchSummary("SearchSearching", "正在检索 SQLite 数据库...");
 
         try
         {
-            string archivePathCopy = ArchivePath;
-            int category = SelectedViewCategory;
-            var manualSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            if (category == 4)
+            SearchExecutionOutcome outcome = await session.ExecuteSearchAsync(
+                request,
+                (SearchSortMode)SortModeIndex,
+                SortDescending);
+
+            switch (outcome.Status)
             {
-                var s1 = IPhoneSyncVM?.GetManualSelectionPathsSet();
-                var s2 = AndroidSyncVM?.GetManualSelectionPathsSet();
-                var s3 = GooglePhotosVM?.GetManualSelectionPathsSet();
-                if (s1 != null) foreach (var p in s1) manualSet.Add(p);
-                if (s2 != null) foreach (var p in s2) manualSet.Add(p);
-                if (s3 != null) foreach (var p in s3) manualSet.Add(p);
+                case SearchExecutionStatus.TargetDirectoryMissing:
+                    SetSearchSummary("MsgTargetDirNotExist", "目标归档路径不存在");
+                    SearchResults = new();
+                    GalleryRows = new();
+                    HasMoreItems = false;
+                    return;
+
+                case SearchExecutionStatus.DatabaseNotFound:
+                    SetSearchSummary("SearchNoDatabase", "尚未发现 SQLite 归档数据库 (picharbor.db)。");
+                    SearchResults = new();
+                    GalleryRows = new();
+                    HasMoreItems = false;
+                    return;
+
+                case SearchExecutionStatus.Cancelled:
+                    return;
+
+                case SearchExecutionStatus.Failed:
+                    Debug.WriteLine($"Search error: {outcome.ErrorMessage}");
+                    SetSearchSummary("FmtSearchError", "检索错误: {0}", outcome.ErrorMessage ?? "");
+                    HasMoreItems = false;
+                    return;
+
+                case SearchExecutionStatus.Succeeded:
+                    SyncDisplayMetaCache();
+                    RefreshCameraModelItems(outcome.CameraModels);
+                    SearchResults = new ObservableCollection<MediaSearchResultItem>();
+                    GalleryRows = new ObservableCollection<GalleryRow>();
+                    HasMoreItems = outcome.TotalHits > 0;
+                    SetSearchSummary("FmtSearchMatched", "检索成功：共匹配 {0:N0} 项", outcome.TotalHits);
+                    HitsUpdated?.Invoke(this, EventArgs.Empty);
+
+                    if (outcome.TotalHits == 0)
+                    {
+                        SetSearchSummary("SearchMatchedZero", "检索成功：共匹配 0 项");
+                        HasMoreItems = false;
+                        HitsUpdated?.Invoke(this, EventArgs.Empty);
+                    }
+                    else
+                    {
+                        await LoadMoreItemsAsync();
+                    }
+                    break;
             }
-
-            var (hits, display, models, liveKeys, videoByKey) = await Task.Run(() =>
-            {
-                IReadOnlyList<ManifestSearchRow> rows = ArchiveRepository.ReadLibrarySearchRows(archivePathCopy);
-                var found = MediaSearch.Find(rows, criteria).ToList();
-
-                var livePairs=LivePhotoDetector.FindLibraryPairs(rows);
-                var liveKeysLocal=livePairs.SelectMany(p=>new[]{p.Image,p.Video}).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                var videoByKeyLocal = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                foreach (var pair in livePairs)
-                {
-                    var row=rows.First(r=>(r.MediaId is null ? r.RelativePath.Replace('\\','/') : "#media/"+r.MediaId)==pair.Video);
-                    if(row.Availability!=PicHarbor.Core.Storage.ReplicaState.Available) continue;
-                    videoByKeyLocal.TryAdd(pair.Image,PicHarbor.Core.Storage.ArchivePathResolver.Resolve(row.ArchiveRoot ?? archivePathCopy,row.RelativePath));
-                }
-
-                if (filterLiveOnly)
-                {
-                    found = found.Where(h => liveKeysLocal.Contains(h.SelectionKey)).ToList();
-                }
-
-                // 2. View Category Filtering
-                if (category == 0)
-                {
-                    found = found.Where(h => h.Type!=MediaType.Video || !liveKeysLocal.Contains(h.SelectionKey)).ToList();
-                }
-                else if (category == 1)
-                {
-                    // 视频（不包括实况，即同名的HEIC/MOV对）
-                    found = found.Where(h => h.Type == MediaType.Video && !liveKeysLocal.Contains(h.SelectionKey)).ToList();
-                }
-                else if (category == 2)
-                {
-                    // 照片与实况（普通照片与实况照片，排除独立录像）
-                    found = found.Where(h => h.Type != MediaType.Video).ToList();
-                }
-                else if (category == 3)
-                {
-                    // 截图（明确是截图或根据元信息/比例等智能判断）
-                    var displayMap = BuildDisplay(rows);
-                    found = found.Where(h => IsScreenshotHit(h, displayMap.TryGetValue(h.RelativePath, out var d) ? d.Camera : null, archivePathCopy)).ToList();
-                }
-                else if (category == 4)
-                {
-                    // 待传列表
-                    found = manualSet.Count > 0
-                        ? found.Where(h => manualSet.Contains(h.SelectionKey) || manualSet.Contains(h.RelativePath)).ToList()
-                        : new List<MediaSearchHit>();
-                }
-
-                return (found, BuildDisplay(rows), DistinctCameraModels(rows), liveKeysLocal, videoByKeyLocal);
-            }, ct);
-
-            displayByPath = display;
-            knownCameraModels = models;
-            RefreshCameraModelItems(models);
-            livePairKeys = liveKeys;
-            liveVideoFullPathByKey = videoByKey;
-            currentHits = hits;
-            SortCurrentHits();
-            loadedHitIndex = 0;
-            SearchResults = new ObservableCollection<MediaSearchResultItem>();
-            GalleryRows = new ObservableCollection<GalleryRow>();
-            HasMoreItems = currentHits.Count > 0;
-            SetSearchSummary("FmtSearchMatched", "检索成功：共匹配 {0:N0} 项", currentHits.Count);
-            HitsUpdated?.Invoke(this, EventArgs.Empty);
-
-            if (currentHits.Count == 0)
-            {
-                SetSearchSummary("SearchMatchedZero", "检索成功：共匹配 0 项");
-                HasMoreItems = false;
-                HitsUpdated?.Invoke(this, EventArgs.Empty);
-            }
-            else
-            {
-                await LoadMoreItemsAsync();
-            }
-        }
-        catch (FileNotFoundException)
-        {
-            SetSearchSummary("SearchNoDatabase", "尚未发现 SQLite 归档数据库 (picharbor.db)。");
-            SearchResults = new();
-            GalleryRows = new();
-            HasMoreItems = false;
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"Search error: {ex.Message}");
-            SetSearchSummary("FmtSearchError", "检索错误: {0}", ex.Message);
-            HasMoreItems = false;
         }
         finally
         {
-            if (Application.Current?.Dispatcher != null && !Application.Current.Dispatcher.CheckAccess())
-            {
-                Application.Current.Dispatcher.Invoke(() => IsSearching = false);
-            }
-            else
-            {
-                IsSearching = false;
-            }
+            await uiDispatcher.InvokeAsync(() => IsSearching = false);
         }
     }
 
     [RelayCommand]
     public async Task LoadMoreItemsAsync()
     {
-        if (isLoadingMore || currentHits.Count == 0 || loadedHitIndex >= currentHits.Count)
+        if (session.IsLoadingMore || !session.HasMoreItems)
         {
-            HasMoreItems = loadedHitIndex < currentHits.Count;
+            HasMoreItems = session.HasMoreItems;
             return;
         }
 
-        isLoadingMore = true;
-        CancellationToken ct = thumbnailCts?.Token ?? CancellationToken.None;
+        CancellationToken ct = session.ActiveCancellationToken;
+        var manualSelection = new ManualSelectionContext(
+            IPhoneSyncVM?.GetManualSelectionPathsSet() ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+            AndroidSyncVM?.GetManualSelectionPathsSet() ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+            GooglePhotosVM?.GetManualSelectionPathsSet() ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase));
 
         try
         {
-            int countToTake = Math.Min(currentHits.Count - loadedHitIndex, BatchSize);
-            int startIndex = loadedHitIndex;
-            string archivePathCopy = ArchivePath;
-            var display = displayByPath;
-
-            var manualSet = IPhoneSyncVM?.GetManualSelectionPathsSet() ?? new HashSet<string>();
-            var androidManualSet = AndroidSyncVM?.GetManualSelectionPathsSet() ?? new HashSet<string>();
-            var googleManualSet = GooglePhotosVM?.GetManualSelectionPathsSet() ?? new HashSet<string>();
-            HashSet<string> googleSyncedSet = new(StringComparer.OrdinalIgnoreCase);
-            if (!string.IsNullOrWhiteSpace(archivePathCopy) && Directory.Exists(archivePathCopy))
+            SearchPageResult? page = await session.LoadNextPageAsync(ArchivePath, manualSelection);
+            if (page is null)
             {
-                try
-                {
-                    using var j = TransferJournal.OpenReadOnly(archivePathCopy);
-                    googleSyncedSet = j.GetGooglePhotosSyncedDestPaths();
-                }
-                catch { }
+                HasMoreItems = session.HasMoreItems;
+                return;
             }
 
-            var (newItems, newGridRows) = await Task.Run(() =>
+            List<MediaSearchResultItem> newItems = page.Items.Select(MediaSearchResultItem.FromModel).ToList();
+            var newGridRows = new List<GalleryRow>();
+            const int itemsPerRow = 5;
+            for (int i = 0; i < newItems.Count; i += itemsPerRow)
             {
-                var list = new List<MediaSearchResultItem>(countToTake);
-                for (int i = 0; i < countToTake; i++)
+                var gRow = new GalleryRow();
+                for (int j = i; j < Math.Min(i + itemsPerRow, newItems.Count); j++)
                 {
-                    MediaSearchHit hit = currentHits[startIndex + i];
-                    string fullPath = PicHarbor.Core.Storage.ArchivePathResolver.Resolve(hit.ArchiveRoot ?? archivePathCopy,hit.RelativePath);
-                    bool isVideo = hit.Type == MediaType.Video;
-                    string cameraName = "";
-                    string gps = "";
-                    if (display.TryGetValue(hit.RelativePath, out var meta))
-                    {
-                        cameraName = meta.Camera ?? "";
-                        gps = meta.Gps ?? "";
-                    }
-
-                    int pixelWidth = 0;
-                    int pixelHeight = 0;
-                    bool isLive = false;
-
-                    if (File.Exists(fullPath))
-                    {
-                        var dims = ImageDimensionHelper.GetDimensions(fullPath);
-                        if (dims.HasValue)
-                        {
-                            pixelWidth = dims.Value.Width;
-                            pixelHeight = dims.Value.Height;
-                        }
-
-                        if (isVideo)
-                        {
-                            string? still = ImageDimensionHelper.FindLivePhotoStill(fullPath);
-                            if (still != null)
-                            {
-                                isLive = true;
-                                if (pixelWidth <= 0 || pixelHeight <= 0)
-                                {
-                                    var stillDims = ImageDimensionHelper.GetDimensions(still);
-                                    if (stillDims.HasValue)
-                                    {
-                                        pixelWidth = stillDims.Value.Width;
-                                        pixelHeight = stillDims.Value.Height;
-                                    }
-                                }
-                            }
-                        }
-                        else
-                        {
-                            string? pairedVideo = ImageDimensionHelper.FindLivePhotoVideo(fullPath);
-                            if (pairedVideo != null)
-                            {
-                                isLive = true;
-                            }
-                        }
-                    }
-
-                    // Adaptive fallback dimensions based on media type
-                    if (pixelWidth <= 0 || pixelHeight <= 0)
-                    {
-                        if (hit.Type == MediaType.Screenshot)
-                        {
-                            // Modern mobile screenshots (iPhone 14/15/16 Pro: 1179x2556, standard 9:19.5 aspect ratio)
-                            pixelWidth = 1179;
-                            pixelHeight = 2556;
-                        }
-                        else if (isVideo)
-                        {
-                            pixelWidth = 1920;
-                            pixelHeight = 1080;
-                        }
-                        else
-                        {
-                            pixelWidth = 4032;
-                            pixelHeight = 3024;
-                        }
-                    }
-
-                    list.Add(new MediaSearchResultItem
-                    {
-                        RelativePath = hit.RelativePath,
-                        MediaId = hit.MediaId,
-                        IsOffline = hit.Availability != PicHarbor.Core.Storage.ReplicaState.Available,
-                        FullPath = fullPath,
-                        CapturedAt = hit.CapturedAt?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") ?? "N/A",
-                        SizeText = ByteSize.Humanize(hit.SizeBytes),
-                        MediaType = hit.Type.ToString().ToLowerInvariant(),
-                        MediaTypeIcon = GetMediaTypeIcon(hit.Type),
-                        CameraModel = cameraName,
-                        GpsCoordinates = gps,
-                        HasThumbnail = isVideo || hit.Type is MediaType.Photo or MediaType.Screenshot,
-                        IsVideo = isVideo,
-                        IsLivePhoto = isLive,
-                        PixelWidth = pixelWidth,
-                        PixelHeight = pixelHeight,
-                        IsManualSelectedForIPhone = manualSet.Contains(hit.SelectionKey) || manualSet.Contains(hit.RelativePath),
-                        IsManualSelectedForAndroid = androidManualSet.Contains(hit.SelectionKey) || androidManualSet.Contains(hit.RelativePath),
-                        IsManualSelectedForGooglePhotos = googleManualSet.Contains(hit.SelectionKey) || googleManualSet.Contains(hit.RelativePath),
-                        IsSyncedToGooglePhotos = googleSyncedSet.Contains(hit.SelectionKey) || googleSyncedSet.Contains(hit.RelativePath)
-                    });
+                    gRow.Items.Add(newItems[j]);
                 }
-
-
-                var gridRows = new List<GalleryRow>();
-                const int itemsPerRow = 5;
-                for (int i = 0; i < list.Count; i += itemsPerRow)
-                {
-                    var rowItems = list.Skip(i).Take(itemsPerRow).ToList();
-                    var gRow = new GalleryRow();
-                    foreach (var item in rowItems)
-                    {
-                        gRow.Items.Add(item);
-                    }
-                    gridRows.Add(gRow);
-                }
-
-                return (list, gridRows);
-            }, ct);
-
-            loadedHitIndex += countToTake;
-            bool remaining = loadedHitIndex < currentHits.Count;
-            int total = currentHits.Count;
-
-            if (Application.Current?.Dispatcher != null && !Application.Current.Dispatcher.CheckAccess())
-            {
-                await Application.Current.Dispatcher.InvokeAsync(() =>
-                {
-                    foreach (var item in newItems) SearchResults.Add(item);
-                    foreach (var gRow in newGridRows) GalleryRows.Add(gRow);
-                    HasMoreItems = remaining;
-                    SetSearchSummary(remaining ? "FmtSearchMatched" : "FmtSearchMatchedAll", remaining ? "检索成功：共匹配 {0:N0} 项" : "检索成功：共匹配 {0:N0} 项 (已全加载)", total);
-                });
+                newGridRows.Add(gRow);
             }
-            else
+
+            await uiDispatcher.InvokeAsync(() =>
             {
                 foreach (var item in newItems) SearchResults.Add(item);
                 foreach (var gRow in newGridRows) GalleryRows.Add(gRow);
-                HasMoreItems = remaining;
-                SetSearchSummary(remaining ? "FmtSearchMatched" : "FmtSearchMatchedAll", remaining ? "检索成功：共匹配 {0:N0} 项" : "检索成功：共匹配 {0:N0} 项 (已全加载)", total);
-            }
+                HasMoreItems = page.HasMoreItems;
+                SetSearchSummary(
+                    page.HasMoreItems ? "FmtSearchMatched" : "FmtSearchMatchedAll",
+                    page.HasMoreItems ? "检索成功：共匹配 {0:N0} 项" : "检索成功：共匹配 {0:N0} 项 (已全加载)",
+                    page.TotalHits);
+            });
 
             _ = LoadThumbnailsInBackgroundAsync(newItems, ct);
-        }
-        catch (OperationCanceledException)
-        {
         }
         catch (Exception ex)
         {
@@ -1082,7 +881,6 @@ public partial class SearchViewModel : ObservableObject
         }
         finally
         {
-            isLoadingMore = false;
             if (resortRequested)
             {
                 resortRequested = false;
@@ -1093,12 +891,9 @@ public partial class SearchViewModel : ObservableObject
 
     private void RequestResort()
     {
-        if (currentHits.Count == 0)
-        {
-            return;
-        }
+        if (session.CurrentHits.Count == 0) return;
 
-        if (isLoadingMore)
+        if (session.IsLoadingMore)
         {
             resortRequested = true;
             return;
@@ -1109,13 +904,10 @@ public partial class SearchViewModel : ObservableObject
 
     private async Task ResortAndReloadAsync()
     {
-        thumbnailCts?.Cancel();
-        thumbnailCts = new CancellationTokenSource();
-        SortCurrentHits();
-        loadedHitIndex = 0;
+        session.Resort((SearchSortMode)SortModeIndex, SortDescending);
         SearchResults = new ObservableCollection<MediaSearchResultItem>();
         GalleryRows = new ObservableCollection<GalleryRow>();
-        HasMoreItems = currentHits.Count > 0;
+        HasMoreItems = session.HasMoreItems;
         HitsUpdated?.Invoke(this, EventArgs.Empty);
         if (HasMoreItems)
         {
@@ -1123,58 +915,14 @@ public partial class SearchViewModel : ObservableObject
         }
     }
 
-    private void SortCurrentHits()
+    private void SyncDisplayMetaCache()
     {
-        int sign = SortDescending ? -1 : 1;
-        currentHits.Sort((left, right) =>
+        var copy = new Dictionary<string, (string Camera, string Gps)>(session.DisplayByPath.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var kv in session.DisplayByPath)
         {
-            int compared = SortModeIndex switch
-            {
-                1 => string.Compare(
-                    Path.GetFileName(left.RelativePath),
-                    Path.GetFileName(right.RelativePath),
-                    StringComparison.OrdinalIgnoreCase),
-                2 => left.SizeBytes.CompareTo(right.SizeBytes),
-                3 => left.Type.CompareTo(right.Type),
-                4 => string.Compare(CameraOf(left), CameraOf(right), StringComparison.OrdinalIgnoreCase),
-                _ => CompareCaptured(left.CapturedAt, right.CapturedAt, SortDescending)
-            };
-
-            if (SortModeIndex != 0)
-            {
-                compared *= sign;
-            }
-
-            return compared != 0
-                ? compared
-                : string.CompareOrdinal(left.RelativePath, right.RelativePath);
-        });
-    }
-
-    private string CameraOf(MediaSearchHit hit)
-    {
-        return displayByPath.TryGetValue(hit.RelativePath, out var meta) ? meta.Camera ?? "" : "";
-    }
-
-    private static int CompareCaptured(DateTimeOffset? left, DateTimeOffset? right, bool descending)
-    {
-        if (left is null && right is null)
-        {
-            return 0;
+            copy[kv.Key] = (kv.Value.Camera, kv.Value.Gps);
         }
-
-        if (left is null)
-        {
-            return 1;
-        }
-
-        if (right is null)
-        {
-            return -1;
-        }
-
-        int compared = left.Value.CompareTo(right.Value);
-        return descending ? -compared : compared;
+        displayByPath = copy;
     }
 
     private void RefreshSortLabels()
@@ -1209,15 +957,8 @@ public partial class SearchViewModel : ObservableObject
             {
                 if (token.IsCancellationRequested) return;
 
-                if (!File.Exists(item.FullPath)) return;
-
-                ImageSource? thumb = LoadResultThumbnail(item);
-                if (thumb is null && item.IsVideo && !token.IsCancellationRequested)
-                {
-                    thumb = await ShellServices.GetVideoFrameAsync(item.FullPath, 200).ConfigureAwait(false);
-                }
-
-                if (thumb is not null && !token.IsCancellationRequested)
+                object? decoded = await thumbnailService.LoadThumbnailAsync(item.FullPath, item.IsVideo, 200, token).ConfigureAwait(false);
+                if (decoded is ImageSource thumb && !token.IsCancellationRequested && Application.Current is not null)
                 {
                     await Application.Current.Dispatcher.InvokeAsync(() =>
                     {
@@ -1228,7 +969,6 @@ public partial class SearchViewModel : ObservableObject
         }
         catch (OperationCanceledException)
         {
-            // Expected on new search cancellation
         }
     }
 
@@ -1479,12 +1219,9 @@ public partial class SearchViewModel : ObservableObject
     private async Task Open(object? selectedItems)
     {
         var (existing, _) = FilterSelectedPaths(selectedItems);
-        if (existing.Count == 0)
-        {
-            return;
-        }
+        if (existing.Count == 0) return;
 
-        if (existing.Count == 1 && IsImageFileExtension(existing[0]))
+        if (existing.Count == 1 && ShellServices.IsPicture(existing[0]))
         {
             await ShellServices.OpenImageWithNeighborsAsync(existing[0]);
             return;
@@ -1499,8 +1236,7 @@ public partial class SearchViewModel : ObservableObject
         var (existing, _) = FilterSelectedPaths(selectedItems);
         if (existing.Count > 0)
         {
-            IntPtr hwnd = GetMainWindowHandle();
-            ShellServices.OpenWith(existing[0], hwnd);
+            ShellServices.OpenWith(existing[0], GetMainWindowHandle());
         }
     }
 
@@ -1541,8 +1277,40 @@ public partial class SearchViewModel : ObservableObject
         var (existing, _) = FilterSelectedPaths(selectedItems);
         if (existing.Count > 0)
         {
-            IntPtr hwnd = GetMainWindowHandle();
-            ShellServices.ShowProperties(existing, hwnd);
+            ShellServices.ShowProperties(existing, GetMainWindowHandle());
+        }
+    }
+
+    private IPhoneDeviceRef ResolveIPhoneDeviceRef(string fallbackName) =>
+        IPhoneSyncVM?.GetDeviceRef() ?? new IPhoneDeviceRef(null, fallbackName);
+
+    private string ResolveAndroidDeviceId()
+    {
+        string id = AndroidSyncVM?.AndroidDeviceId ?? "Android Device";
+        return string.IsNullOrWhiteSpace(id) ? "Android Device" : id;
+    }
+
+    private void PersistManualSelection(ManualSelectionTarget target, bool add, IReadOnlyList<string> keys, string iphoneFallback)
+    {
+        try
+        {
+            IPhoneDeviceRef iphoneDevice = target == ManualSelectionTarget.Unified
+                ? new IPhoneDeviceRef(null, IPhoneSyncVM?.DeviceModel ?? "iPhone")
+                : ResolveIPhoneDeviceRef(iphoneFallback);
+            string androidId = ResolveAndroidDeviceId();
+
+            if (add)
+            {
+                session.AddManualSelections(ArchivePath, target, iphoneDevice, androidId, keys);
+            }
+            else
+            {
+                session.RemoveManualSelections(ArchivePath, target, iphoneDevice, androidId, keys);
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"ManualSelection({target}, add={add}) error: {ex.Message}");
         }
     }
 
@@ -1550,32 +1318,11 @@ public partial class SearchViewModel : ObservableObject
     private void AddToIPhoneSelection(object? parameter)
     {
         var items = ExtractMediaItems(parameter);
-        if (items.Count == 0) return;
-
         var destPaths = items.Select(x => x.SelectionKey).Where(p => !string.IsNullOrEmpty(p)).ToList();
         if (destPaths.Count == 0) return;
 
-        string path = ArchivePath;
-        var deviceRef = IPhoneSyncVM?.GetDeviceRef() ?? new IPhoneDeviceRef(null, "iPhone 15 Pro");
-
-        if (!string.IsNullOrWhiteSpace(path) && Directory.Exists(path))
-        {
-            try
-            {
-                using var journal = TransferJournal.Open(path);
-                journal.BatchAddManualSelections(deviceRef, destPaths);
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"BatchAddManualSelections error: {ex.Message}");
-            }
-        }
-
-        foreach (var item in items)
-        {
-            item.IsManualSelectedForIPhone = true;
-        }
-
+        PersistManualSelection(ManualSelectionTarget.IPhone, add: true, destPaths, "iPhone 15 Pro");
+        foreach (var item in items) item.IsManualSelectedForIPhone = true;
         IPhoneSyncVM?.LoadManualSelectionsFromDb();
         IPhoneSyncVM?.RecalculateScopeSummary();
     }
@@ -1584,32 +1331,11 @@ public partial class SearchViewModel : ObservableObject
     private void RemoveFromIPhoneSelection(object? parameter)
     {
         var items = ExtractMediaItems(parameter);
-        if (items.Count == 0) return;
-
         var destPaths = items.Select(x => x.SelectionKey).Where(p => !string.IsNullOrEmpty(p)).ToList();
         if (destPaths.Count == 0) return;
 
-        string path = ArchivePath;
-        var deviceRef = IPhoneSyncVM?.GetDeviceRef() ?? new IPhoneDeviceRef(null, "iPhone 15 Pro");
-
-        if (!string.IsNullOrWhiteSpace(path) && Directory.Exists(path))
-        {
-            try
-            {
-                using var journal = TransferJournal.Open(path);
-                journal.BatchRemoveManualSelections(deviceRef, destPaths);
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"BatchRemoveManualSelections error: {ex.Message}");
-            }
-        }
-
-        foreach (var item in items)
-        {
-            item.IsManualSelectedForIPhone = false;
-        }
-
+        PersistManualSelection(ManualSelectionTarget.IPhone, add: false, destPaths, "iPhone 15 Pro");
+        foreach (var item in items) item.IsManualSelectedForIPhone = false;
         IPhoneSyncVM?.LoadManualSelectionsFromDb();
         IPhoneSyncVM?.RecalculateScopeSummary();
     }
@@ -1618,33 +1344,11 @@ public partial class SearchViewModel : ObservableObject
     private void AddToAndroidSelection(object? parameter)
     {
         var items = ExtractMediaItems(parameter);
-        if (items.Count == 0) return;
-
         var destPaths = items.Select(x => x.SelectionKey).Where(p => !string.IsNullOrEmpty(p)).ToList();
         if (destPaths.Count == 0) return;
 
-        string path = ArchivePath;
-        string deviceId = AndroidSyncVM?.AndroidDeviceId ?? "Android Device";
-        if (string.IsNullOrWhiteSpace(deviceId)) deviceId = "Android Device";
-
-        if (!string.IsNullOrWhiteSpace(path) && Directory.Exists(path))
-        {
-            try
-            {
-                using var journal = TransferJournal.Open(path);
-                journal.BatchAddAndroidManualSelections(deviceId, destPaths);
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"BatchAddAndroidManualSelections error: {ex.Message}");
-            }
-        }
-
-        foreach (var item in items)
-        {
-            item.IsManualSelectedForAndroid = true;
-        }
-
+        PersistManualSelection(ManualSelectionTarget.Android, add: true, destPaths, "iPhone");
+        foreach (var item in items) item.IsManualSelectedForAndroid = true;
         AndroidSyncVM?.LoadManualSelectionsFromDb();
         AndroidSyncVM?.RecalculateScopeSummary();
     }
@@ -1653,33 +1357,11 @@ public partial class SearchViewModel : ObservableObject
     private void RemoveFromAndroidSelection(object? parameter)
     {
         var items = ExtractMediaItems(parameter);
-        if (items.Count == 0) return;
-
         var destPaths = items.Select(x => x.SelectionKey).Where(p => !string.IsNullOrEmpty(p)).ToList();
         if (destPaths.Count == 0) return;
 
-        string path = ArchivePath;
-        string deviceId = AndroidSyncVM?.AndroidDeviceId ?? "Android Device";
-        if (string.IsNullOrWhiteSpace(deviceId)) deviceId = "Android Device";
-
-        if (!string.IsNullOrWhiteSpace(path) && Directory.Exists(path))
-        {
-            try
-            {
-                using var journal = TransferJournal.Open(path);
-                journal.BatchRemoveAndroidManualSelections(deviceId, destPaths);
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"BatchRemoveAndroidManualSelections error: {ex.Message}");
-            }
-        }
-
-        foreach (var item in items)
-        {
-            item.IsManualSelectedForAndroid = false;
-        }
-
+        PersistManualSelection(ManualSelectionTarget.Android, add: false, destPaths, "iPhone");
+        foreach (var item in items) item.IsManualSelectedForAndroid = false;
         AndroidSyncVM?.LoadManualSelectionsFromDb();
         AndroidSyncVM?.RecalculateScopeSummary();
     }
@@ -1688,30 +1370,11 @@ public partial class SearchViewModel : ObservableObject
     private void AddToGooglePhotosSelection(object? parameter)
     {
         var items = ExtractMediaItems(parameter);
-        if (items.Count == 0) return;
-
         var destPaths = items.Select(x => x.SelectionKey).Where(p => !string.IsNullOrEmpty(p)).ToList();
         if (destPaths.Count == 0) return;
 
-        string path = ArchivePath;
-        if (!string.IsNullOrWhiteSpace(path) && Directory.Exists(path))
-        {
-            try
-            {
-                using var journal = TransferJournal.Open(path);
-                journal.BatchAddGooglePhotosManualSelections(destPaths);
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"BatchAddGooglePhotosManualSelections error: {ex.Message}");
-            }
-        }
-
-        foreach (var item in items)
-        {
-            item.IsManualSelectedForGooglePhotos = true;
-        }
-
+        PersistManualSelection(ManualSelectionTarget.GooglePhotos, add: true, destPaths, "iPhone");
+        foreach (var item in items) item.IsManualSelectedForGooglePhotos = true;
         GooglePhotosVM?.LoadManualSelectionsFromDb();
         GooglePhotosVM?.RecalculateScopeSummary();
     }
@@ -1720,30 +1383,11 @@ public partial class SearchViewModel : ObservableObject
     private void RemoveFromGooglePhotosSelection(object? parameter)
     {
         var items = ExtractMediaItems(parameter);
-        if (items.Count == 0) return;
-
         var destPaths = items.Select(x => x.SelectionKey).Where(p => !string.IsNullOrEmpty(p)).ToList();
         if (destPaths.Count == 0) return;
 
-        string path = ArchivePath;
-        if (!string.IsNullOrWhiteSpace(path) && Directory.Exists(path))
-        {
-            try
-            {
-                using var journal = TransferJournal.Open(path);
-                journal.BatchRemoveGooglePhotosManualSelections(destPaths);
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"BatchRemoveGooglePhotosManualSelections error: {ex.Message}");
-            }
-        }
-
-        foreach (var item in items)
-        {
-            item.IsManualSelectedForGooglePhotos = false;
-        }
-
+        PersistManualSelection(ManualSelectionTarget.GooglePhotos, add: false, destPaths, "iPhone");
+        foreach (var item in items) item.IsManualSelectedForGooglePhotos = false;
         GooglePhotosVM?.LoadManualSelectionsFromDb();
         GooglePhotosVM?.RecalculateScopeSummary();
     }
@@ -1760,7 +1404,9 @@ public partial class SearchViewModel : ObservableObject
             foreach (var obj in collection)
             {
                 if (obj is MediaSearchResultItem item)
+                {
                     list.Add(item);
+                }
             }
         }
         return list;
@@ -1770,28 +1416,10 @@ public partial class SearchViewModel : ObservableObject
     public void AddToUnifiedSelection(object? parameter)
     {
         var items = ExtractMediaItems(parameter);
-        if (items.Count == 0) return;
-
         var destPaths = items.Select(x => x.SelectionKey).Where(p => !string.IsNullOrEmpty(p)).ToList();
         if (destPaths.Count == 0) return;
 
-        string path = ArchivePath;
-        string deviceModel = IPhoneSyncVM?.DeviceModel ?? "iPhone";
-        string deviceId = AndroidSyncVM?.AndroidDeviceId ?? "Android Device";
-
-        if (!string.IsNullOrWhiteSpace(path) && Directory.Exists(path))
-        {
-            try
-            {
-                using var journal = TransferJournal.Open(path);
-                journal.BatchAddUnifiedManualSelections(deviceModel, deviceId, destPaths);
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"BatchAddUnifiedManualSelections error: {ex.Message}");
-            }
-        }
-
+        PersistManualSelection(ManualSelectionTarget.Unified, add: true, destPaths, "iPhone");
         foreach (var item in items)
         {
             item.IsManualSelected = true;
@@ -1839,23 +1467,7 @@ public partial class SearchViewModel : ObservableObject
         var targets = SearchResults.Where(x => relativePaths.Contains(x.SelectionKey) || relativePaths.Contains(x.RelativePath)).ToList();
         if (targets.Count == 0) return;
 
-        string path = ArchivePath;
-        string deviceModel = IPhoneSyncVM?.DeviceModel ?? "iPhone";
-        string deviceId = AndroidSyncVM?.AndroidDeviceId ?? "Android Device";
-
-        if (!string.IsNullOrWhiteSpace(path) && Directory.Exists(path))
-        {
-            try
-            {
-                using var journal = TransferJournal.Open(path);
-                journal.BatchRemoveUnifiedManualSelections(deviceModel, deviceId, relativePaths);
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"BatchRemoveUnifiedManualSelections error: {ex.Message}");
-            }
-        }
-
+        PersistManualSelection(ManualSelectionTarget.Unified, add: false, relativePaths, "iPhone");
         foreach (var item in targets)
         {
             item.IsManualSelected = false;
@@ -1905,42 +1517,6 @@ public partial class SearchViewModel : ObservableObject
         return window is not null ? new System.Windows.Interop.WindowInteropHelper(window).Handle : IntPtr.Zero;
     }
 
-    private static readonly string[] LiveStillExtensions =
-    [
-        ".heic", ".heif", ".jpg", ".jpeg", ".png", ".webp"
-    ];
-
-    private static string? FindLivePhotoStill(string videoPath)
-    {
-        string? directory = Path.GetDirectoryName(videoPath);
-        if (string.IsNullOrEmpty(directory))
-        {
-            return null;
-        }
-
-        string stem = Path.GetFileNameWithoutExtension(videoPath);
-        if (string.IsNullOrEmpty(stem))
-        {
-            return null;
-        }
-
-        foreach (string extension in LiveStillExtensions)
-        {
-            string candidate = Path.Combine(directory, stem + extension);
-            if (File.Exists(candidate))
-            {
-                return candidate;
-            }
-        }
-
-        return null;
-    }
-
-    private static ImageSource? LoadResultThumbnail(MediaSearchResultItem item)
-    {
-        return item.IsVideo ? LoadVideoStill(item.FullPath, 200) : LoadStillThumbnail(item.FullPath);
-    }
-
     /// <summary>
     /// Returns a thumbnail already decoded for the gallery list, when this path is on the current page.
     /// </summary>
@@ -1968,54 +1544,26 @@ public partial class SearchViewModel : ObservableObject
     /// </summary>
     public static async Task<ImageSource?> CreateListThumbnailAsync(string fullPath, CancellationToken cancellationToken)
     {
-        if (cancellationToken.IsCancellationRequested
-            || string.IsNullOrWhiteSpace(fullPath)
-            || !File.Exists(fullPath))
-        {
-            return null;
-        }
-
-        bool video = IsVideoPath(fullPath);
-        ImageSource? thumb = video ? LoadVideoStill(fullPath, 200) : LoadStillThumbnail(fullPath);
-        if (thumb is null && video && !cancellationToken.IsCancellationRequested)
-        {
-            thumb = await ShellServices.GetVideoFrameAsync(fullPath, 200).ConfigureAwait(false);
-        }
-
-        return thumb;
-    }
-
-    private static ImageSource? LoadStillThumbnail(string fullPath)
-    {
-        ImageSource? frozen = LoadFrozenThumbnail(fullPath, 200);
-        if (frozen is not null)
-        {
-            return frozen;
-        }
-
-        return IsHeif(fullPath)
-            ? ShellServices.DecodeHeifStill(fullPath, 200) ?? ShellServices.GetShellThumbnail(fullPath, 200, 200, thumbnailOnly: false)
-            : ShellServices.GetShellThumbnail(fullPath, 200, 200, thumbnailOnly: true);
-    }
-
-    private static bool IsVideoPath(string path)
-    {
-        string extension = Path.GetExtension(path);
-        return extension is ".mp4" or ".mov" or ".m4v" or ".avi" or ".mkv" or ".wmv" or ".3gp";
+        bool video = WpfThumbnailService.IsVideoPath(fullPath);
+        object? result = await WpfThumbnailService.Instance
+            .LoadThumbnailAsync(fullPath, video, 200, cancellationToken)
+            .ConfigureAwait(false);
+        return result as ImageSource;
     }
 
     private async Task UpgradeVideoPosterAsync(MediaSearchResultItem item, int index)
     {
         try
         {
-            ImageSource? poster = await Task.Run(() => LoadVideoStill(item.FullPath, 960)).ConfigureAwait(false);
-            poster ??= await ShellServices.GetVideoFrameAsync(item.FullPath, 960).ConfigureAwait(false);
-            if (poster is null || Application.Current is null)
+            object? decoded = await thumbnailService
+                .LoadVideoPosterAsync(item.FullPath, 960, CancellationToken.None)
+                .ConfigureAwait(false);
+            if (decoded is not ImageSource poster)
             {
                 return;
             }
 
-            await Application.Current.Dispatcher.InvokeAsync(() =>
+            await uiDispatcher.InvokeAsync(() =>
             {
                 if (PreviewIndex == index && ReferenceEquals(PreviewItem, item))
                 {
@@ -2029,36 +1577,6 @@ public partial class SearchViewModel : ObservableObject
         }
     }
 
-    /// <summary>
-    /// Live Photo videos share a folder and file stem with a still. HEIC/HEIF stills are decoded by the
-    /// shell so orientation matches Explorer; WPF's bitmap decoder often shows those files blank or rotated.
-    /// Thumbnail-only misses a Live Photo MOV until Explorer has already cached a frame, so the video
-    /// itself is extracted with the resize flag.
-    /// </summary>
-    private static ImageSource? LoadVideoStill(string videoPath, int decodeWidth)
-    {
-        string? still = FindLivePhotoStill(videoPath);
-        if (still is not null)
-        {
-            ImageSource? fromStill = IsHeif(still)
-                ? ShellServices.DecodeHeifStill(still, decodeWidth) ?? ShellServices.GetShellThumbnail(still, decodeWidth, decodeWidth, thumbnailOnly: false)
-                : LoadFrozenThumbnail(still, decodeWidth) ?? ShellServices.GetShellThumbnail(still, decodeWidth, decodeWidth, thumbnailOnly: true);
-            if (fromStill is not null)
-            {
-                return fromStill;
-            }
-        }
-
-        return ShellServices.GetShellThumbnail(videoPath, decodeWidth, decodeWidth, thumbnailOnly: false);
-    }
-
-    private static bool IsHeif(string path)
-    {
-        string extension = Path.GetExtension(path);
-        return extension.Equals(".heic", StringComparison.OrdinalIgnoreCase)
-            || extension.Equals(".heif", StringComparison.OrdinalIgnoreCase);
-    }
-
     partial void OnIsPreviewPlayingChanged(bool value) => RefreshPlaybackLabel();
 
     private void RefreshPlaybackLabel()
@@ -2068,69 +1586,30 @@ public partial class SearchViewModel : ObservableObject
             : App.GetString("PreviewPlay", "播放");
     }
 
-    private static ImageSource? LoadFrozenThumbnail(string filePath, int decodeWidth = 200)
-    {
-        if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
-            return null;
-
-        try
-        {
-            using var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            var bitmap = new BitmapImage();
-            bitmap.BeginInit();
-            bitmap.StreamSource = stream;
-            bitmap.DecodePixelWidth = decodeWidth;
-            bitmap.CacheOption = BitmapCacheOption.OnLoad;
-            bitmap.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
-            bitmap.EndInit();
-            bitmap.Freeze();
-            return bitmap;
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    private static bool IsImageFileExtension(string path) => ShellServices.IsPicture(path);
-
     private async Task LoadCameraModelsAsync()
     {
         string path = ArchivePath;
         if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path))
         {
-            if (Application.Current is not null)
-            {
-                await Application.Current.Dispatcher.InvokeAsync(() => RefreshCameraModelItems(knownCameraModels));
-            }
-
+            await uiDispatcher.InvokeAsync(() => RefreshCameraModelItems(session.KnownCameraModels));
             return;
         }
 
         try
         {
-            var models = await Task.Run(() =>
-            {
-                using var journal = TransferJournal.OpenReadOnly(path);
-                return DistinctCameraModels(journal.ReadSearchRows());
-            }).ConfigureAwait(false);
-
+            IReadOnlyList<string> models = await session.LoadCameraModelsAsync(path).ConfigureAwait(false);
             if (!string.Equals(path, ArchivePath, StringComparison.OrdinalIgnoreCase))
             {
                 return;
             }
 
-            knownCameraModels = models;
-            if (Application.Current is not null)
+            await uiDispatcher.InvokeAsync(() =>
             {
-                await Application.Current.Dispatcher.InvokeAsync(() =>
+                if (string.Equals(path, ArchivePath, StringComparison.OrdinalIgnoreCase))
                 {
-                    if (string.Equals(path, ArchivePath, StringComparison.OrdinalIgnoreCase))
-                    {
-                        RefreshCameraModelItems(knownCameraModels);
-                    }
-                });
-            }
+                    RefreshCameraModelItems(models);
+                }
+            });
         }
         catch (Exception ex)
         {
@@ -2175,54 +1654,5 @@ public partial class SearchViewModel : ObservableObject
         suppressFilterSearch = true;
         SelectedCameraModel = keepSpecific ? previous : allCamerasLabel;
         suppressFilterSearch = false;
-    }
-
-    private static Dictionary<string, (string Camera, string Gps)> BuildDisplay(IReadOnlyList<ManifestSearchRow> rows)
-    {
-        var display = new Dictionary<string, (string Camera, string Gps)>(rows.Count, StringComparer.OrdinalIgnoreCase);
-        foreach (ManifestSearchRow row in rows)
-        {
-            display[row.RelativePath] = (row.CameraModel?.Trim() ?? "", FormatGps(row));
-        }
-
-        return display;
-    }
-
-    private static List<string> DistinctCameraModels(IReadOnlyList<ManifestSearchRow> rows)
-    {
-        return rows
-            .Select(row => row.CameraModel?.Trim())
-            .Where(model => !string.IsNullOrEmpty(model))
-            .Cast<string>()
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .OrderBy(model => model, StringComparer.CurrentCultureIgnoreCase)
-            .ToList();
-    }
-
-    private static string FormatGps(ManifestSearchRow row)
-    {
-        if (row.GpsLatitude is not double latitude || row.GpsLongitude is not double longitude)
-        {
-            return "";
-        }
-
-        return string.Create(CultureInfo.InvariantCulture, $"{latitude:0.#####}, {longitude:0.#####}");
-    }
-
-    private static string GetMediaTypeIcon(MediaType type) => type switch
-    {
-        MediaType.Photo => "📷",
-        MediaType.Video => "🎬",
-        MediaType.Screenshot => "📱",
-        _ => "📁"
-    };
-
-    private static MediaType? ParseMediaType(string selected)
-    {
-        if (selected.StartsWith("photo")) return MediaType.Photo;
-        if (selected.StartsWith("video")) return MediaType.Video;
-        if (selected.StartsWith("screenshot")) return MediaType.Screenshot;
-        if (selected.StartsWith("other")) return MediaType.Other;
-        return null;
     }
 }

@@ -1,0 +1,16 @@
+{
+  "solution": {
+    "path": "PicHarbor.sln",
+    "projects": [
+      "src\\PicHarbor.Core\\PicHarbor.Core.csproj",
+      "src\\PicHarbor.AppServices\\PicHarbor.AppServices.csproj",
+      "src\\PicHarbor.Cli\\PicHarbor.Cli.csproj",
+      "src\\PicHarbor.FakeDevice\\PicHarbor.FakeDevice.csproj",
+      "src\\PicHarbor.Server\\PicHarbor.Server.csproj",
+      "tests\\PicHarbor.AppServices.Tests\\PicHarbor.AppServices.Tests.csproj",
+      "tests\\PicHarbor.Server.Tests\\PicHarbor.Server.Tests.csproj",
+      "tests\\PicHarbor.Tests\\PicHarbor.Tests.csproj",
+      "tests\\PicHarbor.SafetyTests\\PicHarbor.SafetyTests.csproj"
+    ]
+  }
+}

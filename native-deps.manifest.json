@@ -1,0 +1,101 @@
+{
+  "schemaVersion": 1,
+  "description": "Pinned per-RID native media dependencies (libheif, libde265, runtime libs, and static ffmpeg) with verified SHA-256 checksums.",
+  "rids": {
+    "win-x64": {
+      "heif": {
+        "source": "pillow-heif 0.22.0 (libheif 1.19.7 + libde265 + runtime DLLs)",
+        "fileName": "pillow_heif-0.22.0-cp312-cp312-win_amd64.whl",
+        "url": "https://files.pythonhosted.org/packages/f3/5d/fd732649142a6d5872f4725ea23accc40290e9da704a3d4d284b5ba7f0d9/pillow_heif-0.22.0-cp312-cp312-win_amd64.whl",
+        "sha256": "f0e980ac065690a61732dbdc3bac50de4064d09df24fca435178bd63df31a180",
+        "extractPrefix": "pillow_heif-0.22.0.data/platlib/",
+        "extractSuffix": ".dll",
+        "heifEntryPattern": "libheif-*.dll",
+        "heifAliasName": "libheif.dll"
+      },
+      "ffmpeg": {
+        "source": "shaka-project/static-ffmpeg-binaries n8.1.2-2",
+        "fileName": "ffmpeg-win-x64.exe",
+        "url": "https://github.com/shaka-project/static-ffmpeg-binaries/releases/download/n8.1.2-2/ffmpeg-win-x64.exe",
+        "sha256": "e86f2793c73ae6ab4256428a7b5a75a3d323fcd743a7272a948e77f916a87da0",
+        "targetName": "ffmpeg.exe"
+      }
+    },
+    "linux-x64": {
+      "heif": {
+        "source": "pillow-heif 0.22.0 (libheif 1.19.7 + libde265 + runtime SOs)",
+        "fileName": "pillow_heif-0.22.0-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+        "url": "https://files.pythonhosted.org/packages/f1/c6/8ebc06867ad21112ae1a71857b32d4d513f0e06e5913ac27e16c0a249ac7/pillow_heif-0.22.0-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+        "sha256": "e8a058d7243779f5b02736b16d5be8f4a13321cb9163dd06a3ea90052dd68cb8",
+        "extractPrefix": "pillow_heif.libs/",
+        "extractSuffix": ".so",
+        "heifEntryPattern": "libheif-*.so*",
+        "heifAliasName": "libheif.so.1"
+      },
+      "ffmpeg": {
+        "source": "shaka-project/static-ffmpeg-binaries n8.1.2-2",
+        "fileName": "ffmpeg-linux-x64",
+        "url": "https://github.com/shaka-project/static-ffmpeg-binaries/releases/download/n8.1.2-2/ffmpeg-linux-x64",
+        "sha256": "9eac5b2b5076db5ff853a6fa0dcd6b8de7d0cac8481eadda6c47cd935825f1ee",
+        "targetName": "ffmpeg"
+      }
+    },
+    "linux-arm64": {
+      "heif": {
+        "source": "pillow-heif 0.22.0 (libheif 1.19.7 + libde265 + runtime SOs, aarch64)",
+        "fileName": "pillow_heif-0.22.0-cp312-cp312-manylinux_2_17_aarch64.manylinux2014_aarch64.whl",
+        "url": "https://files.pythonhosted.org/packages/8f/bf/6444b13f69e3b87ddec2bc1e4f5abad1ec6e1b5bff3e5899c97a64845de5/pillow_heif-0.22.0-cp312-cp312-manylinux_2_17_aarch64.manylinux2014_aarch64.whl",
+        "sha256": "5af08d451689539a2f9c4c6088180548b6146475f34d41a1334bc4ee1eab7a0b",
+        "extractPrefix": "pillow_heif.libs/",
+        "extractSuffix": ".so",
+        "heifEntryPattern": "libheif-*.so*",
+        "heifAliasName": "libheif.so.1"
+      },
+      "ffmpeg": {
+        "source": "shaka-project/static-ffmpeg-binaries n8.1.2-2",
+        "fileName": "ffmpeg-linux-arm64",
+        "url": "https://github.com/shaka-project/static-ffmpeg-binaries/releases/download/n8.1.2-2/ffmpeg-linux-arm64",
+        "sha256": "6e7b1d7d1aa8c35e3fedd78a140aa0968717aeb7386ecfb0ee00773d9f0a4503",
+        "targetName": "ffmpeg"
+      }
+    },
+    "osx-arm64": {
+      "heif": {
+        "source": "pillow-heif 0.22.0 (libheif 1.19.7 + libde265 + runtime dylibs)",
+        "fileName": "pillow_heif-0.22.0-cp312-cp312-macosx_14_0_arm64.whl",
+        "url": "https://files.pythonhosted.org/packages/2b/a5/ff1ed132addbe550d0eeec1b32e0232e8abd51fd73a1807b44710cefb0e0/pillow_heif-0.22.0-cp312-cp312-macosx_14_0_arm64.whl",
+        "sha256": "6e31596116328d0a3bd5a3be9fbacea56e28d5950c824b12d2486e9989364bc0",
+        "extractPrefix": "pillow_heif/.dylibs/",
+        "extractSuffix": ".dylib",
+        "heifEntryPattern": "libheif*.dylib",
+        "heifAliasName": "libheif.dylib"
+      },
+      "ffmpeg": {
+        "source": "shaka-project/static-ffmpeg-binaries n8.1.2-2",
+        "fileName": "ffmpeg-osx-arm64",
+        "url": "https://github.com/shaka-project/static-ffmpeg-binaries/releases/download/n8.1.2-2/ffmpeg-osx-arm64",
+        "sha256": "bae78d9849a6e99eadcc83872f4de68adbd149d0847290bbada612d25c12f15e",
+        "targetName": "ffmpeg"
+      }
+    },
+    "osx-x64": {
+      "heif": {
+        "source": "pillow-heif 0.22.0 (libheif 1.19.7 + libde265 + runtime dylibs)",
+        "fileName": "pillow_heif-0.22.0-cp312-cp312-macosx_13_0_x86_64.whl",
+        "url": "https://files.pythonhosted.org/packages/88/f8/010e13512e7fb455c934b2c50c14c0861f53f479f7fc5a81c48a17356131/pillow_heif-0.22.0-cp312-cp312-macosx_13_0_x86_64.whl",
+        "sha256": "8b6e195b4cb17bf71e374b167f14be434dde54bb68afee6fba5aa1b6f7644bee",
+        "extractPrefix": "pillow_heif/.dylibs/",
+        "extractSuffix": ".dylib",
+        "heifEntryPattern": "libheif*.dylib",
+        "heifAliasName": "libheif.dylib"
+      },
+      "ffmpeg": {
+        "source": "shaka-project/static-ffmpeg-binaries n8.1.2-2",
+        "fileName": "ffmpeg-osx-x64",
+        "url": "https://github.com/shaka-project/static-ffmpeg-binaries/releases/download/n8.1.2-2/ffmpeg-osx-x64",
+        "sha256": "241c8d5718ceb8b6741887cc13b70cf2b07bf5393356407c83fafe798d0b0930",
+        "targetName": "ffmpeg"
+      }
+    }
+  }
+}

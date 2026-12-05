@@ -65,10 +65,9 @@ public sealed class GooglePhotosSyncConfig
     public bool StorageSaver { get; set; } = false;
 
     /// <summary>
-    /// How two-part Live Photos are sent. Single-file motion photos are uploaded unchanged.
-    /// The default links the original still and video into one Google Photos item.
+    /// How Live Photos are sent. Default is Automatic (per-file identifier &amp; motion detection without remuxing).
     /// </summary>
-    public GooglePhotosLiveStrategy LiveStrategy { get; set; } = GooglePhotosLiveStrategy.ApplePair;
+    public GooglePhotosLiveStrategy LiveStrategy { get; set; } = GooglePhotosLiveStrategy.Automatic;
 
     /// <summary>Skip uploading duplicate filenames based on synced local cache.</summary>
     public bool SkipExistingFilenames { get; set; } = true;

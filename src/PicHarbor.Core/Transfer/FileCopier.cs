@@ -81,6 +81,12 @@ public sealed class FileCopier : IDisposable
     private readonly HashSet<string> assignedDestPaths;
     private readonly ForwardProgressWatchdog? progressWatchdog;
 
+    /// <summary>
+    /// Number of unique <c>/PhotoData/CPLAssets/</c> JPEG files smaller than 500 KB copied in this run,
+    /// which may be iCloud Optimize Storage reduced-size copies rather than full originals.
+    /// </summary>
+    public int SuspectedOptimizedCount { get; private set; }
+
     /// <summary>Creates a copier targeting <paramref name="destinationRoot"/>.</summary>
     public FileCopier(
         IMediaSourceClient client,
@@ -335,6 +341,21 @@ public sealed class FileCopier : IDisposable
                 return new CopyResult(CopyStatus.Failed, file, null, 0, error);
             }
 
+            if (!string.IsNullOrWhiteSpace(sha256))
+            {
+                PicHarbor.Core.Storage.LibraryMedia? existingMatch = FindCrossDeviceDuplicate(file.Size, sha256);
+                if (existingMatch is not null)
+                {
+                    SafeDelete(stagingPath);
+                    journal.MarkExternalSourceVerified(file, existingMatch);
+                    progressWatchdog?.RecordProgress();
+                    string reason = file.Source == UsbMediaSource.CplAssets
+                        ? "Duplicate content already backed up from DCIM."
+                        : "Duplicate content already in library.";
+                    return new CopyResult(CopyStatus.Skipped, file, null, 0, reason);
+                }
+            }
+
             MediaMetadata metadata = metadataExtractor.Extract(stagingPath);
             string relativeDest = ResolveUniqueRelativePath(organizer.GetRelativeDestination(file, metadata, organizeScheme, deviceSubfolder));
             string finalPath = PicHarbor.Core.Storage.ArchivePathResolver.Resolve(destinationRoot, relativeDest);
@@ -343,6 +364,10 @@ public sealed class FileCopier : IDisposable
             File.Move(stagingPath, finalPath);
 
             journal.MarkDone(file.Path, file.Size, relativeDest, metadata, clock.GetUtcNow(), sha256);
+            if (file.Source == UsbMediaSource.CplAssets && IsSuspectedOptimizedJpeg(file))
+            {
+                SuspectedOptimizedCount++;
+            }
             progressWatchdog?.RecordProgress();
             return new CopyResult(CopyStatus.Copied, file, relativeDest, written, null, sha256);
         }
@@ -495,6 +520,59 @@ public sealed class FileCopier : IDisposable
     private bool IsAvailable(string relativePath) =>
         !assignedDestPaths.Contains(relativePath) &&
         !File.Exists(Path.Combine(destinationRoot, relativePath));
+
+    private static bool IsSuspectedOptimizedJpeg(RemoteFile file)
+    {
+        if (file.Size >= 500 * 1024)
+        {
+            return false;
+        }
+        string ext = Path.GetExtension(file.Path);
+        return string.Equals(ext, ".jpg", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(ext, ".jpeg", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private PicHarbor.Core.Storage.LibraryMedia? FindCrossDeviceDuplicate(long sizeBytes, string sha256)
+    {
+        foreach (var media in catalogMedia)
+        {
+            if (media.Size != sizeBytes ||
+                media.State != PicHarbor.Core.Storage.ReplicaState.Available ||
+                !string.Equals(media.Sha256, sha256, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            string existing = PicHarbor.Core.Storage.ArchivePathResolver.Resolve(media.Root, media.RelativePath);
+            if (File.Exists(existing) && new FileInfo(existing).Length == sizeBytes)
+            {
+                return media;
+            }
+        }
+
+        PicHarbor.Core.Storage.LibraryMedia? localMatch = journal.FindCompletedBySizeAndHash(sizeBytes, sha256, destinationRoot);
+        if (localMatch is not null)
+        {
+            return localMatch;
+        }
+
+        if (fallbackJournals is not null)
+        {
+            string localLibraryId = journal.GetLibraryIdentity().LibraryId;
+            foreach (TransferJournal fallback in fallbackJournals)
+            {
+                if (fallback.GetLibraryIdentity().LibraryId != localLibraryId) continue;
+                string fallbackRoot = Path.GetDirectoryName(Path.GetDirectoryName(fallback.DatabasePath))!;
+                PicHarbor.Core.Storage.LibraryMedia? fallbackMatch = fallback.FindCompletedBySizeAndHash(sizeBytes, sha256, fallbackRoot);
+                if (fallbackMatch is not null)
+                {
+                    return fallbackMatch;
+                }
+            }
+        }
+
+        return null;
+    }
 
     private static void SafeDelete(string path)
     {

@@ -19,6 +19,7 @@ public sealed class LibraryStorageServiceTests
     }
 
     [Fact]
+    [Trait("Platform", "Windows")]
     public void Resolves_system_drive_to_user_pictures()
     {
         string userPictures = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
@@ -32,6 +33,7 @@ public sealed class LibraryStorageServiceTests
     }
 
     [Fact]
+    [Trait("Platform", "Windows")]
     public void Resolves_data_drive_to_pictures_picharbor()
     {
         string path = LibraryStorageService.GetLibraryRootForDrive("Z:");

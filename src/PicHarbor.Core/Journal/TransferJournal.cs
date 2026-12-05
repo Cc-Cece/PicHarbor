@@ -33,7 +33,7 @@ public sealed partial class TransferJournal : IDisposable
     public const string LegacyDatabaseFileName = "get-and-see.db";
 
     /// <summary>Current journal schema version (bumped when tables are added; migrated in place).</summary>
-    public const long SchemaVersion = 8;
+    public const long SchemaVersion = 9;
 
     /// <summary>The <c>settings</c> key under which an archive's <c>organize_scheme</c> token is stored.</summary>
     private const string OrganizeSchemeKey = "organize_scheme";
@@ -155,6 +155,105 @@ public sealed partial class TransferJournal : IDisposable
         catch { connection.Dispose(); throw; }
     }
 
+    /// <summary>Accessibility of an archive root and its database to the current process.</summary>
+    public enum ArchiveAccessState
+    {
+        /// <summary>The archive root or its database does not exist.</summary>
+        NotFound,
+
+        /// <summary>The archive database exists and can be read.</summary>
+        Accessible,
+
+        /// <summary>The archive exists but access is denied (for example Vault-locked).</summary>
+        Inaccessible
+    }
+
+    /// <summary>
+    /// Probes whether an archive root and its database are accessible, missing, or exist but are
+    /// denied to the current process (for example when locked by PicHarbor Vault ACLs).
+    /// Unlike <see cref="File.Exists"/>, this method does not swallow <see cref="UnauthorizedAccessException"/>.
+    /// </summary>
+    public static ArchiveAccessState ProbeArchiveAccess(string destinationRoot)
+    {
+        if (string.IsNullOrWhiteSpace(destinationRoot))
+        {
+            return ArchiveAccessState.NotFound;
+        }
+
+        string extendedRoot = LongPath.ToExtended(destinationRoot);
+        try
+        {
+            using var rootEnumerator = System.IO.Directory.EnumerateFileSystemEntries(extendedRoot).GetEnumerator();
+            _ = rootEnumerator.MoveNext();
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return ArchiveAccessState.Inaccessible;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return ArchiveAccessState.NotFound;
+        }
+        catch (IOException ex) when ((ex.HResult & 0xFFFF) == 5)
+        {
+            return ArchiveAccessState.Inaccessible;
+        }
+        catch (IOException)
+        {
+            return ArchiveAccessState.NotFound;
+        }
+
+        string extendedMetaDir = LongPath.ToExtended(Path.Combine(destinationRoot, MetadataFolderName));
+        try
+        {
+            using var metaEnumerator = System.IO.Directory.EnumerateFileSystemEntries(extendedMetaDir).GetEnumerator();
+            _ = metaEnumerator.MoveNext();
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return ArchiveAccessState.Inaccessible;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            // Legacy archive may keep picharbor.db directly in destinationRoot.
+        }
+        catch (IOException ex) when ((ex.HResult & 0xFFFF) == 5)
+        {
+            return ArchiveAccessState.Inaccessible;
+        }
+        catch (IOException)
+        {
+        }
+
+        string databasePath = ResolveDatabasePath(destinationRoot);
+        string extendedDatabasePath = LongPath.ToExtended(databasePath);
+        try
+        {
+            using var fs = new FileStream(extendedDatabasePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            return ArchiveAccessState.Accessible;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return ArchiveAccessState.Inaccessible;
+        }
+        catch (FileNotFoundException)
+        {
+            return ArchiveAccessState.NotFound;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return ArchiveAccessState.NotFound;
+        }
+        catch (IOException ex) when ((ex.HResult & 0xFFFF) == 5)
+        {
+            return ArchiveAccessState.Inaccessible;
+        }
+        catch (IOException)
+        {
+            return ArchiveAccessState.NotFound;
+        }
+    }
+
     /// <summary>
     /// Opens an existing journal at <c>&lt;destinationRoot&gt;/picharbor.db</c> <b>read-only</b> for
     /// inspection (e.g. the <c>status</c> verb). The database is never created, migrated, or written
@@ -163,16 +262,23 @@ public sealed partial class TransferJournal : IDisposable
     /// <param name="destinationRoot">The destination root directory containing an existing database.</param>
     /// <returns>An open read-only journal. The caller owns and disposes it.</returns>
     /// <exception cref="FileNotFoundException">Thrown when no database exists at the destination.</exception>
+    /// <exception cref="UnauthorizedAccessException">Thrown when the archive directory or database exists but access is denied.</exception>
     public static TransferJournal OpenReadOnly(string destinationRoot)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(destinationRoot);
+
+        ArchiveAccessState access = ProbeArchiveAccess(destinationRoot);
+        if (access == ArchiveAccessState.Inaccessible)
+        {
+            throw new UnauthorizedAccessException($"Access to PicHarbor archive at '{destinationRoot}' was denied.");
+        }
 
         string databasePath = ResolveDatabasePath(destinationRoot);
         // Probe and open through the \\?\ long-path prefix: a non-prefixed File.Exists on a > 260-char
         // path silently returns false (so status would wrongly report "no archive"), and the SQLite open
         // would otherwise crash on a deep destination (R6 / #39).
         string extendedDatabasePath = LongPath.ToExtended(databasePath);
-        if (!File.Exists(extendedDatabasePath))
+        if (access == ArchiveAccessState.NotFound || !File.Exists(extendedDatabasePath))
         {
             throw new FileNotFoundException("No PicHarbor database found.", databasePath);
         }
@@ -592,6 +698,13 @@ public sealed partial class TransferJournal : IDisposable
             BackfillLegacySessionsIfEmpty();
         }
 
+        if (version < 9)
+        {
+            EnsureColumnExists("files", "width", "INTEGER");
+            EnsureColumnExists("files", "height", "INTEGER");
+            EnsureColumnExists("files", "dhash", "TEXT");
+        }
+
         Execute($"PRAGMA user_version = {SchemaVersion};");
     }
 
@@ -740,33 +853,112 @@ public sealed partial class TransferJournal : IDisposable
         command.ExecuteNonQuery();
     }
 
-    /// <summary>True when this device already has a completed file with the same SHA-256 still on disk.</summary>
-    public bool HasCompletedHash(string sha256, string archiveRoot)
+    /// <summary>
+    /// True when a completed file with the same SHA-256 still exists on disk and is available.
+    /// When <paramref name="crossDevice"/> is <see langword="false"/>, checks only the currently bound device;
+    /// when <see langword="true"/>, checks all devices in this journal and any included library members.
+    /// </summary>
+    public bool HasCompletedHash(string sha256, string archiveRoot, bool crossDevice = false)
     {
-        if (string.IsNullOrWhiteSpace(sha256) || string.IsNullOrWhiteSpace(deviceId) || !ColumnExists("files", "sha256"))
+        if (string.IsNullOrWhiteSpace(sha256) || !ColumnExists("files", "sha256"))
         {
             return false;
         }
 
-        using SqliteCommand command = CreateCommand(
-            """
-            SELECT dest_path FROM files
-            WHERE device_id = $device AND state = 'done' AND lower(sha256) = lower($sha)
-            LIMIT 8;
-            """);
-        command.Parameters.AddWithValue("$device", deviceId);
-        command.Parameters.AddWithValue("$sha", sha256.Trim().ToLowerInvariant());
-        using SqliteDataReader reader = command.ExecuteReader();
-        while (reader.Read())
+        if (!crossDevice && string.IsNullOrWhiteSpace(deviceId))
         {
-            string? dest = reader.IsDBNull(0) ? null : reader.GetString(0);
-            if (dest is not null && File.Exists(Path.Combine(archiveRoot, dest)))
+            return false;
+        }
+
+        string normalizedSha = sha256.Trim().ToLowerInvariant();
+        bool hasReplicaState = ColumnExists("files", "replica_state");
+        string replicaClause = hasReplicaState ? " AND (replica_state IS NULL OR replica_state = 'Available')" : "";
+        string sql = crossDevice
+            ? $"SELECT dest_path FROM files WHERE state = 'done' AND lower(sha256) = $sha AND dest_path IS NOT NULL{replicaClause} LIMIT 16;"
+            : $"SELECT dest_path FROM files WHERE device_id = $device AND state = 'done' AND lower(sha256) = $sha AND dest_path IS NOT NULL{replicaClause} LIMIT 8;";
+
+        using (SqliteCommand command = CreateCommand(sql))
+        {
+            if (!crossDevice)
             {
-                return true;
+                command.Parameters.AddWithValue("$device", deviceId);
+            }
+            command.Parameters.AddWithValue("$sha", normalizedSha);
+            using SqliteDataReader reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                string? dest = reader.IsDBNull(0) ? null : reader.GetString(0);
+                if (dest is not null && File.Exists(PicHarbor.Core.Storage.ArchivePathResolver.Resolve(archiveRoot, dest)))
+                {
+                    return true;
+                }
+            }
+        }
+
+        if (crossDevice && File.Exists(Path.Combine(archiveRoot, MetadataFolderName, "library.json")))
+        {
+            try
+            {
+                var catalog = new PicHarbor.Core.Storage.LibraryCatalog(archiveRoot);
+                foreach (var media in catalog.ReadMedia())
+                {
+                    if (media.State == PicHarbor.Core.Storage.ReplicaState.Available &&
+                        string.Equals(media.Sha256, normalizedSha, StringComparison.OrdinalIgnoreCase) &&
+                        File.Exists(PicHarbor.Core.Storage.ArchivePathResolver.Resolve(media.Root, media.RelativePath)))
+                    {
+                        return true;
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SqliteException)
+            {
+                // Best-effort cross-member lookup; fall back to local result.
             }
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Finds an existing completed, available file matching <paramref name="sizeBytes"/> and <paramref name="sha256"/>
+    /// across all devices in this journal whose physical copy is still on disk.
+    /// </summary>
+    public PicHarbor.Core.Storage.LibraryMedia? FindCompletedBySizeAndHash(long sizeBytes, string sha256, string archiveRoot)
+    {
+        if (string.IsNullOrWhiteSpace(sha256) || sizeBytes < 0 || !ColumnExists("files", "sha256"))
+        {
+            return null;
+        }
+
+        string normalizedSha = sha256.Trim().ToLowerInvariant();
+        bool hasReplicaState = ColumnExists("files", "replica_state");
+        string replicaClause = hasReplicaState ? " AND (replica_state IS NULL OR replica_state = 'Available')" : "";
+        using SqliteCommand command = CreateCommand(
+            $"SELECT dest_path, copied_at FROM files WHERE state = 'done' AND source_size = $size AND lower(sha256) = $sha AND dest_path IS NOT NULL{replicaClause} LIMIT 16;");
+        command.Parameters.AddWithValue("$size", sizeBytes);
+        command.Parameters.AddWithValue("$sha", normalizedSha);
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            string? dest = reader.IsDBNull(0) ? null : reader.GetString(0);
+            if (string.IsNullOrWhiteSpace(dest)) continue;
+            string fullPath = PicHarbor.Core.Storage.ArchivePathResolver.Resolve(archiveRoot, dest);
+            if (!File.Exists(fullPath)) continue;
+            if (new FileInfo(fullPath).Length != sizeBytes) continue;
+            var identity = GetLibraryIdentity();
+            DateTimeOffset? copiedAt = reader.IsDBNull(1) ? null : ParseIso(reader.GetString(1));
+            return new PicHarbor.Core.Storage.LibraryMedia(
+                normalizedSha,
+                identity.StorageId,
+                archiveRoot,
+                dest,
+                sizeBytes,
+                normalizedSha,
+                PicHarbor.Core.Storage.ReplicaState.Available,
+                copiedAt) { ArchivedAt = copiedAt };
+        }
+
+        return null;
     }
 
     /// <summary>Marks a file <see cref="FileState.Done"/>, recording its destination path and metadata.</summary>
@@ -1070,21 +1262,42 @@ public sealed partial class TransferJournal : IDisposable
 
         bool hasSerial = ColumnExists("devices", "hardware_serial");
         bool hasType = ColumnExists("devices", "device_type");
-        string sql = (hasSerial && hasType)
-            ? "SELECT udid, name, model, last_seen, hardware_serial, device_type FROM devices ORDER BY last_seen DESC;"
-            : "SELECT udid, name, model, last_seen FROM devices ORDER BY last_seen DESC;";
+        bool hasDeviceCode = ColumnExists("devices", "device_code");
+        bool hasIsTemp = ColumnExists("devices", "is_temporary");
+        bool hasLegacyPh = ColumnExists("devices", "legacy_ph_code");
+        bool hasArchiveFolder = ColumnExists("devices", "archive_folder");
+
+        string selectSerial = hasSerial ? "hardware_serial" : "NULL";
+        string selectType = hasType ? "device_type" : "NULL";
+        string selectCode = hasDeviceCode ? "device_code" : "NULL";
+        string selectTemp = hasIsTemp ? "COALESCE(is_temporary, 0)" : "0";
+        string selectLegacyPh = hasLegacyPh ? "legacy_ph_code" : "NULL";
+        string selectFolder = hasArchiveFolder ? "archive_folder" : "NULL";
+
+        string sql = $"SELECT udid, name, model, last_seen, {selectSerial}, {selectType}, {selectCode}, {selectTemp}, {selectLegacyPh}, {selectFolder} FROM devices ORDER BY last_seen DESC;";
 
         using SqliteCommand command = CreateCommand(sql);
         using SqliteDataReader reader = command.ExecuteReader();
         while (reader.Read())
         {
+            string udid = reader.GetString(0);
+            string? deviceCode = reader.IsDBNull(6) ? null : reader.GetString(6);
+            bool isTemp = (!reader.IsDBNull(7) && reader.GetInt64(7) != 0)
+                || Device.DeviceCodeIdentity.IsTemporaryDeviceId(udid);
+            string? legacyPh = reader.IsDBNull(8) ? null : reader.GetString(8);
+            string? archiveFolder = reader.IsDBNull(9) ? null : reader.GetString(9);
+
             rows.Add(new DeviceRecord(
-                reader.GetString(0),
+                udid,
                 reader.IsDBNull(1) ? null : reader.GetString(1),
                 reader.IsDBNull(2) ? null : reader.GetString(2),
                 reader.IsDBNull(3) ? null : ParseIsoOrNull(reader.GetString(3)),
-                (hasSerial && !reader.IsDBNull(4)) ? reader.GetString(4) : null,
-                (hasType && !reader.IsDBNull(5)) ? reader.GetString(5) : null));
+                reader.IsDBNull(4) ? null : reader.GetString(4),
+                reader.IsDBNull(5) ? null : reader.GetString(5),
+                string.IsNullOrWhiteSpace(deviceCode) ? null : deviceCode,
+                isTemp,
+                string.IsNullOrWhiteSpace(legacyPh) ? null : legacyPh,
+                string.IsNullOrWhiteSpace(archiveFolder) ? null : archiveFolder));
         }
 
         return rows;
@@ -3804,13 +4017,21 @@ public sealed record ReorganizeEntry(
 /// <param name="LastSeen">UTC time the device was last seen, or <see langword="null"/> when the column is empty.</param>
 /// <param name="HardwareSerial">Hardware serial number, if known.</param>
 /// <param name="DeviceType">Device type category (iPhone, Android, etc.).</param>
+/// <param name="DeviceCode">Deterministic 6-character device code (v2), if bound or inherited.</param>
+/// <param name="IsTemporary">True when this record is a temporary transfer bucket.</param>
+/// <param name="LegacyPhCode">Legacy PH-code preserved as a historical signal after migration.</param>
+/// <param name="ArchiveFolder">Device archive subfolder name, if recorded.</param>
 public sealed record DeviceRecord(
     string Udid,
     string? Name,
     string? Model,
     DateTimeOffset? LastSeen = null,
     string? HardwareSerial = null,
-    string? DeviceType = null);
+    string? DeviceType = null,
+    string? DeviceCode = null,
+    bool IsTemporary = false,
+    string? LegacyPhCode = null,
+    string? ArchiveFolder = null);
 
 /// <summary>
 /// A recorded backup session grouping files transferred together in a batch (e.g. 100 photos on 2026-10-10).

@@ -523,7 +523,7 @@ public partial class AndroidSyncViewModel : ObservableObject
             string devId = CurrentDeviceId;
             var autofilledMap = journal.GetAndroidManualSelectionsWithAutofilled(devId);
             var manifest = PicHarbor.Core.Search.ArchiveRepository.ReadLibraryManifest(ArchivePath);
-            var dict = PicHarbor.Core.Search.ArchiveRepository.BuildSelectionMap(manifest,ArchivePath);
+            var dict = PicHarbor.Core.Search.ArchiveRepository.BuildSelectionMap(manifest, ArchivePath);
 
             foreach (var (path, isAutofilled) in autofilledMap)
             {
@@ -533,7 +533,7 @@ public partial class AndroidSyncViewModel : ObservableObject
                     ManualSelectedItems.Add(new ManualSelectedItemViewModel
                     {
                         RelativePath = normPath,
-                        FullPath = PicHarbor.Core.Storage.ArchivePathResolver.Resolve(entry.ArchiveRoot ?? ArchivePath,entry.DestPath),
+                        FullPath = PicHarbor.Core.Storage.ArchivePathResolver.Resolve(entry.ArchiveRoot ?? ArchivePath, entry.DestPath),
                         CapturedAt = entry.ExifDateTimeOriginalIso ?? entry.SourceMtimeIso ?? "N/A",
                         SizeBytes = entry.SizeBytes,
                         SizeText = FormatBytes(entry.SizeBytes),
@@ -596,34 +596,12 @@ public partial class AndroidSyncViewModel : ObservableObject
 
     public void LoadFolderTree()
     {
-        SelectionPersist.Flush();
-        SelectionPersist.Invalidate();
-        FolderTree.Clear();
-        if (string.IsNullOrWhiteSpace(ArchivePath) || !Directory.Exists(ArchivePath))
-            return;
-
-        try
+        SelectionPersist.ReloadTree(ArchivePath, FolderTree, () =>
         {
-            using var journal = TransferJournal.OpenReadOnly(ArchivePath);
-            var manifest = PicHarbor.Core.Search.ArchiveRepository.ReadLibraryManifest(ArchivePath);
-            var tree = SubfolderTreeBuilder.Build(manifest.Select(m => m.DestPath));
-            SelectionPersist.RestoreInto(ArchivePath, tree);
-            foreach (var root in tree)
-            {
-                root.OnCheckedChanged = () =>
-                {
-                    OnPropertyChanged(nameof(HasSubfolderFilter));
-                    RecalculateScopeSummary();
-                    SelectionPersist.ScheduleSave();
-                };
-                FolderTree.Add(root);
-            }
             OnPropertyChanged(nameof(HasSubfolderFilter));
-        }
-        catch
-        {
-            SelectionPersist.Invalidate();
-        }
+            RecalculateScopeSummary();
+        });
+        OnPropertyChanged(nameof(HasSubfolderFilter));
     }
 
     public void RecalculateScopeSummary()

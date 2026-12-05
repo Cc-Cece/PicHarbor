@@ -113,6 +113,97 @@ public sealed partial class TransferJournal
         return reader.Read() ? (reader.IsDBNull(0) ? null : reader.GetString(0), Enum.Parse<ReplicaState>(reader.GetString(1))) : (null,ReplicaState.Missing);
     }
 
+    /// <summary>Updates cached pixel dimensions and perceptual dHash for a completed archived file.</summary>
+    public void UpdateMediaFingerprint(string relativeDestPath, int? width, int? height, string? dhash)
+    {
+        if (string.IsNullOrWhiteSpace(relativeDestPath)) return;
+        if (!ColumnExists("files", "width") || !ColumnExists("files", "height") || !ColumnExists("files", "dhash")) return;
+        using var cmd = CreateCommand(
+            """
+            UPDATE files
+            SET width = COALESCE($width, width),
+                height = COALESCE($height, height),
+                dhash = COALESCE($dhash, dhash)
+            WHERE dest_path = $path AND state = 'done';
+            """);
+        cmd.Parameters.AddWithValue("$width", (object?)width ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$height", (object?)height ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$dhash", (object?)dhash ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$path", relativeDestPath);
+        cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>Reads available completed files with metadata and cached perceptual fingerprints for near-duplicate scanning.</summary>
+    public IReadOnlyList<NearDuplicateCandidateRow> ReadNearDuplicateCandidates(string root)
+    {
+        bool hasWidth = ColumnExists("files", "width");
+        bool hasHeight = ColumnExists("files", "height");
+        bool hasDHash = ColumnExists("files", "dhash");
+        bool hasReplicaState = ColumnExists("files", "replica_state");
+        string widthCol = hasWidth ? "f.width" : "NULL";
+        string heightCol = hasHeight ? "f.height" : "NULL";
+        string dhashCol = hasDHash ? "f.dhash" : "NULL";
+        string replicaClause = hasReplicaState ? " AND (f.replica_state IS NULL OR f.replica_state = 'Available')" : "";
+
+        using var cmd = CreateCommand(
+            $"""
+            SELECT f.dest_path, f.source_size, f.sha256, f.exif_datetime_original, f.camera_model,
+                   f.device_id, COALESCE(d.name, f.device_id), f.copied_at, {widthCol}, {heightCol}, {dhashCol}
+            FROM files f
+            LEFT JOIN devices d ON d.udid = f.device_id
+            WHERE f.state = 'done' AND f.dest_path IS NOT NULL{replicaClause};
+            """);
+        using var reader = cmd.ExecuteReader();
+        var list = new List<NearDuplicateCandidateRow>();
+        while (reader.Read())
+        {
+            list.Add(new NearDuplicateCandidateRow(
+                Root: root,
+                RelativePath: reader.GetString(0),
+                SizeBytes: reader.GetInt64(1),
+                Sha256: reader.IsDBNull(2) ? null : reader.GetString(2),
+                TakenAt: reader.IsDBNull(3) ? null : ParseIso(reader.GetString(3)),
+                CameraModel: reader.IsDBNull(4) ? null : reader.GetString(4),
+                DeviceId: reader.IsDBNull(5) ? string.Empty : reader.GetString(5),
+                DeviceName: reader.IsDBNull(6) ? string.Empty : reader.GetString(6),
+                ArchivedAt: reader.IsDBNull(7) ? null : ParseIso(reader.GetString(7)),
+                Width: reader.IsDBNull(8) ? null : reader.GetInt32(8),
+                Height: reader.IsDBNull(9) ? null : reader.GetInt32(9),
+                DHash: reader.IsDBNull(10) ? null : reader.GetString(10)));
+        }
+        return list;
+    }
+
+    /// <summary>Reads the persisted summary of the last near-duplicate scan, if any.</summary>
+    public NearDuplicateScanSummary? GetLastNearDuplicateSummary()
+    {
+        if (!TableExists("settings")) return null;
+        using var cmd = CreateCommand("SELECT value FROM settings WHERE key = 'near_duplicate_last_scan';");
+        if (cmd.ExecuteScalar() is not string json || string.IsNullOrWhiteSpace(json)) return null;
+        try
+        {
+            return System.Text.Json.JsonSerializer.Deserialize<NearDuplicateScanSummary>(json);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Persists the summary of the most recent near-duplicate scan in archive settings.</summary>
+    public void SaveLastNearDuplicateSummary(NearDuplicateScanSummary summary)
+    {
+        ArgumentNullException.ThrowIfNull(summary);
+        string json = System.Text.Json.JsonSerializer.Serialize(summary);
+        using var cmd = CreateCommand(
+            """
+            INSERT INTO settings (key, value) VALUES ('near_duplicate_last_scan', $value)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value;
+            """);
+        cmd.Parameters.AddWithValue("$value", json);
+        cmd.ExecuteNonQuery();
+    }
+
     /// <summary>Updates source attributes after deciding that a file needs copying.</summary>
     public void RefreshSourceMetadata(PicHarbor.Core.Device.RemoteFile file)
     {

@@ -13,7 +13,7 @@
       at run time (decision doc §5.2). The release build is a single-file win-x64
       publish anyway, so baking the RID in here costs nothing.
     -->
-    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">win-x64</RuntimeIdentifier>
     <SelfContained>false</SelfContained>
     <!--
       Portable publish (dotnet publish, self-contained): one compressed exe that runs

@@ -1,0 +1,135 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>PicHarbor.Server</RootNamespace>
+    <ApplicationIcon>..\PicHarbor.Gui\Assets\PicHarbor.ico</ApplicationIcon>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">win-x64</RuntimeIdentifier>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <IncludeAllContentForSelfExtract Condition="'$(PublishSingleFile)' == 'true'">true</IncludeAllContentForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="PicHarbor.Server.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="QRCoder" Version="1.8.0" />
+    <PackageReference Include="StbImageSharp" Version="2.30.16" />
+    <PackageReference Include="StbImageWriteSharp" Version="1.16.7" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PicHarbor.AppServices\PicHarbor.AppServices.csproj" />
+    <ProjectReference Include="..\PicHarbor.Core\PicHarbor.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Update="wwwroot\**\*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <!-- Reuse the existing gallery WebAssets from PicHarbor.Gui without duplicating or modifying them. -->
+    <Content Include="..\PicHarbor.Gui\WebAssets\gallery\**\*">
+      <Link>WebAssets\gallery\%(RecursiveDir)%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+  <!-- Build and bundle the Windows-only WebView2 Google login host on Windows targets without affecting Linux/macOS builds. -->
+  <Target Name="BuildWindowsWebView2LoginHost"
+          AfterTargets="Build"
+          Condition="'$(SkipWebView2LoginHost)' != 'true' and (('$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Windows'))) or $(RuntimeIdentifier.StartsWith('win-')))">
+    <MSBuild Projects="..\PicHarbor.WebView2LoginHost\PicHarbor.WebView2LoginHost.csproj"
+             Targets="Restore"
+             Condition="!Exists('..\PicHarbor.WebView2LoginHost\obj\project.assets.json')" />
+    <MSBuild Projects="..\PicHarbor.WebView2LoginHost\PicHarbor.WebView2LoginHost.csproj"
+             Targets="Build"
+             Properties="Configuration=$(Configuration);Platform=AnyCPU" />
+    <ItemGroup>
+      <_WebView2HostFiles Include="..\PicHarbor.WebView2LoginHost\bin\$(Configuration)\net10.0-windows\win-x64\**\*.*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_WebView2HostFiles)"
+          DestinationFiles="@(_WebView2HostFiles->'$(OutDir)webview2-host\%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+  </Target>
+
+  <!-- Provision (cached) and copy native media libraries (libheif, libde265, ffmpeg) into output native/<rid>/ for local dev runs. -->
+  <Target Name="ProvisionAndCopyNativeDeps"
+          AfterTargets="Build"
+          Condition="'$(SkipNativeDepsCopy)' != 'true'">
+    <PropertyGroup>
+      <_NativeRid Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</_NativeRid>
+      <_NativeRid Condition="'$(_NativeRid)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">win-x64</_NativeRid>
+      <_NativeRid Condition="'$(_NativeRid)' == '' and $([MSBuild]::IsOSPlatform('OSX')) and '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)' == 'Arm64'">osx-arm64</_NativeRid>
+      <_NativeRid Condition="'$(_NativeRid)' == '' and $([MSBuild]::IsOSPlatform('OSX'))">osx-x64</_NativeRid>
+      <_NativeRid Condition="'$(_NativeRid)' == '' and $([MSBuild]::IsOSPlatform('Linux'))">linux-x64</_NativeRid>
+      <_RepoRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..'))</_RepoRoot>
+      <_NativeSrcDir>$(_RepoRoot)\native\$(_NativeRid)</_NativeSrcDir>
+      <_NativeMarker>$(_NativeSrcDir)\.native_deps_verified.json</_NativeMarker>
+      <_PythonCmd Condition="$([MSBuild]::IsOSPlatform('Windows'))">python</_PythonCmd>
+      <_PythonCmd Condition="!$([MSBuild]::IsOSPlatform('Windows'))">python3</_PythonCmd>
+    </PropertyGroup>
+    <Exec Command="$(_PythonCmd) &quot;$(_RepoRoot)\tools\fetch_native_deps.py&quot; --rid $(_NativeRid) --output &quot;$(_RepoRoot)\native&quot;"
+          Condition="'$(_NativeRid)' != '' and '$(SkipNativeDepsFetch)' != 'true' and !Exists('$(_NativeMarker)')"
+          IgnoreExitCode="false" />
+    <ItemGroup Condition="Exists('$(_NativeSrcDir)')">
+      <_NativeDepFiles Include="$(_NativeSrcDir)\**\*.*" Exclude="$(_NativeSrcDir)\.native_deps_verified.json" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_NativeDepFiles)"
+          DestinationFiles="@(_NativeDepFiles->'$(OutDir)native\$(_NativeRid)\%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true"
+          Condition="'@(_NativeDepFiles)' != ''" />
+  </Target>
+
+  <!-- Conditionally bundle any prebuilt headless login helper binaries (Windows/macOS/Linux) into login-helper/. -->
+  <Target Name="CopyLoginHelpers" AfterTargets="Build">
+    <PropertyGroup>
+      <_RepoRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..'))</_RepoRoot>
+    </PropertyGroup>
+    <ItemGroup>
+      <_LoginHelperFiles Include="$(_RepoRoot)\tools\login-helper\windows\dist\picharbor-login-helper.exe"
+                         Condition="Exists('$(_RepoRoot)\tools\login-helper\windows\dist\picharbor-login-helper.exe')" />
+      <_LoginHelperFiles Include="$(_RepoRoot)\tools\login-helper\macos\dist\PicHarborLoginHelper-macos.zip"
+                         Condition="Exists('$(_RepoRoot)\tools\login-helper\macos\dist\PicHarborLoginHelper-macos.zip')" />
+      <_LoginHelperFiles Include="$(_RepoRoot)\tools\login-helper\linux\dist\picharbor-login-helper"
+                         Condition="Exists('$(_RepoRoot)\tools\login-helper\linux\dist\picharbor-login-helper')" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_LoginHelperFiles)"
+          DestinationFolder="$(OutDir)login-helper"
+          SkipUnchangedFiles="true"
+          Condition="'@(_LoginHelperFiles)' != ''" />
+  </Target>
+
+  <ItemGroup Condition="'$(BundleStageDir)' != '' and Exists('$(BundleStageDir)')">
+    <EmbeddedResource Include="$(BundleStageDir)\*.zip"
+                      LogicalName="PicHarbor.Server.Bundles.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <!-- When publishing single-file directly without scripts/publish-server.ps1, auto-pack wwwroot + gallery WebAssets into bundle-wwwroot.zip. -->
+  <Target Name="PackEmbeddedWwwRootBundle"
+          BeforeTargets="AssignTargetPaths"
+          Condition="'$(PublishSingleFile)' == 'true' and !Exists('$(BundleStageDir)\bundle-wwwroot.zip')">
+    <PropertyGroup>
+      <_WwwRootStageDir>$(IntermediateOutputPath)wwwroot-bundle-stage</_WwwRootStageDir>
+      <_WwwRootBundleZip>$(IntermediateOutputPath)bundle-wwwroot.zip</_WwwRootBundleZip>
+    </PropertyGroup>
+    <RemoveDir Directories="$(_WwwRootStageDir)" Condition="Exists('$(_WwwRootStageDir)')" />
+    <ItemGroup>
+      <_WwwRootBundleFiles Include="wwwroot\**\*" />
+      <_GalleryAssetBundleFiles Include="..\PicHarbor.Gui\WebAssets\gallery\**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_WwwRootBundleFiles)"
+          DestinationFiles="@(_WwwRootBundleFiles->'$(_WwwRootStageDir)\%(RecursiveDir)%(Filename)%(Extension)')" />
+    <Copy SourceFiles="@(_GalleryAssetBundleFiles)"
+          DestinationFiles="@(_GalleryAssetBundleFiles->'$(_WwwRootStageDir)\gallery-assets\%(RecursiveDir)%(Filename)%(Extension)')" />
+    <ZipDirectory SourceDirectory="$(_WwwRootStageDir)"
+                  DestinationFile="$(_WwwRootBundleZip)"
+                  Overwrite="true" />
+    <ItemGroup>
+      <EmbeddedResource Include="$(_WwwRootBundleZip)"
+                        LogicalName="PicHarbor.Server.Bundles.bundle-wwwroot.zip" />
+    </ItemGroup>
+  </Target>
+
+</Project>

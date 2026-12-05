@@ -12,7 +12,7 @@
       same way PicHarbor.Cli does. ReadOnlyContractTests finds Core.dll via Assembly.Location (its own
       output dir), so the win-x64 path change is harmless. CI runs tests on windows-latest, so safe.
     -->
-    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">win-x64</RuntimeIdentifier>
   </PropertyGroup>
 
   <ItemGroup>

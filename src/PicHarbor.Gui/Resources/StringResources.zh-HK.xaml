@@ -135,7 +135,39 @@
     <sys:String x:Key="ArchivedMediaCount">已歸檔媒體</sys:String>
     <sys:String x:Key="ArchivedTotalSize">相片庫總大細</sys:String>
     <sys:String x:Key="DiskFreeSpace">磁碟可用空間</sys:String>
-    <sys:String x:Key="CrossDriveReadyHint">跨磁碟機檔案指紋防重，所有檔案均可去重，請放心備份。</sys:String>
+    <sys:String x:Key="CrossDriveReadyHint">跨磁碟機 SHA-256 指紋防重：已納入圖庫的磁碟間，完全相同的檔案會自動識別去重（修改／轉碼後的版本仍會保留）。</sys:String>
+    <sys:String x:Key="StatMediaItems">媒體總數</sys:String>
+    <sys:String x:Key="UnitItem">項</sys:String>
+    <sys:String x:Key="StatStandalonePhotos">相片</sys:String>
+    <sys:String x:Key="StatLivePhotos">實況相片（組）</sys:String>
+    <sys:String x:Key="StatStandaloneVideos">影片</sys:String>
+    <sys:String x:Key="StatScreenshots">截圖</sys:String>
+    <sys:String x:Key="TipStatMediaTotal">媒體總數 = 相片（不含實況靜態圖）+ 實況相片（組）+ 獨立影片（不含實況動態檔）+ 截圖；.AAE 等附屬檔不計入媒體總數。</sys:String>
+    <sys:String x:Key="TipStatFileTotal">檔案總數 = 媒體總數 + 實況動態檔數 + 附屬檔數（如 .AAE）。每組實況相片在磁碟上包含靜態圖與動態檔兩個檔案。</sys:String>
+    <sys:String x:Key="TipStatTotalSize">圖庫內所有已歸檔檔案的磁碟總佔用空間（包含實況動態檔與附屬檔）。</sys:String>
+    <sys:String x:Key="TipStatFreeSpace">目前目標儲存磁碟的剩餘可用空間。</sys:String>
+    <sys:String x:Key="TipStatStandalonePhotos">普通靜態相片數量（HEIC/JPG/RAW 等），不含實況相片的靜態圖部分與截圖。</sys:String>
+    <sys:String x:Key="TipStatLivePhotos">實況相片組數（靜態圖 + 配套動態檔合算為 1 組 / 1 項媒體）。</sys:String>
+    <sys:String x:Key="TipStatStandaloneVideos">獨立影片數量（MOV/MP4 等），不含已配對的實況相片動態檔。</sys:String>
+    <sys:String x:Key="TipStatScreenshots">PNG 螢幕截圖數量。</sys:String>
+    <sys:String x:Key="LibraryCheckInProgress">圖庫自檢中…</sys:String>
+    <sys:String x:Key="SettingsCardNearDuplicate">疑似重複相片清理</sys:String>
+    <sys:String x:Key="NearDupToolDesc">按拍攝時間、像素尺寸、機型召回並以視覺指紋（dHash）精排，自動推薦保留最佳版本；確認移除的檔案會安全移入 30 天回收站，絕不直接刪除。</sys:String>
+    <sys:String x:Key="NearDupNoSummary">尚未執行過疑似重複掃描。</sys:String>
+    <sys:String x:Key="NearDupLastSummary">上次掃描：{0} · 發現 {1} 組 · 可回收約 {2}</sys:String>
+    <sys:String x:Key="BtnNearDupScan">開始掃描</sys:String>
+    <sys:String x:Key="BtnNearDupApplyAll">全部採用推薦</sys:String>
+    <sys:String x:Key="BtnNearDupConfirmGroup">確認移除未選項</sys:String>
+    <sys:String x:Key="NearDupGroupLabel">疑似重複組 {0}</sys:String>
+    <sys:String x:Key="NearDupKeepLabel">保留</sys:String>
+    <sys:String x:Key="NearDupRecycleLabel">移入回收站</sys:String>
+    <sys:String x:Key="NearDupRecommendedBadge">推薦保留</sys:String>
+    <sys:String x:Key="NearDupScanning">正在掃描疑似重複相片與影片…</sys:String>
+    <sys:String x:Key="NearDupScanFound">掃描完成：共發現 {0} 組疑似重複媒體，請核對後移入 30 天回收站。</sys:String>
+    <sys:String x:Key="NearDupScanNone">掃描完成：未發現疑似重複媒體。</sys:String>
+    <sys:String x:Key="NearDupScanCancelled">已取消疑似重複掃描。</sys:String>
+    <sys:String x:Key="NearDupConfirmRecyclePrompt">確定將 {0} 項疑似重複媒體移入 30 天回收站嗎？（30 天內可隨時復原，不會直接刪除）</sys:String>
+    <sys:String x:Key="NearDupRecycledDone">已將 {0} 項移入 30 天回收站（可在回收站復原）。</sys:String>
     <sys:String x:Key="CardStatsOverview">媒體庫統計</sys:String>
     <sys:String x:Key="StatTotalFiles">總檔案數</sys:String>
     <sys:String x:Key="StatTotalSize">儲存總佔用</sys:String>
@@ -429,9 +461,14 @@
     <sys:String x:Key="QualityStorageSaver">壓縮畫質（佔用帳號空間）</sys:String>
     <sys:String x:Key="SettingsLiveStrategyLabel">實況相片上載:</sys:String>
     <sys:String x:Key="SettingsLiveStrategyHint">只影響之後新上載的成對實況相片。已經在雲端的不會重傳。單個動態相片檔案仍按原檔上載。</sys:String>
+    <sys:String x:Key="LiveStrategyAutomatic">自動（推薦）</sys:String>
     <sys:String x:Key="LiveStrategyMotion">動態相片封裝</sys:String>
     <sys:String x:Key="LiveStrategyApplePair">原始相片配對</sys:String>
     <sys:String x:Key="LiveStrategyAppleReconcile">原始相片配對（分步上載）</sys:String>
+    <sys:String x:Key="LiveWarnPairIncomplete">配對唔完整（已按普通檔案上載）</sys:String>
+    <sys:String x:Key="LiveWarnPairAmbiguous">配對存在歧義（已保守分開上載）</sys:String>
+    <sys:String x:Key="LiveWarnMotionUnknown">動態相片結構無法確認（已按普通檔案上載）</sys:String>
+    <sys:String x:Key="LiveWarnMixedRepresentations">存在混合實況版本（已保守分開上載）</sys:String>
     <sys:String x:Key="HeroReceiveWireless">從手機無線接收</sys:String>
     <sys:String x:Key="WirelessWindowTitle">無線接收</sys:String>
     <sys:String x:Key="WirelessWindowIntro">讓手機和這部電腦連接同一個 Wi-Fi，然後用 PicHarbor 掃碼。現有的數據線和 FTP 備份仍然可用。</sys:String>
@@ -1203,4 +1240,26 @@ https://accounts.google.com/EmbeddedSetup</sys:String>
     <sys:String x:Key="PairNoDevices">尚無配對裝置。按「連線資訊」，用手機掃描二維碼配對。</sys:String>
     <sys:String x:Key="PairArchiveMissing">請先在設定中配置歸檔目錄</sys:String>
     <sys:String x:Key="PairPhoneScope">本次採用手機選擇，不疊加電腦範圍。</sys:String>
+    <!-- Device Identity v2 / Legacy Update & iPhone Silent Inheritance -->
+    <sys:String x:Key="BadgeNeedsUpdate">需要更新</sys:String>
+    <sys:String x:Key="BadgeTemporaryDevice">臨時裝置</sys:String>
+    <sys:String x:Key="HintDeviceCodeNeedsUpdate">舊格式識別碼，請更新為 6 位裝置碼</sys:String>
+    <sys:String x:Key="HintIPhoneAutoInherit">下次 USB 連線時自動更新</sys:String>
+    <sys:String x:Key="BtnUpdateNow">立即更新</sys:String>
+    <sys:String x:Key="BtnUseTempTransfer">暫用臨時裝置傳輸</sys:String>
+    <sys:String x:Key="DeviceIdentityLegacyUpdatePrompt">此裝置仍使用舊格式識別碼，無法繼續按舊格式傳輸。請「立即更新」綁定 6 位新裝置碼，或選擇「暫用臨時裝置傳輸」。</sys:String>
+    <sys:String x:Key="PairModelLabel">裝置型號：</sys:String>
+    <sys:String x:Key="PairPhoneLabel">手機號碼：</sys:String>
+    <sys:String x:Key="PairPhonePlaceholder">輸入本機常用手機號碼（僅用於本地派生 6 位裝置碼）</sys:String>
+    <sys:String x:Key="PairPhoneHint">手機號碼只會在本地參與單向雜湊派生 6 位裝置碼，唔會明文儲存或上傳。</sys:String>
+    <sys:String x:Key="PairSameModelWarning">此型號已綁定過其他裝置，請確認有冇入錯手機號碼；如確屬另一部同型號裝置，請剔選下方確認後重試。</sys:String>
+    <sys:String x:Key="PairSameModelConfirm">確認此為新一部同型號裝置，允許建立新綁定</sys:String>
+    <sys:String x:Key="PairBindAndWrite">綁定並寫入</sys:String>
+    <sys:String x:Key="CatPhotos">相片</sys:String>
+    <sys:String x:Key="CatLivePhotos">原況相片</sys:String>
+    <sys:String x:Key="CatWatchFolder">檢查目錄</sys:String>
+    <sys:String x:Key="DeviceIdentityConfirmUpdateTitle">確認更新裝置唯一碼</sys:String>
+    <sys:String x:Key="FmtDeviceIdentityConfirmUpdateBody">即將更新裝置唯一碼，請確認以下資訊無誤：&#10;&#10;裝置型號：{0}&#10;手機號碼後四位：****{1}&#10;新 6 位裝置碼：{2}&#10;&#10;確認寫入並合併歷史記錄嗎？</sys:String>
+    <sys:String x:Key="BtnConfirmWriteCode">確認寫入</sys:String>
+
 </ResourceDictionary>

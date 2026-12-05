@@ -1,0 +1,729 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>PicHarbor</title>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("picharbor-theme");
+        if (saved === "light" || saved === "dark") {
+          document.documentElement.setAttribute("data-theme", saved);
+        }
+      } catch (_) {}
+    })();
+  </script>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <meta name="theme-color" content="#2563eb" />
+  <link rel="apple-touch-icon" href="/icons/pwa-192.png" />
+  <link rel="stylesheet" href="/app.css" />
+  <link rel="stylesheet" href="/mobile.css" />
+</head>
+<body>
+  <!-- AUTH / FIRST-RUN SETUP OVERLAY -->
+  <div class="login-overlay hidden" id="loginOverlay">
+    <form class="login-card" id="loginForm">
+      <div class="login-head login-head-row">
+        <span data-i18n="LoginTitle"></span>
+        <div class="login-lang-group">
+          <button type="button" class="login-lang-btn" data-login-lang="zh-CN">简</button>
+          <button type="button" class="login-lang-btn" data-login-lang="en-US">EN</button>
+          <button type="button" class="login-lang-btn" data-login-lang="zh-HK">繁</button>
+        </div>
+      </div>
+      <div class="login-body">
+        <div class="field-group">
+          <label for="loginPassword" data-i18n="LoginPassword"></label>
+          <div class="pwd-wrap">
+            <input id="loginPassword" type="password" class="field-input" autocomplete="current-password" required />
+            <button type="button" class="pwd-toggle" data-pwd-target="loginPassword" aria-label="Show password"></button>
+          </div>
+        </div>
+        <div class="login-error" id="loginError"></div>
+        <button type="submit" class="tool-btn primary full-width" data-i18n="LoginSubmit"></button>
+      </div>
+    </form>
+
+    <form class="login-card hidden" id="setupForm">
+      <div class="login-head login-head-row">
+        <span data-i18n="SetupTitle"></span>
+        <div class="login-lang-group">
+          <button type="button" class="login-lang-btn" data-login-lang="zh-CN">简</button>
+          <button type="button" class="login-lang-btn" data-login-lang="en-US">EN</button>
+          <button type="button" class="login-lang-btn" data-login-lang="zh-HK">繁</button>
+        </div>
+      </div>
+      <div class="login-body">
+        <div class="field-group">
+          <label for="setupPassword" data-i18n="LoginPassword"></label>
+          <div class="pwd-wrap">
+            <input id="setupPassword" type="password" class="field-input" autocomplete="new-password" minlength="8" required />
+            <button type="button" class="pwd-toggle" data-pwd-target="setupPassword" aria-label="Show password"></button>
+          </div>
+        </div>
+        <div class="field-group">
+          <label for="setupPasswordConfirm" data-i18n="AppLockLabelConfirmPassword"></label>
+          <div class="pwd-wrap">
+            <input id="setupPasswordConfirm" type="password" class="field-input" autocomplete="new-password" minlength="8" required />
+            <button type="button" class="pwd-toggle" data-pwd-target="setupPasswordConfirm" aria-label="Show password"></button>
+          </div>
+        </div>
+        <div class="login-error" id="setupError"></div>
+        <button type="submit" class="tool-btn primary full-width" data-i18n="SetupSubmit"></button>
+      </div>
+    </form>
+  </div>
+
+  <!-- SETUP WIZARD OVERLAY (First-Run & Re-Run) -->
+  <div class="login-overlay hidden" id="setupWizardOverlay" role="dialog" aria-modal="true">
+    <div class="wizard-card" id="setupWizardCard"></div>
+  </div>
+
+  <!-- SERVER STOPPED OVERLAY -->
+  <div class="login-overlay hidden" id="serverStoppedOverlay" role="alertdialog" aria-modal="true">
+    <div class="login-card">
+      <div class="login-head" id="serverStoppedTitle" data-i18n="ServerStoppedTitle"></div>
+      <div class="login-body">
+        <div class="muted" id="serverStoppedBody" data-i18n="ServerStoppedBody"></div>
+        <button type="button" class="tool-btn primary full-width" id="serverStoppedReloadBtn" data-i18n="ServerStoppedReload"></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOP BAR -->
+  <header class="titlebar">
+    <div class="tb-left">
+      <button type="button" class="tb-ctrl sidebar-toggle-btn" id="sidebarToggleBtn" aria-label="Menu">☰</button>
+      <div class="tb-logo" aria-hidden="true">
+        <img class="tb-logo-img" src="/icons/pwa-192.png" alt="" />
+      </div>
+      <span class="tb-title" data-i18n="AppTitle"></span>
+      <button type="button" class="tb-ctrl tb-ctrl-icon mobile-back-btn hidden" id="mobileBackBtn" aria-label="Back"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-chevron-l"></use></svg></button>
+      <span class="mobile-page-title" id="mobilePageTitle"></span>
+    </div>
+
+    <nav class="tb-tabs" aria-label="Primary">
+      <button type="button" class="nav-tab" data-tab="backup"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-launch"></use></svg><span data-i18n="TabBackup"></span></button>
+      <button type="button" class="nav-tab" data-tab="gallery"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-gallery"></use></svg><span data-i18n="TabGallery"></span></button>
+      <button type="button" class="nav-tab" data-tab="sync"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-cloud"></use></svg><span data-i18n="TabSync"></span></button>
+      <button type="button" class="nav-tab" data-tab="settings"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-settings"></use></svg><span data-i18n="TabSettings"></span></button>
+    </nav>
+
+    <div class="tb-right">
+      <button type="button" class="tb-ctrl tb-ctrl-icon" id="langToggleBtn" data-i18n-title="LanguageToggle" aria-label="Language"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-tb-lang"></use></svg></button>
+      <button type="button" class="tb-ctrl tb-ctrl-icon" id="themeToggleBtn" data-i18n-title="ThemeToggle" aria-label="Theme"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-tb-theme-system"></use></svg></button>
+      <button type="button" class="tb-ctrl tb-ctrl-icon" id="restartServerBtn" data-i18n-title="ServerBtnRestart" aria-label="Restart Server"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-restart"></use></svg></button>
+      <button type="button" class="tb-ctrl tb-ctrl-icon tb-ctrl-danger" id="stopServerBtn" data-i18n-title="ServerBtnStop" aria-label="Stop Server"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-power"></use></svg></button>
+      <button type="button" class="tb-ctrl tb-ctrl-icon tb-ctrl-danger" id="logoutBtn" data-i18n-title="SignOut" aria-label="Sign Out"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-logout"></use></svg></button>
+      <button type="button" class="tb-ctrl tb-ctrl-icon hidden" id="vaultLockBtn" data-i18n-title="AppLockBtnLockNow" aria-label="Lock"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-tb-lock"></use></svg></button>
+    </div>
+    <div class="tb-mobile-right" id="mobileTopActions">
+      <button type="button" class="tb-ctrl tb-ctrl-icon" id="mobileTaskBtn" data-i18n-title="TaskCenterTitle" aria-label="Tasks">
+        <svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-list"></use></svg>
+        <span class="mobile-task-badge hidden" id="mobileTaskBadge">0</span>
+      </button>
+      <button type="button" class="tb-ctrl tb-ctrl-icon" id="mobileMoreBtn" data-i18n-title="MobileMoreActions" aria-label="More">⋯</button>
+    </div>
+  </header>
+
+  <!-- MOBILE SLIDE-OUT DRAWER (<=768px) -->
+  <div class="mobile-drawer-backdrop hidden" id="mobileDrawerBackdrop"></div>
+  <aside class="mobile-drawer hidden" id="mobileNavDrawer" aria-label="Mobile Navigation"></aside>
+
+  <!-- 4 PERMANENTLY MOUNTED PRIMARY SCREENS -->
+  <main class="shell-main">
+    <!-- TAB 0: BACKUP (260px Hero left + canvas right) -->
+    <section class="screen two-col hero-layout hidden" id="screen-backup" data-screen="backup">
+      <aside class="sidebar hero-pane" id="backupHeroPane">
+        <div class="seg-group">
+          <button type="button" class="seg-btn active" data-device-mode="iphone"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-phone"></use></svg><span data-i18n="DeviceIPhone"></span></button>
+          <button type="button" class="seg-btn" data-device-mode="android"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-android"></use></svg><span data-i18n="BackupFtp"></span></button>
+          <button type="button" class="seg-btn" data-device-mode="pairing"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-pairing"></use></svg><span data-i18n="PairingTab"></span></button>
+        </div>
+        <div class="pane-slot" id="backupHeroSlot"></div>
+      </aside>
+      <div class="canvas-pane" id="backupCanvas"></div>
+    </section>
+
+    <!-- TAB 1: GALLERY (204px sidebar left + gallery stage right) -->
+    <section class="screen two-col hidden" id="screen-gallery" data-screen="gallery">
+      <aside class="sidebar" id="gallerySidebar"></aside>
+      <div class="canvas-pane flush" id="galleryCanvas"></div>
+    </section>
+
+    <!-- TAB 2: CLOUD SYNC & RESTORE (204px sub-nav left + canvas right) -->
+    <section class="screen two-col hidden" id="screen-sync" data-screen="sync">
+      <aside class="sidebar" id="syncSidebar">
+        <div class="side-head" data-i18n="SyncEngineHeader"></div>
+        <button type="button" class="side-item active" data-sync-sub="google"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-cloud"></use></svg><span data-i18n="NavGooglePhotosPill"></span></button>
+        <button type="button" class="side-item" data-sync-sub="iphone"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-phone"></use></svg><span data-i18n="NavIPhoneSyncPill"></span></button>
+        <button type="button" class="side-item" data-sync-sub="android"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-android"></use></svg><span data-i18n="NavAndroidSyncPill"></span></button>
+      </aside>
+      <div class="mobile-sub-bar" id="mobileSyncSubBar">
+        <button type="button" class="mobile-pill active" data-mobile-sync-sub="google" data-i18n="NavGooglePhotosPill"></button>
+        <button type="button" class="mobile-pill" data-mobile-sync-sub="iphone" data-i18n="NavIPhoneSyncPill"></button>
+        <button type="button" class="mobile-pill" data-mobile-sync-sub="android" data-i18n="NavAndroidSyncPill"></button>
+      </div>
+      <div class="canvas-pane" id="syncCanvas"></div>
+    </section>
+
+    <!-- TAB 3: SETTINGS (204px sub-nav left + 5 sub-pages right) -->
+    <section class="screen two-col hidden" id="screen-settings" data-screen="settings">
+      <aside class="sidebar" id="settingsSidebar">
+        <div class="side-head" data-i18n="SettingsSystemHeader"></div>
+        <button type="button" class="side-item active" data-settings-sub="backup"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-storage"></use></svg><span data-i18n="TabBackup"></span></button>
+        <button type="button" class="side-item" data-settings-sub="gallery"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-gallery"></use></svg><span data-i18n="SettingsNavGallery"></span></button>
+        <button type="button" class="side-item" data-settings-sub="sync"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-cloud"></use></svg><span data-i18n="TabSync"></span></button>
+        <button type="button" class="side-item" data-settings-sub="tools"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-setup"></use></svg><span data-i18n="SettingsNavTools"></span></button>
+        <button type="button" class="side-item" data-settings-sub="security"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-lock"></use></svg><span data-i18n="SettingsNavSecurity"></span></button>
+        <button type="button" class="side-item" data-settings-sub="server"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-cloud"></use></svg><span data-i18n="SettingsNavServer"></span></button>
+        <button type="button" class="side-item" data-settings-sub="other"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-settings"></use></svg><span data-i18n="SettingsNavOther"></span></button>
+        <button type="button" class="side-item" data-settings-sub="more"><svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-setup"></use></svg><span data-i18n="SettingsNavMore"></span></button>
+      </aside>
+
+      <div class="mobile-settings-menu" id="mobileSettingsMenu"></div>
+      <div class="canvas-pane">
+        <!-- SETTINGS 0: BACKUP -->
+        <div class="settings-section" id="settings-sec-backup">
+          <div class="card">
+            <div class="card-head" data-i18n="WirelessCardTitle"></div>
+            <div class="card-body stack">
+              <label class="check-row">
+                <input type="checkbox" id="prefWirelessReceiveEnabled" />
+                <span data-i18n="WirelessEnabledLabel"></span>
+              </label>
+              <div class="muted small" data-i18n="WirelessEnabledHint"></div>
+              <span class="inline-status hidden" id="settingsWirelessStatus"></span>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head card-head-row">
+              <span data-i18n="SettingsCardBackupLocation"></span>
+              <button type="button" class="tool-btn hidden" id="settingsOpenPrimaryRootBtn" data-i18n="SettingsBtnOpenFolder"></button>
+            </div>
+            <div class="card-body stack">
+              <div class="inline-status hidden" id="settingsCrossDriveSummary"></div>
+              <div class="table-wrap" id="settingsRootsTableWrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th data-i18n="ColRootName"></th>
+                      <th data-i18n="PropPath"></th>
+                      <th class="num" data-i18n="FieldFreeSpace"></th>
+                      <th data-i18n="ColDetailStatus"></th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody id="settingsRootsBody"></tbody>
+                </table>
+              </div>
+              <div class="mobile-roots-cards" id="settingsRootsCards"></div>
+
+              <form class="inline-form" id="addRootForm">
+                <input id="addRootPath" type="text" class="field-input mono grow" data-i18n-placeholder="FieldRootPath" required />
+                <button type="button" class="tool-btn hidden" id="addRootBrowseBtn" data-i18n="BtnBrowseDir"></button>
+                <input id="addRootName" type="text" class="field-input" data-i18n-placeholder="FieldRootNameOptional" />
+                <button type="submit" class="tool-btn primary" id="addRootBtn" data-i18n="BtnAddRoot"></button>
+              </form>
+              <div class="inline-status hidden" id="settingsRootsStatus"></div>
+              <div class="inline-form">
+                <input id="settingsIncludeLibraryPath" type="text" class="field-input mono grow" data-i18n-placeholder="FieldIncludeLibraryPath" />
+                <button type="button" class="tool-btn hidden" id="settingsIncludeLibraryBrowseBtn" data-i18n="BtnBrowseDir"></button>
+                <button type="button" class="tool-btn" id="settingsIncludeLibraryBtn" data-i18n="LibraryIncludeButton"></button>
+              </div>
+              <div class="inline-status hidden" id="settingsIncludeLibraryStatus"></div>
+            </div>
+          </div>
+
+          <details class="pcl-expander">
+            <summary><span data-i18n="SettingsAdvancedTitle"></span><span class="muted small" style="margin-left:8px;font-weight:400;" data-i18n="SettingsAdvancedHint"></span><svg class="pcl-icon sm pcl-chevron" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-chevron-down"></use></svg></summary>
+            <div class="expander-body stack">
+              <div class="card">
+                <div class="card-head" data-i18n="WirelessIphoneCard"></div>
+                <div class="card-body stack">
+                  <div class="muted small" data-i18n="WirelessWriteHint"></div>
+                  <div class="action-row">
+                    <button type="button" class="tool-btn" id="settingsWriteIphoneIdentityBtn" data-i18n="WirelessWriteIphone"></button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-head" data-i18n="SettingsCardBackupSafety"></div>
+                <div class="card-body stack">
+                  <label class="check-row">
+                    <input type="checkbox" id="prefRebackupDeleted" />
+                    <span data-i18n="RebackupDeletedOption"></span>
+                  </label>
+
+                  <div class="radio-stack">
+                    <label class="check-row">
+                      <input type="radio" name="prefVerificationMode" value="fast" />
+                      <span data-i18n="FastBackupOption"></span>
+                    </label>
+                    <label class="check-row">
+                      <input type="radio" name="prefVerificationMode" value="normal" />
+                      <span data-i18n="NormalBackupOption"></span>
+                    </label>
+                    <label class="check-row">
+                      <input type="radio" name="prefVerificationMode" value="strict" />
+                      <span data-i18n="StrictBackupOption"></span>
+                    </label>
+                  </div>
+                  <div class="inline-status hidden" id="settingsBackupPrefStatus"></div>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-head" data-i18n="SettingsCardSubdirConfig"></div>
+                <div class="card-body stack">
+                  <label class="check-row">
+                    <input type="checkbox" id="prefGroupByDevice" />
+                    <span data-i18n="SettingsSubdirDeviceOption"></span>
+                  </label>
+
+                  <div class="form-row">
+                    <label for="prefOrganizeScheme" data-i18n="SettingsLabelOrganizeFormat"></label>
+                    <select id="prefOrganizeScheme" class="field-select">
+                      <option value="month">month (YYYY-MM)</option>
+                      <option value="year-month">year-month (YYYY/YYYY-MM)</option>
+                      <option value="year">year (YYYY)</option>
+                      <option value="day">day (YYYY-MM-DD)</option>
+                      <option value="flat" data-i18n="SchemeFlatFolder"></option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </details>
+        </div>
+
+        <!-- SETTINGS 1: GALLERY & SELECTION -->
+        <div class="settings-section hidden" id="settings-sec-gallery">
+          <div class="card">
+            <div class="card-head card-head-row">
+              <span data-i18n="SettingsCardCodecs"></span>
+              <button type="button" class="tool-btn" id="settingsCodecRecheckBtn" data-i18n="BtnRecheckCodecs"></button>
+            </div>
+            <div class="card-body stack">
+              <table class="kv-table">
+                <tr><th>HEIC / libheif</th><td class="mono" id="settingsCodecHeifStatus">—</td></tr>
+                <tr><th>Video / ffmpeg</th><td class="mono" id="settingsCodecFfmpegStatus">—</td></tr>
+              </table>
+            </div>
+          </div>
+
+          <details class="pcl-expander">
+            <summary><span data-i18n="SettingsAdvancedTitle"></span><span class="muted small" style="margin-left:8px;font-weight:400;" data-i18n="SettingsAdvancedHint"></span><svg class="pcl-icon sm pcl-chevron" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-chevron-down"></use></svg></summary>
+            <div class="expander-body stack">
+              <div class="card">
+                <div class="card-head" data-i18n="SettingsCardSmartBinding"></div>
+                <div class="card-body stack">
+                  <label class="check-row">
+                    <input type="checkbox" id="prefAutoCompleteLivePair" />
+                    <span data-i18n="SettingsLivePhotoPairOption"></span>
+                  </label>
+                  <label class="check-row">
+                    <input type="checkbox" id="prefAutoCompleteAaeSidecar" />
+                    <span data-i18n="SettingsAaeOption"></span>
+                  </label>
+                  <label class="check-row">
+                    <input type="checkbox" id="prefAutoCompleteRawJpg" />
+                    <span data-i18n="SettingsRawJpgOption"></span>
+                  </label>
+                  <div class="inline-status hidden" id="settingsGalleryPrefStatus"></div>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-head" data-i18n="SettingsCardTimeCalibration"></div>
+                <div class="card-body stack">
+                  <div class="muted small" data-i18n="SettingsTimeCalibrationHint"></div>
+                  <label class="check-row">
+                    <input type="checkbox" id="prefSyncExifMtime" />
+                    <span data-i18n="SettingsSyncLastWriteOption"></span>
+                  </label>
+                  <label class="check-row">
+                    <input type="checkbox" id="prefSyncExifCtime" />
+                    <span data-i18n="SettingsSyncCreationOption"></span>
+                  </label>
+                </div>
+              </div>
+            </div>
+          </details>
+        </div>
+
+        <!-- SETTINGS 2: CLOUD SYNC & RESTORE -->
+        <div class="settings-section hidden" id="settings-sec-sync">
+          <div class="card">
+            <div class="card-head" data-i18n="SettingsCardProxy"></div>
+            <div class="card-body stack">
+              <div class="muted small" data-i18n="SettingsCardProxyDesc"></div>
+              <form class="inline-form" id="settingsProxyForm">
+                <label for="prefGoogleProxy" data-i18n="SettingsProxyLabel"></label>
+                <input id="prefGoogleProxy" type="text" class="field-input mono grow" placeholder="socks5://127.0.0.1:7890" />
+                <button type="submit" class="tool-btn primary" id="prefProxyTestBtn" data-i18n="BtnTestSaveProxy"></button>
+              </form>
+              <div class="inline-status hidden" id="settingsProxyStatus"></div>
+            </div>
+          </div>
+
+          <details class="pcl-expander">
+            <summary><span data-i18n="SettingsAdvancedTitle"></span><span class="muted small" style="margin-left:8px;font-weight:400;" data-i18n="SettingsAdvancedHint"></span><svg class="pcl-icon sm pcl-chevron" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-chevron-down"></use></svg></summary>
+            <div class="expander-body stack">
+              <div class="card">
+                <div class="card-head" data-i18n="SettingsCardGooglePhotosParams"></div>
+                <div class="card-body stack">
+                  <div class="form-row">
+                    <label for="prefGpQuality" data-i18n="SettingsQualityQuotaLabel"></label>
+                    <select id="prefGpQuality" class="field-select">
+                      <option value="unlimited" data-i18n="QualityOriginalUnlimited"></option>
+                      <option value="original" data-i18n="QualityOriginalWithQuota"></option>
+                      <option value="storageSaver" data-i18n="QualityStorageSaver"></option>
+                    </select>
+                  </div>
+
+                  <div class="form-row">
+                    <label for="prefGpLiveStrategy" data-i18n="SettingsLiveStrategyLabel"></label>
+                    <select id="prefGpLiveStrategy" class="field-select">
+                      <option value="automatic" data-i18n="LiveStrategyAutomatic"></option>
+                      <option value="motion" data-i18n="LiveStrategyMotion"></option>
+                      <option value="applePair" data-i18n="LiveStrategyApplePair"></option>
+                      <option value="appleReconcile" data-i18n="LiveStrategyAppleReconcile"></option>
+                    </select>
+                  </div>
+                  <div class="muted small" data-i18n="SettingsLiveStrategyHint"></div>
+
+                  <label class="check-row">
+                    <input type="checkbox" id="prefGpSkipExisting" />
+                    <span data-i18n="SettingsSkipExistingFilenamesOption"></span>
+                  </label>
+
+                  <div class="range-row">
+                    <label for="prefGpThreads" data-i18n="SettingsConcurrentThreadsLabel"></label>
+                    <input id="prefGpThreads" type="range" min="1" max="6" step="1" />
+                    <span class="range-val" id="prefGpThreadsVal"></span>
+                  </div>
+
+                  <div class="range-row">
+                    <label for="prefGpTimeout" data-i18n="SettingsRequestTimeoutLabel"></label>
+                    <input id="prefGpTimeout" type="range" min="30" max="120" step="5" />
+                    <span class="range-val" id="prefGpTimeoutVal"></span>
+                  </div>
+
+                  <div class="range-row">
+                    <label for="prefGpRetry" data-i18n="SettingsAutoRetryLabel"></label>
+                    <input id="prefGpRetry" type="range" min="1" max="5" step="1" />
+                    <span class="range-val" id="prefGpRetryVal"></span>
+                  </div>
+
+                  <div class="inline-status hidden" id="settingsGpPrefStatus"></div>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-head" data-i18n="SettingsCardTimeoutSleep"></div>
+                <div class="card-body stack">
+                  <div class="range-row">
+                    <label for="prefReadTimeout" data-i18n="SettingsDeviceTimeoutLabel"></label>
+                    <input id="prefReadTimeout" type="range" min="10" max="120" step="5" />
+                    <span class="range-val" id="prefReadTimeoutVal"></span>
+                  </div>
+                  <label class="check-row">
+                    <input type="checkbox" id="prefPreventSleep" />
+                    <span data-i18n="SettingsPreventSleepOption"></span>
+                  </label>
+                </div>
+              </div>
+            </div>
+          </details>
+        </div>
+
+        <!-- SETTINGS 3: BUILT-IN TOOLS -->
+        <div class="settings-section hidden" id="settings-sec-tools">
+          <div class="card">
+            <div class="card-head" data-i18n="SettingsCardToolReorganize"></div>
+            <div class="card-body stack">
+              <div class="muted small" data-i18n="SettingsReorgToolDesc"></div>
+              <div class="form-row">
+                <span class="row-label" data-i18n="SettingsCurrentSchemeLabel"></span>
+                <span class="mono" id="toolReorgCurrentScheme">—</span>
+              </div>
+              <div class="inline-form">
+                <select id="toolReorgScheme" class="field-select">
+                  <option value="month">month (YYYY-MM)</option>
+                  <option value="year-month">year-month (YYYY/YYYY-MM)</option>
+                  <option value="year">year (YYYY)</option>
+                  <option value="day">day (YYYY-MM-DD)</option>
+                  <option value="flat" data-i18n="SchemeFlatFolder"></option>
+                </select>
+                <button type="button" class="tool-btn" id="toolReorgPreviewBtn" data-i18n="SettingsBtnDryRun"></button>
+                <button type="button" class="tool-btn primary" id="toolReorgExecuteBtn" data-i18n="SettingsBtnExecuteReorg"></button>
+              </div>
+              <div class="inline-status hidden" id="toolReorgStatus"></div>
+              <div class="table-wrap reorg-scroll-box" id="toolReorgPreviewWrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th data-i18n="ReorgColOriginalPath"></th>
+                      <th data-i18n="ReorgColTargetPath"></th>
+                    </tr>
+                  </thead>
+                  <tbody id="toolReorgPreviewBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head card-head-row">
+              <span data-i18n="SettingsCardLibraryMaintenance"></span>
+              <button type="button" class="tool-btn primary" id="toolLibraryCheckBtn" data-i18n="LibraryCheckButton"></button>
+            </div>
+            <div class="card-body stack">
+              <div class="inline-status hidden" id="toolMaintStatus"></div>
+              <div class="recycled-scroll-box" id="toolRecycledList"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head card-head-row">
+              <span data-i18n="SettingsCardNearDuplicate"></span>
+              <div class="action-row">
+                <button type="button" class="tool-btn primary" id="toolNearDupScanBtn" data-i18n="BtnNearDupScan"></button>
+                <button type="button" class="tool-btn hidden" id="toolNearDupApplyAllBtn" data-i18n="BtnNearDupApplyAll"></button>
+              </div>
+            </div>
+            <div class="card-body stack">
+              <div class="muted small" data-i18n="NearDupToolDesc"></div>
+              <div class="muted small" id="toolNearDupSummary"></div>
+              <div class="inline-status hidden" id="toolNearDupStatus"></div>
+              <div class="near-dup-groups stack" id="toolNearDupGroups"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head" data-i18n="SettingsCardToolExifSync"></div>
+            <div class="card-body stack">
+              <div class="muted small" data-i18n="SettingsExifToolDesc"></div>
+              <label class="check-row">
+                <input type="checkbox" id="toolExifSyncMtime" checked />
+                <span data-i18n="SettingsExifSyncModifyTime"></span>
+              </label>
+              <label class="check-row">
+                <input type="checkbox" id="toolExifSyncCtime" />
+                <span data-i18n="SettingsExifSyncCreateTime"></span>
+              </label>
+              <div class="muted small" data-i18n="SettingsExifToolSafetyNotice"></div>
+              <div class="action-row">
+                <button type="button" class="tool-btn primary" id="toolExifSyncBtn" data-i18n="SettingsBtnStartExifSync"></button>
+              </div>
+              <div class="inline-status hidden" id="toolExifSyncStatus"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head card-head-row">
+              <span data-i18n="SettingsCardToolDb"></span>
+              <button type="button" class="tool-btn" id="toolDbMetricsRefreshBtn" data-i18n="PairRefresh"></button>
+            </div>
+            <div class="card-body stack">
+              <div class="muted small" data-i18n="SettingsDbToolDesc"></div>
+              <table class="kv-table">
+                <tr><th data-i18n="SettingsDbPhysicalSize"></th><td class="mono" id="toolDbSize">—</td></tr>
+                <tr><th data-i18n="FieldWalSize"></th><td class="mono" id="toolDbWal">—</td></tr>
+                <tr><th data-i18n="FieldCoreFiles"></th><td class="mono" id="toolDbCore">—</td></tr>
+                <tr><th data-i18n="FieldHistoryRecords"></th><td class="mono" id="toolDbHistory">—</td></tr>
+                <tr><th data-i18n="FieldBackupSessions"></th><td class="mono" id="toolDbSessions">—</td></tr>
+              </table>
+              <div class="stack" style="gap:6px;padding-top:4px;">
+                <div style="font-weight:600;font-size:13px;" data-i18n="SettingsDbAuditPruneTitle"></div>
+                <div class="muted small" data-i18n="SettingsDbAuditPruneDesc"></div>
+                <div class="inline-form">
+                  <label for="toolDbPruneDays" class="small" data-i18n="SettingsDbRetentionPolicy"></label>
+                  <select id="toolDbPruneDays" class="field-select">
+                    <option value="-1" selected data-i18n="RetentionKeepAll"></option>
+                    <option value="30" data-i18n="RetentionPrune30Days"></option>
+                    <option value="90" data-i18n="RetentionPrune90Days"></option>
+                    <option value="180" data-i18n="RetentionPrune180Days"></option>
+                    <option value="365" data-i18n="DbPruneDays365"></option>
+                    <option value="0" data-i18n="RetentionPruneAll"></option>
+                  </select>
+                  <button type="button" class="tool-btn" id="toolDbPruneBtn" data-i18n="SettingsBtnPruneAuditNow"></button>
+                </div>
+              </div>
+              <div class="stack" style="gap:6px;padding-top:4px;">
+                <div style="font-weight:600;font-size:13px;" data-i18n="SettingsDbRepairTitle"></div>
+                <div class="muted small" data-i18n="SettingsDbRepairDesc"></div>
+                <div class="muted small" data-i18n="SettingsDbRepairNotice"></div>
+                <div class="action-row">
+                  <button type="button" class="tool-btn" id="toolDbRepairBtn" data-i18n="SettingsBtnStartRepairNow"></button>
+                  <button type="button" class="tool-btn" id="toolReclaimWriterBtn" data-i18n="LibraryReclaimWriter"></button>
+                </div>
+              </div>
+              <div class="inline-status hidden" id="toolDbStatus"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head card-head-row">
+              <span data-i18n="SettingsCardToolSyncFolderTitle"></span>
+              <button type="button" class="tool-btn" id="toolSyncFoldersScanBtn" data-i18n="SettingsBtnSyncScan"></button>
+            </div>
+            <div class="card-body stack">
+              <div class="muted small" data-i18n="SettingsSyncFolderToolDesc"></div>
+              <div class="inline-status hidden" id="toolSyncFoldersStatus"></div>
+              <div id="toolSyncFoldersList" class="stack"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SETTINGS 4: SECURITY -->
+        <div class="settings-section hidden" id="settings-sec-security">
+          <div class="card">
+            <div class="card-head" data-i18n="SettingsChangePasswordTitle"></div>
+            <div class="card-body">
+              <form class="stack narrow-form" id="changePasswordForm">
+                <div class="field-group">
+                  <label for="curPassword" data-i18n="FieldCurrentPassword"></label>
+                  <div class="pwd-wrap">
+                    <input id="curPassword" type="password" class="field-input" autocomplete="current-password" required />
+                    <button type="button" class="pwd-toggle" data-pwd-target="curPassword" aria-label="Show password"></button>
+                  </div>
+                </div>
+                <div class="field-group">
+                  <label for="newPassword" data-i18n="AppLockLabelNewPassword"></label>
+                  <div class="pwd-wrap">
+                    <input id="newPassword" type="password" class="field-input" autocomplete="new-password" minlength="8" required />
+                    <button type="button" class="pwd-toggle" data-pwd-target="newPassword" aria-label="Show password"></button>
+                  </div>
+                </div>
+                <div class="field-group">
+                  <label for="confirmNewPassword" data-i18n="AppLockLabelConfirmPassword"></label>
+                  <div class="pwd-wrap">
+                    <input id="confirmNewPassword" type="password" class="field-input" autocomplete="new-password" minlength="8" required />
+                    <button type="button" class="pwd-toggle" data-pwd-target="confirmNewPassword" aria-label="Show password"></button>
+                  </div>
+                </div>
+                <div class="action-row">
+                  <button type="submit" class="tool-btn primary" id="changePasswordBtn" data-i18n="BtnChangePassword"></button>
+                  <span class="inline-status hidden" id="changePasswordStatus"></span>
+                </div>
+              </form>
+            </div>
+          </div>
+
+          <div class="card hidden" id="vaultSecurityCard">
+            <div class="card-head" data-i18n="SecurityCardAppLock"></div>
+            <div class="card-body stack" id="vaultSecurityBody"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head" data-i18n="SettingsNavSecurity"></div>
+            <div class="card-body">
+              <button type="button" class="tool-btn danger" id="securitySignOutBtn" data-i18n="SignOut"></button>
+            </div>
+          </div>
+        </div>
+
+        <!-- SETTINGS 4: OTHER (LANGUAGE, THEME, ABOUT) -->
+        <div class="settings-section hidden" id="settings-sec-other">
+          <div class="card">
+            <div class="card-head" data-i18n="SettingsCardLangTheme"></div>
+            <div class="card-body stack">
+              <div class="form-row">
+                <span class="row-label" data-i18n="SettingsLabelDisplayLanguage"></span>
+                <div class="btn-group">
+                  <button type="button" class="tool-btn" data-set-lang="zh-CN">简体中文</button>
+                  <button type="button" class="tool-btn" data-set-lang="en-US">English</button>
+                  <button type="button" class="tool-btn" data-set-lang="zh-HK">繁體中文（香港）</button>
+                </div>
+              </div>
+
+              <div class="form-row">
+                <span class="row-label" data-i18n="FieldTheme"></span>
+                <div class="btn-group">
+                  <button type="button" class="tool-btn" data-set-theme="system" data-i18n="ThemeSystem"></button>
+                  <button type="button" class="tool-btn" data-set-theme="light" data-i18n="ThemeLight"></button>
+                  <button type="button" class="tool-btn" data-set-theme="dark" data-i18n="ThemeDark"></button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head card-head-row">
+              <span data-i18n="SettingsCardAbout"></span>
+              <div class="action-row">
+                <button type="button" class="tool-btn" id="aboutInstallAppBtn" data-i18n="PwaBtnInstall"></button>
+                <button type="button" class="tool-btn" id="aboutRerunWizardBtn" data-i18n="AboutBtnRerunWizard"></button>
+              </div>
+            </div>
+            <div class="card-body stack">
+              <div class="muted small" data-i18n="AboutVersionText"></div>
+              <ul class="muted small" style="margin:0;padding-left:0;list-style:none;display:flex;flex-direction:column;gap:2px;">
+                <li data-i18n="AboutFeature1"></li>
+                <li data-i18n="AboutFeature2"></li>
+                <li data-i18n="AboutFeature3"></li>
+              </ul>
+              <table class="kv-table">
+                <tr><th data-i18n="FieldBindMode"></th><td class="mono" id="aboutBindMode">—</td></tr>
+                <tr><th data-i18n="FieldPort"></th><td class="mono" id="aboutPort">—</td></tr>
+                <tr><th data-i18n="AboutReleasesLabel"></th><td>
+                  <div class="action-row">
+                    <a id="aboutReleasesLink" href="#" target="_blank" rel="noopener noreferrer" data-i18n="AboutReleasesLink"></a>
+                    <a id="aboutGithubLink" href="#" target="_blank" rel="noopener noreferrer" data-i18n="AboutGithubLink"></a>
+                    <a id="aboutWebsiteLink" href="#" target="_blank" rel="noopener noreferrer" data-i18n="AboutBtnWebsite"></a>
+                    <a id="aboutLicenseLink" href="#" target="_blank" rel="noopener noreferrer" data-i18n="AboutBtnLicense"></a>
+                    <a id="aboutAckLink" href="#" target="_blank" rel="noopener noreferrer" data-i18n="AboutBtnAcknowledgements"></a>
+                  </div>
+                </td></tr>
+              </table>
+              <div id="settingsServerUpdateCard" class="about-update-section"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SETTINGS 5: SERVER-ONLY FEATURES -->
+        <div class="settings-section hidden" id="settings-sec-server">
+          <div id="settingsServerContainer" class="stack"></div>
+        </div>
+
+        <!-- SETTINGS 6: MORE (REMOTE DYNAMIC PAGE) -->
+        <div class="settings-section hidden" id="settings-sec-more">
+          <div id="settingsMoreContainer" class="stack"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- MOBILE BOTTOM 4-TAB BAR (<=768px) -->
+  <nav class="mobile-tab-bar" id="mobileTabBar" aria-label="Mobile Navigation">
+    <button type="button" class="mobile-tab-btn active" data-mobile-tab="backup">
+      <svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-launch"></use></svg>
+      <span data-i18n="TabBackup"></span>
+    </button>
+    <button type="button" class="mobile-tab-btn" data-mobile-tab="gallery">
+      <svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-gallery"></use></svg>
+      <span data-i18n="TabGallery"></span>
+    </button>
+    <button type="button" class="mobile-tab-btn" data-mobile-tab="sync">
+      <svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-cloud"></use></svg>
+      <span data-i18n="TabSync"></span>
+    </button>
+    <button type="button" class="mobile-tab-btn" data-mobile-tab="settings">
+      <svg class="pcl-icon sm" aria-hidden="true"><use href="/icons/pcl-icons.svg#pcl-settings"></use></svg>
+      <span data-i18n="TabSettings"></span>
+    </button>
+  </nav>
+
+  <!-- FLOATING TASK DOCK & MODAL HOST (mounted for Rounds 2-4) -->
+  <div class="task-dock hidden" id="taskDock"></div>
+  <div class="modal-host hidden" id="modalHost" role="dialog" aria-modal="true"></div>
+  <div class="toast-host" id="toastHost" aria-live="polite"></div>
+
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>

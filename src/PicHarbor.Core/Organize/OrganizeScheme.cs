@@ -16,6 +16,9 @@ public enum OrganizeScheme
     /// <summary>Flat <c>YYYY\name.ext</c> — coarse, few folders.</summary>
     Year,
 
+    /// <summary>Flat <c>YYYY-MM-DD\name.ext</c> — one folder per capture day.</summary>
+    Day,
+
     /// <summary>Everything in one folder (<c>name.ext</c>) — tiny libraries / search-only users.</summary>
     Flat,
 }
@@ -38,11 +41,14 @@ public static class OrganizeSchemes
     /// <summary>Token for <see cref="OrganizeScheme.Year"/>.</summary>
     public const string YearToken = "year";
 
+    /// <summary>Token for <see cref="OrganizeScheme.Day"/>.</summary>
+    public const string DayToken = "day";
+
     /// <summary>Token for <see cref="OrganizeScheme.Flat"/>.</summary>
     public const string FlatToken = "flat";
 
     /// <summary>All accepted tokens, in presentation order, for help text and option validation.</summary>
-    public static readonly IReadOnlyList<string> AllTokens = [MonthToken, YearMonthToken, YearToken, FlatToken];
+    public static readonly IReadOnlyList<string> AllTokens = [MonthToken, YearMonthToken, YearToken, DayToken, FlatToken];
 
     /// <summary>Returns the stable token for a scheme.</summary>
     /// <param name="scheme">The scheme.</param>
@@ -52,6 +58,7 @@ public static class OrganizeSchemes
         OrganizeScheme.Month => MonthToken,
         OrganizeScheme.YearMonth => YearMonthToken,
         OrganizeScheme.Year => YearToken,
+        OrganizeScheme.Day => DayToken,
         OrganizeScheme.Flat => FlatToken,
         _ => throw new ArgumentOutOfRangeException(nameof(scheme), scheme, "Unknown organize scheme."),
     };
@@ -71,6 +78,7 @@ public static class OrganizeSchemes
         MonthToken => OrganizeScheme.Month,
         YearMonthToken => OrganizeScheme.YearMonth,
         YearToken => OrganizeScheme.Year,
+        DayToken => OrganizeScheme.Day,
         FlatToken => OrganizeScheme.Flat,
         _ => null,
     };

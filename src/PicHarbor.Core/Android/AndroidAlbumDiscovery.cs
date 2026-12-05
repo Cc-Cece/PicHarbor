@@ -1,4 +1,5 @@
 using System.IO;
+using PicHarbor.Core.Search;
 
 namespace PicHarbor.Core.Android;
 
@@ -21,6 +22,12 @@ public sealed record AndroidBackupFilterOptions
 
     /// <summary>Include video formats (MP4, MOV, MKV, 3GP, etc.).</summary>
     public bool IncludeVideos { get; init; } = true;
+
+    /// <summary>Include screenshot albums and screenshot files.</summary>
+    public bool IncludeScreenshots { get; init; } = true;
+
+    /// <summary>Include HEIC/HEIF image formats.</summary>
+    public bool IncludeHeic { get; init; } = true;
 
     /// <summary>Directory keywords that cause a directory to be skipped.</summary>
     public IReadOnlyList<string> ExcludedFolderKeywords { get; init; } = new[]
@@ -50,6 +57,10 @@ public sealed record AndroidBackupFilterOptions
         string ext = Path.GetExtension(filename);
         isVideo = VideoExtensions.Contains(ext);
         if (isVideo) return IncludeVideos;
+        if (!IncludeHeic && (ext.Equals(".heic", StringComparison.OrdinalIgnoreCase) || ext.Equals(".heif", StringComparison.OrdinalIgnoreCase)))
+            return false;
+        if (!IncludeScreenshots && MediaTypeClassifier.Classify(filename) == MediaType.Screenshot)
+            return false;
         if (PhotoExtensions.Contains(ext)) return IncludePhotos;
         return false;
     }
@@ -189,6 +200,10 @@ public static class AndroidAlbumDiscovery
         int fileCount = mediaEntries.Count;
         long totalBytes = mediaEntries.Sum(m => m.Size);
         var (displayName, category, isDefault) = ResolveAlbumPresentation(dirPath);
+        if (!filterOptions.IncludeScreenshots && category == "Screenshots")
+        {
+            return;
+        }
 
         albums.Add(new AndroidAlbumItem(displayName, dirPath, fileCount, totalBytes, isDefault, category));
     }

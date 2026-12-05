@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.IO;
-using System.Runtime.InteropServices;
 using PicHarbor.Core.Journal;
+using PicHarbor.Core.Platform;
 using PicHarbor.Core.Progress;
 using PicHarbor.Core.Transfer;
 using PicHarbor.Core.Util;
@@ -299,54 +299,19 @@ public static class IPhoneSyncFolderMaintenanceService
     private static string NormalizeDir(string path) =>
         Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 
-    // --- Recycle-bin deletion (SHFileOperation with FOF_ALLOWUNDO; no extra package dependency) ---
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct SHFILEOPSTRUCTW
-    {
-        public IntPtr hwnd;
-        public uint wFunc;
-        public string pFrom;
-        public string pTo;
-        public ushort fFlags;
-        public bool fAnyOperationsAborted;
-        public IntPtr hNameMappings;
-        public string lpszProgressTitle;
-    }
-
-    private const uint FO_DELETE = 3;
-    private const ushort FOF_ALLOWUNDO = 0x40;
-    private const ushort FOF_NOCONFIRMATION = 0x10;
-    private const ushort FOF_SILENT = 0x4;
-    private const ushort FOF_NOERRORUI = 0x400;
-
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
-    private static extern int SHFileOperation(ref SHFILEOPSTRUCTW op);
-
     /// <summary>
     /// Moves a directory to the Recycle Bin (recoverable). Only call after the caller has confirmed
     /// the folder is a journal-recognizable scattered sync folder and the user explicitly agreed.
     /// </summary>
-    public static void CleanupToRecycleBin(string folder)
+    public static void CleanupToRecycleBin(string folder) =>
+        CleanupToRecycleBin(folder, PlatformServices.RecycleBin);
+
+    /// <summary>
+    /// Moves a directory to the Recycle Bin / Trash via the specified <see cref="IRecycleBinService"/>.
+    /// </summary>
+    public static void CleanupToRecycleBin(string folder, IRecycleBinService recycleBin)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(folder);
-        if (!Directory.Exists(folder))
-        {
-            throw new DirectoryNotFoundException(folder);
-        }
-
-        var op = new SHFILEOPSTRUCTW
-        {
-            hwnd = IntPtr.Zero,
-            wFunc = FO_DELETE,
-            pFrom = folder + "\0",
-            fFlags = (ushort)(FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI)
-        };
-
-        int rc = SHFileOperation(ref op);
-        if (rc != 0 || op.fAnyOperationsAborted)
-        {
-            throw new IOException($"Failed to move folder to the Recycle Bin (code {rc}).");
-        }
+        ArgumentNullException.ThrowIfNull(recycleBin);
+        recycleBin.MoveDirectoryToRecycleBin(folder);
     }
 }

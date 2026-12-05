@@ -49,6 +49,7 @@ jobs:
       - name: Check pinned gpmc and adapter contracts
         run: |
           python tools/sync_gpmc.py --check
+          python tools/sync_web_locales.py --check
           python -m pip install -r tests/python/requirements.lock
           python -m unittest discover -s tests/python -v
 

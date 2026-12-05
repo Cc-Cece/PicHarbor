@@ -131,6 +131,11 @@ public static class IPhoneBackupScopeResolver
         {
             return parts[1];
         }
+        if (parts.Length >= 2 && parts[0].Equals("PhotoData", StringComparison.OrdinalIgnoreCase) &&
+            parts[1].Equals("CPLAssets", StringComparison.OrdinalIgnoreCase))
+        {
+            return parts[1];
+        }
         return parts.Length > 0 ? parts[0] : normalized;
     }
 

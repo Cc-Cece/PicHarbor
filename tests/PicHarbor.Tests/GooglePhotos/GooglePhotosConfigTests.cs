@@ -115,6 +115,7 @@ public sealed class GooglePhotosConfigTests
     }
 
     [Fact]
+    [Trait("Platform", "Windows")]
     public async Task Bundled_python_imports_gpmc_without_a_system_interpreter()
     {
         GooglePhotosSyncEngine.LocateBridgeScript();
