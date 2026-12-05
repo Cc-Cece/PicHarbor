@@ -122,6 +122,7 @@ export function initChangelog(root: HTMLElement, i18n: ChangelogI18n): void {
   const nextPage: Record<PlatformKey, number> = { desktop: 1, mobile: 1 };
   const hasMore: Record<PlatformKey, boolean> = { desktop: true, mobile: true };
   let filter: FilterKey = 'all';
+  let stableOnly = false;
   let visibleCount = PAGE_SIZE;
   let started = false;
   let loading = false;
@@ -134,7 +135,9 @@ export function initChangelog(root: HTMLElement, i18n: ChangelogI18n): void {
 
   const filteredEntries = (): ChangelogEntry[] => {
     const merged = filter === 'all' ? [...entries.desktop, ...entries.mobile] : [...entries[filter]];
-    return merged.sort((a, b) => {
+    return merged
+      .filter((entry) => !stableOnly || !entry.prerelease)
+      .sort((a, b) => {
       const dayA = a.publishedAt.slice(0, 10);
       const dayB = b.publishedAt.slice(0, 10);
       if (dayA !== dayB) return dayB.localeCompare(dayA);
@@ -285,6 +288,13 @@ export function initChangelog(root: HTMLElement, i18n: ChangelogI18n): void {
       if (filteredEntries().length < PAGE_SIZE && canLoadMore()) void loadNextPages();
     });
   }
+
+  root.querySelector<HTMLInputElement>('[data-changelog-stable-only]')?.addEventListener('change', (event) => {
+    stableOnly = (event.target as HTMLInputElement).checked;
+    visibleCount = PAGE_SIZE;
+    render();
+    if (filteredEntries().length < PAGE_SIZE && canLoadMore()) void loadNextPages();
+  });
 
   loadMoreBtn.addEventListener('click', () => {
     visibleCount += PAGE_SIZE;

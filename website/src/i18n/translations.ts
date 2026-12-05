@@ -122,6 +122,7 @@ export interface ChangelogI18n {
   filterAll: string;
   filterDesktop: string;
   filterMobile: string;
+  stableOnly: string;
   desktopBadge: string;
   mobileBadge: string;
   betaBadge: string;
@@ -521,6 +522,7 @@ export const TRANSLATIONS: Record<Lang, SiteTranslation> = {
       filterAll: '全部',
       filterDesktop: '桌面版',
       filterMobile: '移动版',
+      stableOnly: '仅正式版',
       desktopBadge: '桌面',
       mobileBadge: '移动',
       betaBadge: '测试版',
@@ -869,6 +871,7 @@ export const TRANSLATIONS: Record<Lang, SiteTranslation> = {
       filterAll: 'All',
       filterDesktop: 'Desktop',
       filterMobile: 'Mobile',
+      stableOnly: 'Stable only',
       desktopBadge: 'Desktop',
       mobileBadge: 'Mobile',
       betaBadge: 'Beta',
@@ -1216,6 +1219,7 @@ export const TRANSLATIONS: Record<Lang, SiteTranslation> = {
       filterAll: '全部',
       filterDesktop: '桌面版',
       filterMobile: '流動版',
+      stableOnly: '僅正式版',
       desktopBadge: '桌面',
       mobileBadge: '流動',
       betaBadge: '測試版',

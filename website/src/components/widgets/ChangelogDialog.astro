@@ -45,6 +45,10 @@ const cl = t.changelog;
       <button type="button" data-changelog-filter="all" aria-pressed="true" class="changelog-filter changelog-filter-active">{cl.filterAll}</button>
       <button type="button" data-changelog-filter="desktop" aria-pressed="false" class="changelog-filter">{cl.filterDesktop}</button>
       <button type="button" data-changelog-filter="mobile" aria-pressed="false" class="changelog-filter">{cl.filterMobile}</button>
+      <label class="ml-auto inline-flex cursor-pointer items-center gap-2 text-sm font-semibold text-muted select-none">
+        <input type="checkbox" data-changelog-stable-only class="h-4 w-4 cursor-pointer accent-blue-600" />
+        {cl.stableOnly}
+      </label>
     </div>
 
     <div class="max-h-[60vh] overflow-y-auto px-5 sm:px-6">
