@@ -257,7 +257,7 @@ public partial class MainViewModel : ObservableObject
                 ApplyWirelessArchive();
             }
         };
-        Wireless.TransferCompleted = () => { _ = StatusVM.RefreshStatsCommand.ExecuteAsync(null); BackupVM.RefreshDriveSpace(); };
+        Wireless.TransferCompleted = () => RunOnUi(OnTransferFinished);
         Wireless.ActivatePairingPage = () => { SelectedTabIndex = 0; SelectedDeviceIndex = 2; };
         Wireless.CurrentIphoneUdid = () => string.IsNullOrWhiteSpace(BackupVM.DeviceUdid) ? IPhoneSyncVM.DeviceUdid : BackupVM.DeviceUdid;
         AndroidBackupVM.BoundWirelessCodes = Wireless.AndroidCodes;
@@ -267,6 +267,14 @@ public partial class MainViewModel : ObservableObject
         {
             _ = SearchVM.SearchCommand.ExecuteAsync(null);
             _ = StatusVM.RefreshStatsCommand.ExecuteAsync(null);
+        };
+        SettingsVM.PropertyChanged += (s, e) =>
+        {
+            if (e.PropertyName is nameof(SettingsViewModel.IsCheckingLibrary) or nameof(SettingsViewModel.LibraryCheckProgressText))
+            {
+                OnPropertyChanged(nameof(IsLibraryCheckRunning));
+                OnPropertyChanged(nameof(LibraryCheckBannerText));
+            }
         };
 
 
@@ -413,12 +421,20 @@ public partial class MainViewModel : ObservableObject
         }
     }
 
+    public bool IsLibraryCheckRunning => libraryCheckRunning || SettingsVM.IsCheckingLibrary;
+
+    public string LibraryCheckBannerText => !string.IsNullOrWhiteSpace(SettingsVM.LibraryCheckProgressText)
+        ? SettingsVM.LibraryCheckProgressText
+        : App.GetString("LibraryCheckInProgress", "图库自检中…");
+
     private async Task CheckLibraryOnChangeAsync()
     {
         if (PicHarbor.Gui.Updates.UpdateWorkGate.IsInstalling) return;
         if (libraryCheckRunning || BackupVM.IsTransferring || AndroidBackupVM.IsTransferring || ProtectedMediaSession.IsLocked) return;
         if (!File.Exists(PicHarbor.Core.Journal.TransferJournal.ResolveDatabasePath(DestinationPath))) return;
         libraryCheckRunning = true;
+        OnPropertyChanged(nameof(IsLibraryCheckRunning));
+        OnPropertyChanged(nameof(LibraryCheckBannerText));
         try
         {
             using (var upgrade = PicHarbor.Core.Journal.TransferJournal.Open(DestinationPath)) { }
@@ -433,7 +449,12 @@ public partial class MainViewModel : ObservableObject
             if (!PicHarbor.Gui.Updates.UpdateWorkGate.IsInstalling) lastMemberState = state;
         }
         catch (Exception ex) { SettingsVM.LibraryCheckStatus = ex.Message; }
-        finally { libraryCheckRunning = false; }
+        finally
+        {
+            libraryCheckRunning = false;
+            OnPropertyChanged(nameof(IsLibraryCheckRunning));
+            OnPropertyChanged(nameof(LibraryCheckBannerText));
+        }
     }
 
     private void OnTransferFinished()
@@ -470,6 +491,7 @@ public partial class MainViewModel : ObservableObject
         else if (value == 3 && SettingsSubTabIndex == 3)
         {
             _ = SettingsVM.RefreshDbMetricsCommand.ExecuteAsync(null);
+            SettingsVM.RefreshNearDuplicateSummary();
         }
     }
 
@@ -485,6 +507,7 @@ public partial class MainViewModel : ObservableObject
         if (value == 3 && SelectedTabIndex == 3)
         {
             _ = SettingsVM.RefreshDbMetricsCommand.ExecuteAsync(null);
+            SettingsVM.RefreshNearDuplicateSummary();
         }
     }
 

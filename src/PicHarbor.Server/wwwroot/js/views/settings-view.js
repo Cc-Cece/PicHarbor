@@ -159,6 +159,12 @@ export function initSettingsView() {
   const toolExifSyncCtime = document.getElementById("toolExifSyncCtime");
   const toolExifSyncBtn = document.getElementById("toolExifSyncBtn");
   const toolExifSyncStatus = document.getElementById("toolExifSyncStatus");
+  const toolNearDupScanBtn = document.getElementById("toolNearDupScanBtn");
+  const toolNearDupApplyAllBtn = document.getElementById("toolNearDupApplyAllBtn");
+  const toolNearDupSummary = document.getElementById("toolNearDupSummary");
+  const toolNearDupStatus = document.getElementById("toolNearDupStatus");
+  const toolNearDupGroups = document.getElementById("toolNearDupGroups");
+  let nearDupGroupsState = [];
 
   // Security
   const changePwdForm = document.getElementById("changePasswordForm");
@@ -1327,11 +1333,208 @@ export function initSettingsView() {
     }
   }
 
+  function renderNearDupSummary(summary) {
+    if (!toolNearDupSummary) return;
+    if (!summary) {
+      toolNearDupSummary.textContent = t("NearDupNoSummary");
+      return;
+    }
+    const when = summary.scannedAtUtc ? new Date(summary.scannedAtUtc).toLocaleString() : "—";
+    toolNearDupSummary.textContent = t("NearDupLastSummary")
+      .replace("{0}", when)
+      .replace("{1}", String(summary.groupCount ?? 0))
+      .replace("{2}", summary.reclaimableText || "0 B");
+  }
+
+  async function loadNearDupSummary() {
+    if (!toolNearDupSummary) return;
+    try {
+      const res = await toolsApi.nearDuplicateSummary(store.primaryRootId);
+      renderNearDupSummary(res?.hasSummary ? res.summary : null);
+    } catch {
+      renderNearDupSummary(null);
+    }
+  }
+
+  function renderNearDupGroups() {
+    if (!toolNearDupGroups) return;
+    toolNearDupGroups.innerHTML = "";
+    if (toolNearDupApplyAllBtn) {
+      toolNearDupApplyAllBtn.classList.toggle("hidden", nearDupGroupsState.length === 0);
+    }
+    if (nearDupGroupsState.length === 0) return;
+
+    for (const group of nearDupGroupsState) {
+      const card = document.createElement("div");
+      card.className = "near-dup-group";
+
+      const head = document.createElement("div");
+      head.className = "near-dup-group-head";
+      const title = document.createElement("span");
+      title.className = "small";
+      title.style.fontWeight = "600";
+      title.textContent = `${t("NearDupGroupLabel").replace("{0}", group.groupId)} (${group.items.length})`;
+      const confirmBtn = document.createElement("button");
+      confirmBtn.type = "button";
+      confirmBtn.className = "tool-btn";
+      confirmBtn.textContent = t("BtnNearDupConfirmGroup");
+      confirmBtn.addEventListener("click", () => {
+        const keeper = group.items[group.selectedKeeperIndex] || group.items[0];
+        const toRecycle = group.items.filter((_, idx) => idx !== group.selectedKeeperIndex);
+        if (toRecycle.length === 0) return;
+        const msg = t("NearDupConfirmRecyclePrompt").replace("{0}", String(toRecycle.length));
+        if (!window.confirm(msg)) return;
+        runCommand(confirmBtn, async () => {
+          const payload = toRecycle.map((it) => ({
+            root: it.root,
+            relativePath: it.relativePath,
+            keeperRoot: keeper.root,
+            keeperRelativePath: keeper.relativePath,
+            pairedMotionRelativePath: it.pairedMotionRelativePath || null
+          }));
+          const res = await toolsApi.recycleNearDuplicates(store.primaryRootId, payload);
+          nearDupGroupsState = nearDupGroupsState.filter((g) => g.groupId !== group.groupId);
+          renderNearDupGroups();
+          await loadRecycledCopies();
+          if (toolNearDupStatus) {
+            setStatus(
+              toolNearDupStatus,
+              t("NearDupRecycledDone").replace("{0}", String(res.recycledCount ?? 0)),
+              "ok"
+            );
+          }
+        });
+      });
+      head.append(title, confirmBtn);
+
+      const grid = document.createElement("div");
+      grid.className = "near-dup-items";
+      group.items.forEach((it, idx) => {
+        const isKeep = idx === group.selectedKeeperIndex;
+        const tile = document.createElement("label");
+        tile.className = `near-dup-item${isKeep ? " is-keeper" : ""}`;
+
+        const img = document.createElement("img");
+        img.className = "near-dup-thumb";
+        img.loading = "lazy";
+        img.src = it.thumbUrl || "";
+        img.alt = it.fileName || it.relativePath;
+
+        const radioRow = document.createElement("div");
+        radioRow.style.display = "flex";
+        radioRow.style.alignItems = "center";
+        radioRow.style.gap = "6px";
+        const radio = document.createElement("input");
+        radio.type = "radio";
+        radio.name = `neardup-${group.groupId}`;
+        radio.checked = isKeep;
+        radio.addEventListener("change", () => {
+          group.selectedKeeperIndex = idx;
+          renderNearDupGroups();
+        });
+        const keepLbl = document.createElement("span");
+        keepLbl.className = "small";
+        keepLbl.style.fontWeight = "600";
+        keepLbl.textContent = isKeep ? t("NearDupKeepLabel") : t("NearDupRecycleLabel");
+        radioRow.append(radio, keepLbl);
+        if (it.isRecommendedKeep) {
+          const badge = document.createElement("span");
+          badge.className = "near-dup-badge";
+          badge.textContent = t("NearDupRecommendedBadge");
+          radioRow.appendChild(badge);
+        }
+
+        const meta = document.createElement("div");
+        meta.className = "near-dup-meta";
+        const resText = it.width && it.height ? `${it.width}×${it.height}` : "—";
+        const takenText = it.takenAt ? new Date(it.takenAt).toLocaleString() : "—";
+        const liveTag = it.hasLiveMotionClip ? " · Live" : "";
+        meta.innerHTML = `
+          <div><strong>${it.format || "—"}${liveTag}</strong> · ${it.sizeText || "—"} · ${resText}</div>
+          <div>${it.deviceName || "—"}</div>
+          <div>${takenText}</div>
+          <div class="mono">${it.fileName || it.relativePath}</div>
+        `;
+
+        tile.append(img, radioRow, meta);
+        grid.appendChild(tile);
+      });
+
+      card.append(head, grid);
+      toolNearDupGroups.appendChild(card);
+    }
+  }
+
+  if (toolNearDupScanBtn) {
+    toolNearDupScanBtn.addEventListener("click", () => {
+      runCommand(
+        toolNearDupScanBtn,
+        async () => {
+          if (toolNearDupStatus) setStatus(toolNearDupStatus, t("NearDupScanning"), "info");
+          const res = await toolsApi.scanNearDuplicates(store.primaryRootId);
+          renderNearDupSummary(res?.summary || null);
+          nearDupGroupsState = (res?.groups || []).map((g) => {
+            const recIdx = Math.max(0, (g.items || []).findIndex((x) => x.isRecommendedKeep));
+            return { ...g, selectedKeeperIndex: recIdx };
+          });
+          renderNearDupGroups();
+          if (toolNearDupStatus) {
+            const msg = nearDupGroupsState.length > 0
+              ? t("NearDupScanFound").replace("{0}", String(nearDupGroupsState.length))
+              : t("NearDupScanNone");
+            setStatus(toolNearDupStatus, msg, "ok");
+          }
+        },
+        {
+          onError: (err) => {
+            if (toolNearDupStatus) setStatus(toolNearDupStatus, tError(err), "err");
+          }
+        }
+      );
+    });
+  }
+
+  if (toolNearDupApplyAllBtn) {
+    toolNearDupApplyAllBtn.addEventListener("click", () => {
+      const payload = [];
+      for (const group of nearDupGroupsState) {
+        const keeper = group.items[group.selectedKeeperIndex] || group.items[0];
+        group.items.forEach((it, idx) => {
+          if (idx !== group.selectedKeeperIndex) {
+            payload.push({
+              root: it.root,
+              relativePath: it.relativePath,
+              keeperRoot: keeper.root,
+              keeperRelativePath: keeper.relativePath,
+              pairedMotionRelativePath: it.pairedMotionRelativePath || null
+            });
+          }
+        });
+      }
+      if (payload.length === 0) return;
+      if (!window.confirm(t("NearDupConfirmRecyclePrompt").replace("{0}", String(payload.length)))) return;
+      runCommand(toolNearDupApplyAllBtn, async () => {
+        const res = await toolsApi.recycleNearDuplicates(store.primaryRootId, payload);
+        nearDupGroupsState = [];
+        renderNearDupGroups();
+        await loadRecycledCopies();
+        if (toolNearDupStatus) {
+          setStatus(
+            toolNearDupStatus,
+            t("NearDupRecycledDone").replace("{0}", String(res.recycledCount ?? 0)),
+            "ok"
+          );
+        }
+      });
+    });
+  }
+
   function refreshActiveSubTabData() {
     if (!store.authenticated || store.tab !== "settings") return;
     refreshRemotePolicy();
     if (store.settingsSubTab === "tools") {
       loadRecycledCopies();
+      loadNearDupSummary();
       refreshDbMetrics();
       refreshOrganizeScheme();
     } else if (store.settingsSubTab === "security") {
@@ -1371,6 +1574,7 @@ export function initSettingsView() {
       store.loadSettings().catch(() => {});
       if (store.tab === "settings" && store.settingsSubTab === "tools") {
         loadRecycledCopies();
+        loadNearDupSummary();
         refreshDbMetrics();
         refreshOrganizeScheme();
       }
@@ -1379,6 +1583,7 @@ export function initSettingsView() {
   store.on("root", () => {
     if (store.authenticated && store.tab === "settings" && store.settingsSubTab === "tools") {
       loadRecycledCopies();
+      loadNearDupSummary();
       refreshDbMetrics();
       refreshOrganizeScheme();
     }

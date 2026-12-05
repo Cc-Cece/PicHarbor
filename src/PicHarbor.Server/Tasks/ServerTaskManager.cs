@@ -665,7 +665,19 @@ public sealed class ServerTaskManager : IDisposable
             try
             {
                 var catalog = new LibraryCatalog(root.RootPath);
-                var result = await new LibraryMaintenanceService().CheckAsync(catalog, managed.Cts.Token).ConfigureAwait(false);
+                long lastPublishTick = 0;
+                var result = await new LibraryMaintenanceService().CheckAsync(catalog, managed.Cts.Token, (done, total) =>
+                {
+                    long now = Environment.TickCount64;
+                    if (done < total && now - lastPublishTick < 250) return;
+                    lastPublishTick = now;
+                    lock (managed.SyncLock)
+                    {
+                        managed.CompletedCount = done;
+                        managed.PlannedCount = Math.Max(managed.PlannedCount, total);
+                    }
+                    PublishEvent(managed);
+                }).ConfigureAwait(false);
                 lock (managed.SyncLock)
                 {
                     managed.PlannedCount = result.Checked;

@@ -600,7 +600,7 @@ public sealed class LinkHost : IAsyncDisposable
                 continue;
             }
 
-            if (!string.IsNullOrWhiteSpace(item.Sha256) && journal.HasCompletedHash(item.Sha256, target.Root))
+            if (!string.IsNullOrWhiteSpace(item.Sha256) && journal.HasCompletedHash(item.Sha256, target.Root, crossDevice: true))
             {
                 have.Add(item.Id);
                 continue;
@@ -714,7 +714,7 @@ public sealed class LinkHost : IAsyncDisposable
         lock (run.Gate)
         {
             TransferJournal journal = run.Journal;
-            if (!string.IsNullOrWhiteSpace(sha) && journal.HasCompletedHash(sha, target.Root))
+            if (!string.IsNullOrWhiteSpace(sha) && journal.HasCompletedHash(sha, target.Root, crossDevice: true))
             {
                 File.Delete(staging);
                 return;

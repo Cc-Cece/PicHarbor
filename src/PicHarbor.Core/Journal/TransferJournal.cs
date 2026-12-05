@@ -33,7 +33,7 @@ public sealed partial class TransferJournal : IDisposable
     public const string LegacyDatabaseFileName = "get-and-see.db";
 
     /// <summary>Current journal schema version (bumped when tables are added; migrated in place).</summary>
-    public const long SchemaVersion = 8;
+    public const long SchemaVersion = 9;
 
     /// <summary>The <c>settings</c> key under which an archive's <c>organize_scheme</c> token is stored.</summary>
     private const string OrganizeSchemeKey = "organize_scheme";
@@ -698,6 +698,13 @@ public sealed partial class TransferJournal : IDisposable
             BackfillLegacySessionsIfEmpty();
         }
 
+        if (version < 9)
+        {
+            EnsureColumnExists("files", "width", "INTEGER");
+            EnsureColumnExists("files", "height", "INTEGER");
+            EnsureColumnExists("files", "dhash", "TEXT");
+        }
+
         Execute($"PRAGMA user_version = {SchemaVersion};");
     }
 
@@ -846,33 +853,112 @@ public sealed partial class TransferJournal : IDisposable
         command.ExecuteNonQuery();
     }
 
-    /// <summary>True when this device already has a completed file with the same SHA-256 still on disk.</summary>
-    public bool HasCompletedHash(string sha256, string archiveRoot)
+    /// <summary>
+    /// True when a completed file with the same SHA-256 still exists on disk and is available.
+    /// When <paramref name="crossDevice"/> is <see langword="false"/>, checks only the currently bound device;
+    /// when <see langword="true"/>, checks all devices in this journal and any included library members.
+    /// </summary>
+    public bool HasCompletedHash(string sha256, string archiveRoot, bool crossDevice = false)
     {
-        if (string.IsNullOrWhiteSpace(sha256) || string.IsNullOrWhiteSpace(deviceId) || !ColumnExists("files", "sha256"))
+        if (string.IsNullOrWhiteSpace(sha256) || !ColumnExists("files", "sha256"))
         {
             return false;
         }
 
-        using SqliteCommand command = CreateCommand(
-            """
-            SELECT dest_path FROM files
-            WHERE device_id = $device AND state = 'done' AND lower(sha256) = lower($sha)
-            LIMIT 8;
-            """);
-        command.Parameters.AddWithValue("$device", deviceId);
-        command.Parameters.AddWithValue("$sha", sha256.Trim().ToLowerInvariant());
-        using SqliteDataReader reader = command.ExecuteReader();
-        while (reader.Read())
+        if (!crossDevice && string.IsNullOrWhiteSpace(deviceId))
         {
-            string? dest = reader.IsDBNull(0) ? null : reader.GetString(0);
-            if (dest is not null && File.Exists(Path.Combine(archiveRoot, dest)))
+            return false;
+        }
+
+        string normalizedSha = sha256.Trim().ToLowerInvariant();
+        bool hasReplicaState = ColumnExists("files", "replica_state");
+        string replicaClause = hasReplicaState ? " AND (replica_state IS NULL OR replica_state = 'Available')" : "";
+        string sql = crossDevice
+            ? $"SELECT dest_path FROM files WHERE state = 'done' AND lower(sha256) = $sha AND dest_path IS NOT NULL{replicaClause} LIMIT 16;"
+            : $"SELECT dest_path FROM files WHERE device_id = $device AND state = 'done' AND lower(sha256) = $sha AND dest_path IS NOT NULL{replicaClause} LIMIT 8;";
+
+        using (SqliteCommand command = CreateCommand(sql))
+        {
+            if (!crossDevice)
             {
-                return true;
+                command.Parameters.AddWithValue("$device", deviceId);
+            }
+            command.Parameters.AddWithValue("$sha", normalizedSha);
+            using SqliteDataReader reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                string? dest = reader.IsDBNull(0) ? null : reader.GetString(0);
+                if (dest is not null && File.Exists(PicHarbor.Core.Storage.ArchivePathResolver.Resolve(archiveRoot, dest)))
+                {
+                    return true;
+                }
+            }
+        }
+
+        if (crossDevice && File.Exists(Path.Combine(archiveRoot, MetadataFolderName, "library.json")))
+        {
+            try
+            {
+                var catalog = new PicHarbor.Core.Storage.LibraryCatalog(archiveRoot);
+                foreach (var media in catalog.ReadMedia())
+                {
+                    if (media.State == PicHarbor.Core.Storage.ReplicaState.Available &&
+                        string.Equals(media.Sha256, normalizedSha, StringComparison.OrdinalIgnoreCase) &&
+                        File.Exists(PicHarbor.Core.Storage.ArchivePathResolver.Resolve(media.Root, media.RelativePath)))
+                    {
+                        return true;
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SqliteException)
+            {
+                // Best-effort cross-member lookup; fall back to local result.
             }
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Finds an existing completed, available file matching <paramref name="sizeBytes"/> and <paramref name="sha256"/>
+    /// across all devices in this journal whose physical copy is still on disk.
+    /// </summary>
+    public PicHarbor.Core.Storage.LibraryMedia? FindCompletedBySizeAndHash(long sizeBytes, string sha256, string archiveRoot)
+    {
+        if (string.IsNullOrWhiteSpace(sha256) || sizeBytes < 0 || !ColumnExists("files", "sha256"))
+        {
+            return null;
+        }
+
+        string normalizedSha = sha256.Trim().ToLowerInvariant();
+        bool hasReplicaState = ColumnExists("files", "replica_state");
+        string replicaClause = hasReplicaState ? " AND (replica_state IS NULL OR replica_state = 'Available')" : "";
+        using SqliteCommand command = CreateCommand(
+            $"SELECT dest_path, copied_at FROM files WHERE state = 'done' AND source_size = $size AND lower(sha256) = $sha AND dest_path IS NOT NULL{replicaClause} LIMIT 16;");
+        command.Parameters.AddWithValue("$size", sizeBytes);
+        command.Parameters.AddWithValue("$sha", normalizedSha);
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            string? dest = reader.IsDBNull(0) ? null : reader.GetString(0);
+            if (string.IsNullOrWhiteSpace(dest)) continue;
+            string fullPath = PicHarbor.Core.Storage.ArchivePathResolver.Resolve(archiveRoot, dest);
+            if (!File.Exists(fullPath)) continue;
+            if (new FileInfo(fullPath).Length != sizeBytes) continue;
+            var identity = GetLibraryIdentity();
+            DateTimeOffset? copiedAt = reader.IsDBNull(1) ? null : ParseIso(reader.GetString(1));
+            return new PicHarbor.Core.Storage.LibraryMedia(
+                normalizedSha,
+                identity.StorageId,
+                archiveRoot,
+                dest,
+                sizeBytes,
+                normalizedSha,
+                PicHarbor.Core.Storage.ReplicaState.Available,
+                copiedAt) { ArchivedAt = copiedAt };
+        }
+
+        return null;
     }
 
     /// <summary>Marks a file <see cref="FileState.Done"/>, recording its destination path and metadata.</summary>

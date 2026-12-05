@@ -489,6 +489,22 @@
           </div>
 
           <div class="card">
+            <div class="card-head card-head-row">
+              <span data-i18n="SettingsCardNearDuplicate"></span>
+              <div class="action-row">
+                <button type="button" class="tool-btn primary" id="toolNearDupScanBtn" data-i18n="BtnNearDupScan"></button>
+                <button type="button" class="tool-btn hidden" id="toolNearDupApplyAllBtn" data-i18n="BtnNearDupApplyAll"></button>
+              </div>
+            </div>
+            <div class="card-body stack">
+              <div class="muted small" data-i18n="NearDupToolDesc"></div>
+              <div class="muted small" id="toolNearDupSummary"></div>
+              <div class="inline-status hidden" id="toolNearDupStatus"></div>
+              <div class="near-dup-groups stack" id="toolNearDupGroups"></div>
+            </div>
+          </div>
+
+          <div class="card">
             <div class="card-head" data-i18n="SettingsCardToolExifSync"></div>
             <div class="card-body stack">
               <div class="muted small" data-i18n="SettingsExifToolDesc"></div>

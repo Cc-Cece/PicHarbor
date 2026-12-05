@@ -110,15 +110,28 @@ public partial class SettingsViewModel : ObservableObject
         await RunLibraryCheckAsync(new LibraryCatalog(ArchivePath));
     }
 
+    [ObservableProperty]
+    private string libraryCheckProgressText = string.Empty;
+
     public async Task RunLibraryCheckAsync(LibraryCatalog catalog)
     {
         if (PicHarbor.Gui.Updates.UpdateWorkGate.IsInstalling) return;
         if (IsCheckingLibrary || ProtectedMediaSession.IsLocked) return;
         IsCheckingLibrary = true;
+        LibraryCheckProgressText = App.GetString("LibraryCheckInProgress", "图库自检中…");
         using var cts = new CancellationTokenSource(); libraryCheckCts = cts;
         try
         {
-            var result = await new LibraryMaintenanceService().CheckAsync(catalog, cts.Token);
+            var result = await new LibraryMaintenanceService().CheckAsync(catalog, cts.Token, (done, total) =>
+            {
+                string label = total > 0
+                    ? $"{App.GetString("LibraryCheckInProgress", "图库自检中…")} ({done:N0} / {total:N0})"
+                    : App.GetString("LibraryCheckInProgress", "图库自检中…");
+                if (Application.Current?.Dispatcher is { } dispatcher && !dispatcher.CheckAccess())
+                    _ = dispatcher.InvokeAsync(() => LibraryCheckProgressText = label);
+                else
+                    LibraryCheckProgressText = label;
+            });
             LibraryCheckStatus = string.Format(App.GetString("LibraryCheckResult", "已核验 {0} 项，回收重复副本 {1} 项，清理 {2} 项。"), result.Checked, result.Recycled, result.Purged);
             if (result.Errors.Count > 0) LibraryCheckStatus += Environment.NewLine + string.Join(Environment.NewLine, result.Errors);
             RefreshRecycledCopies();
@@ -126,7 +139,7 @@ public partial class SettingsViewModel : ObservableObject
         }
         catch (OperationCanceledException) { LibraryCheckStatus = App.GetString("LibraryCheckCancelled", "自检已取消，已完成的操作可以恢复。"); }
         catch (Exception ex) { LibraryCheckStatus = ex.Message; }
-        finally { libraryCheckCts = null; IsCheckingLibrary = false; }
+        finally { libraryCheckCts = null; IsCheckingLibrary = false; LibraryCheckProgressText = string.Empty; }
     }
 
     [RelayCommand]
@@ -1123,5 +1136,206 @@ public partial class SettingsViewModel : ObservableObject
         {
             IsRepairing = false;
         }
+    }
+
+    // ── Near-Duplicate Detection & Cleanup Tool (Built-in Tool; NOT in transfer flow) ──
+
+    private CancellationTokenSource? nearDupScanCts;
+
+    [ObservableProperty]
+    private bool isScanningNearDuplicates;
+
+    [ObservableProperty]
+    private string nearDuplicateSummaryText = string.Empty;
+
+    [ObservableProperty]
+    private string nearDuplicateStatus = string.Empty;
+
+    public ObservableCollection<NearDuplicateGroupVm> NearDuplicateGroups { get; } = new();
+
+    public bool HasNearDuplicateGroups => NearDuplicateGroups.Count > 0;
+
+    public void RefreshNearDuplicateSummary()
+    {
+        if (string.IsNullOrWhiteSpace(ArchivePath) || !Directory.Exists(ArchivePath))
+        {
+            NearDuplicateSummaryText = App.GetString("NearDupNoSummary", "尚未执行过疑似重复扫描。");
+            return;
+        }
+
+        try
+        {
+            NearDuplicateScanSummary? summary = NearDuplicateScanner.GetLastSummary(ArchivePath);
+            if (summary is null)
+            {
+                NearDuplicateSummaryText = App.GetString("NearDupNoSummary", "尚未执行过疑似重复扫描。");
+            }
+            else
+            {
+                string when = summary.ScannedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
+                NearDuplicateSummaryText = string.Format(
+                    App.GetString("NearDupLastSummary", "上次扫描：{0} · 发现 {1} 组 · 可回收约 {2}"),
+                    when,
+                    summary.GroupCount,
+                    ByteSize.Humanize(summary.ReclaimableBytes));
+            }
+        }
+        catch
+        {
+            NearDuplicateSummaryText = App.GetString("NearDupNoSummary", "尚未执行过疑似重复扫描。");
+        }
+    }
+
+    [RelayCommand]
+    private void CancelNearDuplicateScan() => nearDupScanCts?.Cancel();
+
+    [RelayCommand]
+    private async Task ScanNearDuplicatesAsync()
+    {
+        if (IsScanningNearDuplicates || string.IsNullOrWhiteSpace(ArchivePath) || !Directory.Exists(ArchivePath) || ProtectedMediaSession.IsLocked)
+        {
+            return;
+        }
+
+        IsScanningNearDuplicates = true;
+        NearDuplicateStatus = App.GetString("NearDupScanning", "正在扫描疑似重复照片与视频…");
+        NearDuplicateGroups.Clear();
+        OnPropertyChanged(nameof(HasNearDuplicateGroups));
+
+        using var cts = new CancellationTokenSource();
+        nearDupScanCts = cts;
+        try
+        {
+            var scanner = new NearDuplicateScanner(new WicNearDuplicateDecoder());
+            NearDuplicateScanResult result = await scanner.ScanAsync(
+                ArchivePath,
+                (done, total) =>
+                {
+                    if (total <= 0) return;
+                    string msg = $"{App.GetString("NearDupScanning", "正在扫描疑似重复照片与视频…")} ({done:N0} / {total:N0})";
+                    if (Application.Current?.Dispatcher is { } d && !d.CheckAccess())
+                        _ = d.InvokeAsync(() => NearDuplicateStatus = msg);
+                    else
+                        NearDuplicateStatus = msg;
+                },
+                cts.Token);
+
+            foreach (NearDuplicateGroup group in result.Groups)
+            {
+                NearDuplicateGroups.Add(new NearDuplicateGroupVm(group));
+            }
+            OnPropertyChanged(nameof(HasNearDuplicateGroups));
+            RefreshNearDuplicateSummary();
+
+            NearDuplicateStatus = result.Groups.Count > 0
+                ? string.Format(App.GetString("NearDupScanFound", "扫描完成：共发现 {0} 组疑似重复媒体，请核对后移入 30 天回收站。"), result.Groups.Count)
+                : App.GetString("NearDupScanNone", "扫描完成：未发现疑似重复媒体。");
+        }
+        catch (OperationCanceledException)
+        {
+            NearDuplicateStatus = App.GetString("NearDupScanCancelled", "已取消疑似重复扫描。");
+        }
+        catch (Exception ex)
+        {
+            NearDuplicateStatus = ex.Message;
+        }
+        finally
+        {
+            nearDupScanCts = null;
+            IsScanningNearDuplicates = false;
+        }
+    }
+
+    [RelayCommand]
+    private void ConfirmNearDuplicateGroup(NearDuplicateGroupVm? group)
+    {
+        if (group is null) return;
+        NearDuplicateItemVm keeper = group.Items.FirstOrDefault(i => i.IsSelectedToKeep) ?? group.Items.FirstOrDefault()!;
+        if (keeper is null) return;
+        var toRecycle = group.Items.Where(i => !ReferenceEquals(i, keeper)).ToList();
+        if (toRecycle.Count == 0) return;
+
+        string prompt = string.Format(
+            App.GetString("NearDupConfirmRecyclePrompt", "确定将 {0} 项疑似重复媒体移入 30 天回收站吗？（30 天内可随时恢复，不会直接删除）"),
+            toRecycle.Count);
+        if (MessageBox.Show(prompt, App.GetString("SettingsCardNearDuplicate", "疑似重复照片清理"), MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        int recycled = RecycleNearDuplicateItems([(keeper, toRecycle)]);
+        NearDuplicateGroups.Remove(group);
+        OnPropertyChanged(nameof(HasNearDuplicateGroups));
+        RefreshRecycledCopies();
+        LibraryChanged?.Invoke();
+        NearDuplicateStatus = string.Format(App.GetString("NearDupRecycledDone", "已将 {0} 项移入 30 天回收站（可在回收站恢复）。"), recycled);
+    }
+
+    [RelayCommand]
+    private void ApplyAllNearDuplicateRecommendations()
+    {
+        if (NearDuplicateGroups.Count == 0) return;
+        var batches = new List<(NearDuplicateItemVm Keeper, List<NearDuplicateItemVm> ToRecycle)>();
+        int totalToRecycle = 0;
+        foreach (var group in NearDuplicateGroups)
+        {
+            NearDuplicateItemVm? keeper = group.Items.FirstOrDefault(i => i.IsSelectedToKeep) ?? group.Items.FirstOrDefault();
+            if (keeper is null) continue;
+            var toRecycle = group.Items.Where(i => !ReferenceEquals(i, keeper)).ToList();
+            if (toRecycle.Count > 0)
+            {
+                batches.Add((keeper, toRecycle));
+                totalToRecycle += toRecycle.Count;
+            }
+        }
+
+        if (totalToRecycle == 0) return;
+        string prompt = string.Format(
+            App.GetString("NearDupConfirmRecyclePrompt", "确定将 {0} 项疑似重复媒体移入 30 天回收站吗？（30 天内可随时恢复，不会直接删除）"),
+            totalToRecycle);
+        if (MessageBox.Show(prompt, App.GetString("SettingsCardNearDuplicate", "疑似重复照片清理"), MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        int recycled = RecycleNearDuplicateItems(batches);
+        NearDuplicateGroups.Clear();
+        OnPropertyChanged(nameof(HasNearDuplicateGroups));
+        RefreshRecycledCopies();
+        LibraryChanged?.Invoke();
+        NearDuplicateStatus = string.Format(App.GetString("NearDupRecycledDone", "已将 {0} 项移入 30 天回收站（可在回收站恢复）。"), recycled);
+    }
+
+    private int RecycleNearDuplicateItems(IEnumerable<(NearDuplicateItemVm Keeper, List<NearDuplicateItemVm> ToRecycle)> batches)
+    {
+        var maintenance = new LibraryMaintenanceService();
+        int recycled = 0;
+        var errors = new List<string>();
+        foreach (var (keeper, toRecycle) in batches)
+        {
+            foreach (var item in toRecycle)
+            {
+                try
+                {
+                    maintenance.RecycleNearDuplicate(
+                        item.Model.Root,
+                        item.Model.RelativePath,
+                        keeper.Model.Root,
+                        keeper.Model.RelativePath,
+                        item.Model.PairedMotionRelativePath);
+                    recycled++;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+                {
+                    errors.Add($"{item.FileName}: {ex.Message}");
+                }
+            }
+        }
+
+        if (errors.Count > 0)
+        {
+            NearDuplicateStatus = string.Join(Environment.NewLine, errors);
+        }
+        return recycled;
     }
 }

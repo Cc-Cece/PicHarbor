@@ -495,55 +495,162 @@
                                 </controls:PclPageHost.Style>
                                 <StackPanel>
 
-                                    <!-- Card 1: 存储主盘与图库概览 (Common for both iPhone and Android) -->
+                                    <!-- Lightweight Library Self-Check Indicator -->
+                                    <Border Background="#EFF6FF" BorderBrush="#93C5FD" BorderThickness="1" CornerRadius="6" Padding="10,6" Margin="0,0,0,10"
+                                            Visibility="{Binding IsLibraryCheckRunning, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock Text="⟳" FontSize="13" FontWeight="Bold" Foreground="#2563EB" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                            <TextBlock Text="{Binding LibraryCheckBannerText}" FontSize="12" FontWeight="SemiBold" Foreground="#1D4ED8" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!-- Card 1: 存储主盘与图库概览 (Merged stats + storage card) -->
                                     <controls:PclCard Title="{DynamicResource CardStorageOverview}" CanSwap="False">
                                         <StackPanel>
-                                            <TextBlock FontSize="12" Foreground="{DynamicResource ColorBrushGray2}" Margin="0,0,0,12">
-                                                <Run Text="{DynamicResource StoragePlugAndPlay}" />
-                                                <Run Text=" · " />
-                                                <Run Text="{Binding DestinationPath, Mode=OneWay}" />
-                                            </TextBlock>
-
-                                            <!-- Three Metrics Pills -->
-                                            <Grid Margin="0,0,0,10">
+                                            <Grid Margin="0,0,0,12">
                                                 <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0" FontSize="12" Foreground="{DynamicResource ColorBrushGray2}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
+                                                    <Run Text="{DynamicResource StoragePlugAndPlay}" />
+                                                    <Run Text=" · " />
+                                                    <Run Text="{Binding DestinationPath, Mode=OneWay}" />
+                                                </TextBlock>
+                                                <controls:PclButton Grid.Column="1" Content="{DynamicResource BtnRefreshStats}" Command="{Binding StatusVM.RefreshStatsCommand}" Height="26" Padding="10,2" Margin="8,0,0,0" />
+                                            </Grid>
+
+                                            <!-- Main Row: 媒体总数(项) / 档案总数 / 总占用 / 可用空间 -->
+                                            <Grid Margin="0,0,0,8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
                                                     <ColumnDefinition Width="*" />
                                                     <ColumnDefinition Width="*" />
                                                     <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
 
-                                                <!-- Col 1 -->
-                                                <Border Grid.Column="0" Background="#F8FAFC" CornerRadius="6" Padding="12,10" Margin="0,0,6,0" BorderBrush="{DynamicResource ColorBrush6}" BorderThickness="1">
+                                                <!-- Col 1: 媒体总数(项) -->
+                                                <Border Grid.Column="0" Background="#F8FAFC" CornerRadius="6" Padding="12,10" Margin="0,0,5,0" BorderBrush="{DynamicResource ColorBrush6}" BorderThickness="1">
                                                     <StackPanel>
-                                                        <TextBlock Text="{DynamicResource ArchivedMediaCount}" FontSize="11" Foreground="{DynamicResource ColorBrushGray2}" />
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <TextBlock Text="{DynamicResource StatMediaItems}" FontSize="11" Foreground="{DynamicResource ColorBrushGray2}" VerticalAlignment="Center" />
+                                                            <Border Background="#E2E8F0" CornerRadius="8" Width="15" Height="15" Margin="5,0,0,0" Cursor="Help" ToolTip="{DynamicResource TipStatMediaTotal}">
+                                                                <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#475569" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                            </Border>
+                                                        </StackPanel>
                                                         <TextBlock FontSize="18" FontWeight="Bold" Foreground="{DynamicResource ColorBrush2}" Margin="0,4,0,0">
                                                             <Run Text="{Binding StatusVM.ItemCount, Mode=OneWay, StringFormat={}{0:N0}}" />
                                                             <Run Text=" " />
-                                                            <Run Text="{DynamicResource UnitSheet}" />
+                                                            <Run Text="{DynamicResource UnitItem}" FontSize="12" FontWeight="Normal" />
                                                         </TextBlock>
                                                     </StackPanel>
                                                 </Border>
 
-                                                <!-- Col 2 -->
+                                                <!-- Col 2: 档案总数 -->
                                                 <Border Grid.Column="1" Background="#F8FAFC" CornerRadius="6" Padding="12,10" Margin="3,0,3,0" BorderBrush="{DynamicResource ColorBrush6}" BorderThickness="1">
                                                     <StackPanel>
-                                                        <TextBlock Text="{DynamicResource ArchivedTotalSize}" FontSize="11" Foreground="{DynamicResource ColorBrushGray2}" />
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <TextBlock Text="{DynamicResource StatTotalFiles}" FontSize="11" Foreground="{DynamicResource ColorBrushGray2}" VerticalAlignment="Center" />
+                                                            <Border Background="#E2E8F0" CornerRadius="8" Width="15" Height="15" Margin="5,0,0,0" Cursor="Help" ToolTip="{DynamicResource TipStatFileTotal}">
+                                                                <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#475569" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                            </Border>
+                                                        </StackPanel>
+                                                        <TextBlock Text="{Binding StatusVM.TotalFiles, Mode=OneWay, StringFormat={}{0:N0}}" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource ColorBrush2}" Margin="0,4,0,0" />
+                                                    </StackPanel>
+                                                </Border>
+
+                                                <!-- Col 3: 总占用 -->
+                                                <Border Grid.Column="2" Background="#F8FAFC" CornerRadius="6" Padding="12,10" Margin="3,0,3,0" BorderBrush="{DynamicResource ColorBrush6}" BorderThickness="1">
+                                                    <StackPanel>
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <TextBlock Text="{DynamicResource ArchivedTotalSize}" FontSize="11" Foreground="{DynamicResource ColorBrushGray2}" VerticalAlignment="Center" />
+                                                            <Border Background="#E2E8F0" CornerRadius="8" Width="15" Height="15" Margin="5,0,0,0" Cursor="Help" ToolTip="{DynamicResource TipStatTotalSize}">
+                                                                <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#475569" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                            </Border>
+                                                        </StackPanel>
                                                         <TextBlock Text="{Binding StatusVM.TotalSizeText}" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource ColorBrush2}" Margin="0,4,0,0" />
                                                     </StackPanel>
                                                 </Border>
 
-                                                <!-- Col 3 -->
-                                                <Border Grid.Column="2" Background="#F8FAFC" CornerRadius="6" Padding="12,10" Margin="6,0,0,0" BorderBrush="{DynamicResource ColorBrush6}" BorderThickness="1">
+                                                <!-- Col 4: 可用空间 -->
+                                                <Border Grid.Column="3" Background="#F8FAFC" CornerRadius="6" Padding="12,10" Margin="5,0,0,0" BorderBrush="{DynamicResource ColorBrush6}" BorderThickness="1">
                                                     <StackPanel>
-                                                        <TextBlock Text="{DynamicResource DiskFreeSpace}" FontSize="11" Foreground="{DynamicResource ColorBrushGray2}" />
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <TextBlock Text="{DynamicResource DiskFreeSpace}" FontSize="11" Foreground="{DynamicResource ColorBrushGray2}" VerticalAlignment="Center" />
+                                                            <Border Background="#E2E8F0" CornerRadius="8" Width="15" Height="15" Margin="5,0,0,0" Cursor="Help" ToolTip="{DynamicResource TipStatFreeSpace}">
+                                                                <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#475569" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                            </Border>
+                                                        </StackPanel>
                                                         <TextBlock Text="{Binding BackupVM.TargetDriveFreeSpaceText}" ToolTip="{Binding BackupVM.TargetDriveSubtext}" TextTrimming="CharacterEllipsis" FontSize="18" FontWeight="Bold" Foreground="#10B981" Margin="0,4,0,0" />
+                                                    </StackPanel>
+                                                </Border>
+                                            </Grid>
+
+                                            <!-- Breakdown Row: 相片 / 实况相片(组) / 影片 / 截图 -->
+                                            <Grid Margin="0,0,0,10">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+
+                                                <!-- Breakdown 1: 相片 -->
+                                                <Border Grid.Column="0" Background="#FFFFFF" CornerRadius="6" Padding="10,8" Margin="0,0,5,0" BorderBrush="{DynamicResource ColorBrush6}" BorderThickness="1">
+                                                    <StackPanel>
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <TextBlock Text="{DynamicResource StatStandalonePhotos}" FontSize="11" Foreground="{DynamicResource ColorBrushGray2}" VerticalAlignment="Center" />
+                                                            <Border Background="#E2E8F0" CornerRadius="8" Width="15" Height="15" Margin="5,0,0,0" Cursor="Help" ToolTip="{DynamicResource TipStatStandalonePhotos}">
+                                                                <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#475569" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                            </Border>
+                                                        </StackPanel>
+                                                        <TextBlock Text="{Binding StatusVM.StandalonePhotosCount, Mode=OneWay, StringFormat={}{0:N0}}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource ColorBrush1}" Margin="0,3,0,0" />
+                                                    </StackPanel>
+                                                </Border>
+
+                                                <!-- Breakdown 2: 实况相片(组) -->
+                                                <Border Grid.Column="1" Background="#FFFFFF" CornerRadius="6" Padding="10,8" Margin="3,0,3,0" BorderBrush="{DynamicResource ColorBrush6}" BorderThickness="1">
+                                                    <StackPanel>
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <TextBlock Text="{DynamicResource StatLivePhotos}" FontSize="11" Foreground="{DynamicResource ColorBrushGray2}" VerticalAlignment="Center" />
+                                                            <Border Background="#E2E8F0" CornerRadius="8" Width="15" Height="15" Margin="5,0,0,0" Cursor="Help" ToolTip="{DynamicResource TipStatLivePhotos}">
+                                                                <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#475569" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                            </Border>
+                                                        </StackPanel>
+                                                        <TextBlock Text="{Binding StatusVM.LivePhotosCount, Mode=OneWay, StringFormat={}{0:N0}}" FontSize="16" FontWeight="SemiBold" Foreground="#0284C7" Margin="0,3,0,0" />
+                                                    </StackPanel>
+                                                </Border>
+
+                                                <!-- Breakdown 3: 影片 -->
+                                                <Border Grid.Column="2" Background="#FFFFFF" CornerRadius="6" Padding="10,8" Margin="3,0,3,0" BorderBrush="{DynamicResource ColorBrush6}" BorderThickness="1">
+                                                    <StackPanel>
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <TextBlock Text="{DynamicResource StatStandaloneVideos}" FontSize="11" Foreground="{DynamicResource ColorBrushGray2}" VerticalAlignment="Center" />
+                                                            <Border Background="#E2E8F0" CornerRadius="8" Width="15" Height="15" Margin="5,0,0,0" Cursor="Help" ToolTip="{DynamicResource TipStatStandaloneVideos}">
+                                                                <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#475569" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                            </Border>
+                                                        </StackPanel>
+                                                        <TextBlock Text="{Binding StatusVM.StandaloneVideosCount, Mode=OneWay, StringFormat={}{0:N0}}" FontSize="16" FontWeight="SemiBold" Foreground="#EA580C" Margin="0,3,0,0" />
+                                                    </StackPanel>
+                                                </Border>
+
+                                                <!-- Breakdown 4: 截图 -->
+                                                <Border Grid.Column="3" Background="#FFFFFF" CornerRadius="6" Padding="10,8" Margin="5,0,0,0" BorderBrush="{DynamicResource ColorBrush6}" BorderThickness="1">
+                                                    <StackPanel>
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <TextBlock Text="{DynamicResource StatScreenshots}" FontSize="11" Foreground="{DynamicResource ColorBrushGray2}" VerticalAlignment="Center" />
+                                                            <Border Background="#E2E8F0" CornerRadius="8" Width="15" Height="15" Margin="5,0,0,0" Cursor="Help" ToolTip="{DynamicResource TipStatScreenshots}">
+                                                                <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#475569" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                            </Border>
+                                                        </StackPanel>
+                                                        <TextBlock Text="{Binding StatusVM.ScreenshotsCount, Mode=OneWay, StringFormat={}{0:N0}}" FontSize="16" FontWeight="SemiBold" Foreground="#7C3AED" Margin="0,3,0,0" />
                                                     </StackPanel>
                                                 </Border>
                                             </Grid>
 
                                             <!-- PclHint Banner -->
                                             <controls:PclHint HintType="Success">
-                                                <TextBlock Text="{DynamicResource CrossDriveReadyHint}" FontSize="12" Foreground="#047857" />
+                                                <TextBlock Text="{DynamicResource CrossDriveReadyHint}" FontSize="12" Foreground="#047857" TextWrapping="Wrap" />
                                             </controls:PclHint>
                                         </StackPanel>
                                     </controls:PclCard>
@@ -565,55 +672,14 @@
                                 </controls:PclPageHost.Style>
                                 <StackPanel>
 
-                                    <!-- Card 1: 4 指标卡片 -->
-                                    <controls:PclCard Title="{DynamicResource CardStatsOverview}" CanSwap="False">
-                                        <StackPanel>
-                                            <Grid Margin="0,0,0,12">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="*" />
-                                                </Grid.ColumnDefinitions>
-
-                                                <!-- 1. Total Files -->
-                                                <Border Grid.Column="0" Background="#F8FAFC" CornerRadius="6" Padding="12,10" Margin="0,0,6,0" BorderBrush="{DynamicResource ColorBrush6}" BorderThickness="1">
-                                                    <StackPanel>
-                                                        <TextBlock Text="{DynamicResource StatTotalFiles}" FontSize="11" Foreground="{DynamicResource ColorBrushGray2}" />
-                                                        <TextBlock Text="{Binding TotalFiles, StringFormat='{}{0:N0}'}" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource ColorBrush2}" Margin="0,4,0,0" />
-                                                    </StackPanel>
-                                                </Border>
-
-                                                <!-- 2. Total Size -->
-                                                <Border Grid.Column="1" Background="#F8FAFC" CornerRadius="6" Padding="12,10" Margin="3,0,3,0" BorderBrush="{DynamicResource ColorBrush6}" BorderThickness="1">
-                                                    <StackPanel>
-                                                        <TextBlock Text="{DynamicResource StatTotalSize}" FontSize="11" Foreground="{DynamicResource ColorBrushGray2}" />
-                                                        <TextBlock Text="{Binding TotalSizeText}" FontSize="20" FontWeight="Bold" Foreground="#10B981" Margin="0,4,0,0" />
-                                                    </StackPanel>
-                                                </Border>
-
-                                                <!-- 3. Photos -->
-                                                <Border Grid.Column="2" Background="#F8FAFC" CornerRadius="6" Padding="12,10" Margin="3,0,3,0" BorderBrush="{DynamicResource ColorBrush6}" BorderThickness="1">
-                                                    <StackPanel>
-                                                        <TextBlock Text="{DynamicResource StatPhotosCount}" FontSize="11" Foreground="{DynamicResource ColorBrushGray2}" />
-                                                        <TextBlock Text="{Binding PhotosCount, StringFormat='{}{0:N0}'}" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource ColorBrush1}" Margin="0,4,0,0" />
-                                                    </StackPanel>
-                                                </Border>
-
-                                                <!-- 4. Videos -->
-                                                <Border Grid.Column="3" Background="#F8FAFC" CornerRadius="6" Padding="12,10" Margin="6,0,0,0" BorderBrush="{DynamicResource ColorBrush6}" BorderThickness="1">
-                                                    <StackPanel>
-                                                        <TextBlock Text="{DynamicResource StatVideosCount}" FontSize="11" Foreground="{DynamicResource ColorBrushGray2}" />
-                                                        <TextBlock Text="{Binding VideosCount, StringFormat='{}{0:N0}'}" FontSize="20" FontWeight="Bold" Foreground="#EA580C" Margin="0,4,0,0" />
-                                                    </StackPanel>
-                                                </Border>
-                                            </Grid>
-
-                                            <StackPanel Orientation="Horizontal">
-                                                <controls:PclButton Content="{DynamicResource BtnRefreshStats}" Command="{Binding RefreshStatsCommand}" Height="28" Padding="12,2" />
-                                            </StackPanel>
+                                    <!-- Lightweight Library Self-Check Indicator -->
+                                    <Border Background="#EFF6FF" BorderBrush="#93C5FD" BorderThickness="1" CornerRadius="6" Padding="10,6" Margin="0,0,0,10"
+                                            Visibility="{Binding DataContext.IsLibraryCheckRunning, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock Text="⟳" FontSize="13" FontWeight="Bold" Foreground="#2563EB" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                            <TextBlock Text="{Binding DataContext.LibraryCheckBannerText, RelativeSource={RelativeSource AncestorType=Window}}" FontSize="12" FontWeight="SemiBold" Foreground="#1D4ED8" VerticalAlignment="Center" />
                                         </StackPanel>
-                                    </controls:PclCard>
+                                    </Border>
 
                                     <!-- Card 2: 存储库与数据库就绪状态 -->
                                     <controls:PclCard Title="{DynamicResource CardDbStatus}" CanSwap="False">
@@ -2048,6 +2114,97 @@
                                 </Style>
                             </controls:PclPageHost.Style>
                             <StackPanel>
+                                <!-- Card 0: 疑似重复照片清理工具 (Built-in Tool; NOT in transfer flow) -->
+                                <controls:PclCard Title="{DynamicResource SettingsCardNearDuplicate}" CanSwap="False" DataContext="{Binding SettingsVM}">
+                                    <StackPanel>
+                                        <TextBlock Text="{DynamicResource NearDupToolDesc}"
+                                                   FontSize="12" Foreground="{DynamicResource ColorBrushGray2}" Margin="0,0,0,8" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding NearDuplicateSummaryText}"
+                                                   FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource ColorBrush1}" Margin="0,0,0,10" TextWrapping="Wrap" />
+
+                                        <WrapPanel Margin="0,0,-8,8">
+                                            <controls:PclButton Content="{DynamicResource BtnNearDupScan}" Command="{Binding ScanNearDuplicatesCommand}" ButtonType="Highlight" Height="32" Padding="14,0" Margin="0,0,8,6"
+                                                                Visibility="{Binding IsScanningNearDuplicates, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
+                                            <controls:PclButton Content="{DynamicResource LibraryCancelCheck}" Command="{Binding CancelNearDuplicateScanCommand}" Height="32" Padding="14,0" Margin="0,0,8,6"
+                                                                Visibility="{Binding IsScanningNearDuplicates, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                            <controls:PclButton Content="{DynamicResource BtnNearDupApplyAll}" Command="{Binding ApplyAllNearDuplicateRecommendationsCommand}" Height="32" Padding="14,0" Margin="0,0,8,6"
+                                                                Visibility="{Binding HasNearDuplicateGroups, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                        </WrapPanel>
+
+                                        <TextBlock Text="{Binding NearDuplicateStatus}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource ColorBrushGray2}" Margin="0,0,0,8">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding NearDuplicateStatus}" Value="">
+                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+
+                                        <ScrollViewer MaxHeight="440" VerticalScrollBarVisibility="Auto"
+                                                      Visibility="{Binding HasNearDuplicateGroups, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                            <ItemsControl ItemsSource="{Binding NearDuplicateGroups}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Border Background="#F8FAFC" BorderBrush="{DynamicResource ColorBrush6}" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,0,0,10">
+                                                            <StackPanel>
+                                                                <Grid Margin="0,0,0,8">
+                                                                    <Grid.ColumnDefinitions>
+                                                                        <ColumnDefinition Width="*" />
+                                                                        <ColumnDefinition Width="Auto" />
+                                                                    </Grid.ColumnDefinitions>
+                                                                    <TextBlock Grid.Column="0" Text="{Binding HeaderText}" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource ColorBrush1}" VerticalAlignment="Center" />
+                                                                    <controls:PclButton Grid.Column="1" Content="{DynamicResource BtnNearDupConfirmGroup}"
+                                                                                        Command="{Binding DataContext.ConfirmNearDuplicateGroupCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                                                        CommandParameter="{Binding}"
+                                                                                        Height="28" Padding="10,0" />
+                                                                </Grid>
+                                                                <ItemsControl ItemsSource="{Binding Items}">
+                                                                    <ItemsControl.ItemsPanel>
+                                                                        <ItemsPanelTemplate>
+                                                                            <WrapPanel />
+                                                                        </ItemsPanelTemplate>
+                                                                    </ItemsControl.ItemsPanel>
+                                                                    <ItemsControl.ItemTemplate>
+                                                                        <DataTemplate>
+                                                                            <Border Width="210" Background="#FFFFFF" BorderBrush="{DynamicResource ColorBrush6}" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,0,8,8">
+                                                                                <StackPanel>
+                                                                                    <Border Height="115" Background="#E2E8F0" CornerRadius="4" Margin="0,0,0,6" ClipToBounds="True">
+                                                                                        <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" />
+                                                                                    </Border>
+                                                                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                                                                        <RadioButton GroupName="{Binding GroupId}" IsChecked="{Binding IsSelectedToKeep, Mode=TwoWay}" Content="{DynamicResource NearDupKeepLabel}" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                                                                        <Border Background="#D1FAE5" CornerRadius="8" Padding="6,1" Margin="6,0,0,0"
+                                                                                                Visibility="{Binding IsRecommendedKeep, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                                                                            <TextBlock Text="{DynamicResource NearDupRecommendedBadge}" FontSize="10" FontWeight="SemiBold" Foreground="#059669" />
+                                                                                        </Border>
+                                                                                    </StackPanel>
+                                                                                    <TextBlock FontSize="11" Foreground="{DynamicResource ColorBrush1}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis">
+                                                                                        <Run Text="{Binding FormatLabel, Mode=OneWay}" />
+                                                                                        <Run Text=" · " />
+                                                                                        <Run Text="{Binding SizeText, Mode=OneWay}" />
+                                                                                        <Run Text=" · " />
+                                                                                        <Run Text="{Binding ResolutionText, Mode=OneWay}" />
+                                                                                    </TextBlock>
+                                                                                    <TextBlock Text="{Binding DeviceName}" FontSize="11" Foreground="{DynamicResource ColorBrushGray2}" TextTrimming="CharacterEllipsis" />
+                                                                                    <TextBlock Text="{Binding TakenAtText}" FontSize="11" Foreground="{DynamicResource ColorBrushGray2}" />
+                                                                                    <TextBlock Text="{Binding FileName}" FontSize="10.5" FontFamily="Consolas" Foreground="{DynamicResource ColorBrushGray2}" TextTrimming="CharacterEllipsis" />
+                                                                                </StackPanel>
+                                                                            </Border>
+                                                                        </DataTemplate>
+                                                                    </ItemsControl.ItemTemplate>
+                                                                </ItemsControl>
+                                                            </StackPanel>
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </ScrollViewer>
+                                    </StackPanel>
+                                </controls:PclCard>
+
                                 <!-- Card 1: 文件时间校准工具 (原: EXIF 拍摄时间批量系统校准) -->
                                 <controls:PclCard Title="{DynamicResource SettingsCardToolExifSync}" CanSwap="False" DataContext="{Binding SettingsVM}">
                                     <StackPanel>

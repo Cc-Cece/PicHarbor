@@ -341,13 +341,19 @@ public sealed class FileCopier : IDisposable
                 return new CopyResult(CopyStatus.Failed, file, null, 0, error);
             }
 
-            if (file.Source == UsbMediaSource.CplAssets &&
-                !string.IsNullOrWhiteSpace(sha256) &&
-                journal.HasCompletedHash(sha256, destinationRoot))
+            if (!string.IsNullOrWhiteSpace(sha256))
             {
-                SafeDelete(stagingPath);
-                progressWatchdog?.RecordProgress();
-                return new CopyResult(CopyStatus.Skipped, file, null, 0, "Duplicate content already backed up from DCIM.");
+                PicHarbor.Core.Storage.LibraryMedia? existingMatch = FindCrossDeviceDuplicate(file.Size, sha256);
+                if (existingMatch is not null)
+                {
+                    SafeDelete(stagingPath);
+                    journal.MarkExternalSourceVerified(file, existingMatch);
+                    progressWatchdog?.RecordProgress();
+                    string reason = file.Source == UsbMediaSource.CplAssets
+                        ? "Duplicate content already backed up from DCIM."
+                        : "Duplicate content already in library.";
+                    return new CopyResult(CopyStatus.Skipped, file, null, 0, reason);
+                }
             }
 
             MediaMetadata metadata = metadataExtractor.Extract(stagingPath);
@@ -524,6 +530,48 @@ public sealed class FileCopier : IDisposable
         string ext = Path.GetExtension(file.Path);
         return string.Equals(ext, ".jpg", StringComparison.OrdinalIgnoreCase) ||
                string.Equals(ext, ".jpeg", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private PicHarbor.Core.Storage.LibraryMedia? FindCrossDeviceDuplicate(long sizeBytes, string sha256)
+    {
+        foreach (var media in catalogMedia)
+        {
+            if (media.Size != sizeBytes ||
+                media.State != PicHarbor.Core.Storage.ReplicaState.Available ||
+                !string.Equals(media.Sha256, sha256, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            string existing = PicHarbor.Core.Storage.ArchivePathResolver.Resolve(media.Root, media.RelativePath);
+            if (File.Exists(existing) && new FileInfo(existing).Length == sizeBytes)
+            {
+                return media;
+            }
+        }
+
+        PicHarbor.Core.Storage.LibraryMedia? localMatch = journal.FindCompletedBySizeAndHash(sizeBytes, sha256, destinationRoot);
+        if (localMatch is not null)
+        {
+            return localMatch;
+        }
+
+        if (fallbackJournals is not null)
+        {
+            string localLibraryId = journal.GetLibraryIdentity().LibraryId;
+            foreach (TransferJournal fallback in fallbackJournals)
+            {
+                if (fallback.GetLibraryIdentity().LibraryId != localLibraryId) continue;
+                string fallbackRoot = Path.GetDirectoryName(Path.GetDirectoryName(fallback.DatabasePath))!;
+                PicHarbor.Core.Storage.LibraryMedia? fallbackMatch = fallback.FindCompletedBySizeAndHash(sizeBytes, sha256, fallbackRoot);
+                if (fallbackMatch is not null)
+                {
+                    return fallbackMatch;
+                }
+            }
+        }
+
+        return null;
     }
 
     private static void SafeDelete(string path)

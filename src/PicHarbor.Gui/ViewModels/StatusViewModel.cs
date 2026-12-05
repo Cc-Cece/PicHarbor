@@ -42,7 +42,25 @@ public partial class StatusViewModel : ObservableObject
     private int photosCount = 0;
 
     [ObservableProperty]
+    private int standalonePhotosCount = 0;
+
+    [ObservableProperty]
+    private int livePhotosCount = 0;
+
+    [ObservableProperty]
     private int videosCount = 0;
+
+    [ObservableProperty]
+    private int standaloneVideosCount = 0;
+
+    [ObservableProperty]
+    private int liveMotionVideosCount = 0;
+
+    [ObservableProperty]
+    private int screenshotsCount = 0;
+
+    [ObservableProperty]
+    private int auxiliaryFilesCount = 0;
 
     [ObservableProperty]
     private string lastBackupTime = "N/A";
@@ -130,7 +148,13 @@ public partial class StatusViewModel : ObservableObject
         ItemCount = stats.ItemCount;
         TotalSizeText = ByteSize.Humanize(stats.TotalBytes);
         PhotosCount = stats.PhotosCount;
+        StandalonePhotosCount = stats.StandalonePhotosCount;
+        LivePhotosCount = stats.LivePhotosCount;
         VideosCount = stats.VideosCount;
+        StandaloneVideosCount = stats.StandaloneVideosCount;
+        LiveMotionVideosCount = stats.LiveMotionVideosCount;
+        ScreenshotsCount = stats.ScreenshotsCount;
+        AuxiliaryFilesCount = stats.AuxiliaryFilesCount;
         LastBackupTime = stats.LastBackupTime?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") ?? "N/A";
 
         Devices.Clear();

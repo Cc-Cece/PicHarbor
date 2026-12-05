@@ -233,7 +233,15 @@ export const toolsApi = {
   cleanupSyncFolder: (folder) =>
     apiFetch("/api/tools/iphone-sync-folders/cleanup", { method: "POST", body: { folder } }),
   ignoreSyncFolder: (libraryId, folder) =>
-    apiFetch("/api/tools/iphone-sync-folders/ignore", { method: "POST", body: { libraryId, folder } })
+    apiFetch("/api/tools/iphone-sync-folders/ignore", { method: "POST", body: { libraryId, folder } }),
+  nearDuplicateSummary: (libraryId) => {
+    const qs = libraryId ? `?libraryId=${encodeURIComponent(libraryId)}` : "";
+    return apiFetch(`/api/tools/near-duplicates/summary${qs}`);
+  },
+  scanNearDuplicates: (libraryId) =>
+    apiFetch("/api/tools/near-duplicates/scan", { method: "POST", body: { libraryId } }),
+  recycleNearDuplicates: (libraryId, items) =>
+    apiFetch("/api/tools/near-duplicates/recycle", { method: "POST", body: { libraryId, items } })
 };
 
 export const remoteApi = {

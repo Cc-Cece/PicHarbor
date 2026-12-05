@@ -19,10 +19,10 @@ public sealed class LibraryMaintenanceService
         return result.OrderByDescending(c=>c.RecycledAt).ToList();
     }
     /// <summary>Checks included members, recycles identical redundant copies, and conditionally expires old copies.</summary>
-    public Task<LibraryCheckResult> CheckAsync(LibraryCatalog catalog, CancellationToken cancellationToken = default)
-        => Task.Run(() => Check(catalog, cancellationToken), cancellationToken);
+    public Task<LibraryCheckResult> CheckAsync(LibraryCatalog catalog, CancellationToken cancellationToken = default, Action<int, int>? onProgress = null)
+        => Task.Run(() => Check(catalog, cancellationToken, onProgress), cancellationToken);
 
-    private static LibraryCheckResult Check(LibraryCatalog catalog, CancellationToken ct)
+    private static LibraryCheckResult Check(LibraryCatalog catalog, CancellationToken ct, Action<int, int>? onProgress = null)
     {
         var leases = new List<IDisposable>();
         var errors = new List<string>();
@@ -47,11 +47,19 @@ public sealed class LibraryMaintenanceService
                         else errors.Add("Some files could not be reorganized in "+member.Root);
                     }
                     Recover(journal, member.Root, errors);
-                    foreach (var media in journal.ReadLibraryMedia(member.Root))
+                    var memberMedia = journal.ReadLibraryMedia(member.Root)
+                        .Where(m => m.State != ReplicaState.Recycled && !IsAuxiliary(m.RelativePath))
+                        .ToList();
+                    int memberTotal = checkedCount + memberMedia.Count;
+                    onProgress?.Invoke(checkedCount, memberTotal);
+                    foreach (var media in memberMedia)
                     {
                         ct.ThrowIfCancellationRequested();
-                        if (media.State == ReplicaState.Recycled || IsAuxiliary(media.RelativePath)) continue;
                         checkedCount++;
+                        if (checkedCount == 1 || checkedCount % 10 == 0 || checkedCount == memberTotal)
+                        {
+                            onProgress?.Invoke(checkedCount, memberTotal);
+                        }
                         try
                         {
                             string path = ArchivePathResolver.Resolve(member.Root, media.RelativePath);
@@ -133,6 +141,84 @@ public sealed class LibraryMaintenanceService
             return new(checkedCount, recycled, purged, errors);
         }
         finally { foreach (var lease in leases.AsEnumerable().Reverse()) lease.Dispose(); }
+    }
+
+    /// <summary>
+    /// Moves a user-confirmed near-duplicate (and optional paired Live Photo motion clip) into the 30-day recycle area.
+    /// Never physically deletes user photos directly; all recycled items remain recoverable via <see cref="Restore"/>.
+    /// </summary>
+    public string RecycleNearDuplicate(
+        string root,
+        string relativePath,
+        string keeperRoot,
+        string keeperRelativePath,
+        string? pairedMotionRelativePath = null,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(root);
+        ArgumentException.ThrowIfNullOrWhiteSpace(relativePath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(keeperRoot);
+        ArgumentException.ThrowIfNullOrWhiteSpace(keeperRelativePath);
+
+        string keeperFullPath = ArchivePathResolver.Resolve(keeperRoot, keeperRelativePath);
+        if (!File.Exists(keeperFullPath))
+        {
+            throw new InvalidOperationException("Keeper file does not exist on disk; refusing to recycle near-duplicate.");
+        }
+
+        using var lease = LibraryWriteCoordinator.Acquire(root);
+        using var journal = TransferJournal.Open(root);
+        string opId = RecycleOneNearDuplicateFile(journal, root, relativePath, keeperRoot, keeperRelativePath, ct);
+
+        if (!string.IsNullOrWhiteSpace(pairedMotionRelativePath))
+        {
+            string motionFullPath = ArchivePathResolver.Resolve(root, pairedMotionRelativePath);
+            if (File.Exists(motionFullPath))
+            {
+                RecycleOneNearDuplicateFile(journal, root, pairedMotionRelativePath, keeperRoot, keeperRelativePath, ct);
+            }
+        }
+
+        return opId;
+    }
+
+    private static string RecycleOneNearDuplicateFile(
+        TransferJournal journal,
+        string root,
+        string relativePath,
+        string keeperRoot,
+        string keeperRelativePath,
+        CancellationToken ct)
+    {
+        string sourceFullPath = ArchivePathResolver.Resolve(root, relativePath);
+        if (!File.Exists(sourceFullPath))
+        {
+            throw new FileNotFoundException("Near-duplicate file not found on disk.", sourceFullPath);
+        }
+
+        long size = new FileInfo(sourceFullPath).Length;
+        string hash = Digest(sourceFullPath, ct: ct);
+        string id = Guid.NewGuid().ToString("N");
+        string target = $".picharbor/recycle/{id}/{Path.GetFileName(relativePath)}";
+        using (var prepare = journal.Connection.CreateCommand())
+        {
+            prepare.CommandText = "INSERT INTO maintenance_operations VALUES($id,'NearDuplicate','Prepared',$source,$target,$root,$keeper,$hash,$size,$at);";
+            prepare.Parameters.AddWithValue("$id", id);
+            prepare.Parameters.AddWithValue("$source", relativePath);
+            prepare.Parameters.AddWithValue("$target", target);
+            prepare.Parameters.AddWithValue("$root", keeperRoot);
+            prepare.Parameters.AddWithValue("$keeper", keeperRelativePath);
+            prepare.Parameters.AddWithValue("$hash", hash);
+            prepare.Parameters.AddWithValue("$size", size);
+            prepare.Parameters.AddWithValue("$at", DateTimeOffset.UtcNow.ToString("O"));
+            prepare.ExecuteNonQuery();
+        }
+
+        string destination = ArchivePathResolver.Resolve(root, target);
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        File.Move(sourceFullPath, destination);
+        Complete(journal, id, relativePath);
+        return id;
     }
 
     /// <summary>Restores one recycled duplicate, retaining source history.</summary>
@@ -228,12 +314,12 @@ public sealed class LibraryMaintenanceService
         }
     }
 
-    private sealed record Operation(string Id, string Source, string Target, string KeeperRoot, string Keeper, string Hash, DateTimeOffset At);
+    private sealed record Operation(string Id, string OperationType, string Source, string Target, string KeeperRoot, string Keeper, string Hash, DateTimeOffset At);
     private static List<Operation> ReadOperations(TransferJournal journal, string state)
     {
-        using var cmd = journal.Connection.CreateCommand(); cmd.CommandText = "SELECT operation_id,source_path,target_path,keeper_root,keeper_path,sha256,created_at FROM maintenance_operations WHERE state=$state;";
+        using var cmd = journal.Connection.CreateCommand(); cmd.CommandText = "SELECT operation_id,kind,source_path,target_path,keeper_root,keeper_path,sha256,created_at FROM maintenance_operations WHERE state=$state;";
         cmd.Parameters.AddWithValue("$state", state); using var reader = cmd.ExecuteReader(); var result = new List<Operation>();
-        while (reader.Read()) result.Add(new(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4), reader.GetString(5), DateTimeOffset.Parse(reader.GetString(6))));
+        while (reader.Read()) result.Add(new(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4), reader.GetString(5), reader.GetString(6), DateTimeOffset.Parse(reader.GetString(7))));
         return result;
     }
 
@@ -245,13 +331,21 @@ public sealed class LibraryMaintenanceService
             ct.ThrowIfCancellationRequested();
             try
             {
-                var known=catalog.ReadMedia().Where(m=>m.State==ReplicaState.Available && m.Sha256==op.Hash).ToList();
-                var keeperMedia=known.FirstOrDefault(m=>m.Root==op.KeeperRoot && m.RelativePath==op.Keeper) ?? known.FirstOrDefault();
-                if(keeperMedia is null) continue;
-                string keeper = ArchivePathResolver.Resolve(keeperMedia.Root, keeperMedia.RelativePath);
-                if (!File.Exists(keeper)) continue;
-                using var keeperStream=new FileStream(keeper,FileMode.Open,FileAccess.Read,FileShare.Read);
-                if (Convert.ToHexString(SHA256.HashData(keeperStream)).ToLowerInvariant() != op.Hash) continue;
+                if (string.Equals(op.OperationType, "NearDuplicate", StringComparison.OrdinalIgnoreCase))
+                {
+                    string keeperPath = ArchivePathResolver.Resolve(op.KeeperRoot, op.Keeper);
+                    if (!File.Exists(keeperPath)) continue;
+                }
+                else
+                {
+                    var known=catalog.ReadMedia().Where(m=>m.State==ReplicaState.Available && m.Sha256==op.Hash).ToList();
+                    var keeperMedia=known.FirstOrDefault(m=>m.Root==op.KeeperRoot && m.RelativePath==op.Keeper) ?? known.FirstOrDefault();
+                    if(keeperMedia is null) continue;
+                    string keeper = ArchivePathResolver.Resolve(keeperMedia.Root, keeperMedia.RelativePath);
+                    if (!File.Exists(keeper)) continue;
+                    using var keeperStream=new FileStream(keeper,FileMode.Open,FileAccess.Read,FileShare.Read);
+                    if (Convert.ToHexString(SHA256.HashData(keeperStream)).ToLowerInvariant() != op.Hash) continue;
+                }
                 string target = ArchivePathResolver.Resolve(root, op.Target);
                 if (File.Exists(target) && Digest(target) != op.Hash) continue;
                 File.Delete(target);

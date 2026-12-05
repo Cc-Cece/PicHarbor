@@ -27,6 +27,19 @@ public sealed record SyncFolderCleanupRequest(string? Folder = null);
 
 public sealed record SyncFolderIgnoreRequest(string? LibraryId = null, string? Folder = null);
 
+public sealed record NearDuplicateScanRequest(string? LibraryId = null);
+
+public sealed record NearDuplicateRecycleItemRequest(
+    string Root,
+    string RelativePath,
+    string KeeperRoot,
+    string KeeperRelativePath,
+    string? PairedMotionRelativePath = null);
+
+public sealed record NearDuplicateRecycleRequest(
+    string? LibraryId = null,
+    IReadOnlyList<NearDuplicateRecycleItemRequest>? Items = null);
+
 public static class ToolsEndpoints
 {
     private const int MaxPreviewItems = 200;
@@ -552,6 +565,171 @@ public static class ToolsEndpoints
             using TransferJournal journal = TransferJournal.Open(root!.RootPath);
             journal.AddIgnoredSyncFolder(body.Folder.Trim());
             return Results.Ok(new { ignored = true, folder = body.Folder.Trim() });
+        });
+
+        endpoints.MapGet("/api/tools/near-duplicates/summary", (
+            string? libraryId,
+            LibraryRootRegistry registry) =>
+        {
+            if (!TryResolveLibrary(registry, libraryId, out LibraryRoot? root, out IResult? err))
+            {
+                return err!;
+            }
+
+            if (!Directory.Exists(root!.RootPath) || !File.Exists(TransferJournal.ResolveDatabasePath(root.RootPath)))
+            {
+                return Results.Ok(new { libraryId = root.Id, hasSummary = false, summary = (object?)null });
+            }
+
+            NearDuplicateScanSummary? summary = NearDuplicateScanner.GetLastSummary(root.RootPath);
+            return Results.Ok(new
+            {
+                libraryId = root.Id,
+                hasSummary = summary is not null,
+                summary = summary is null ? null : new
+                {
+                    scannedAtUtc = summary.ScannedAtUtc,
+                    groupCount = summary.GroupCount,
+                    duplicateItemCount = summary.DuplicateItemCount,
+                    reclaimableBytes = summary.ReclaimableBytes,
+                    reclaimableText = ByteSize.Humanize(summary.ReclaimableBytes)
+                }
+            });
+        });
+
+        endpoints.MapPost("/api/tools/near-duplicates/scan", async (
+            NearDuplicateScanRequest? body,
+            LibraryRootRegistry registry,
+            CancellationToken ct) =>
+        {
+            if (!TryResolveLibrary(registry, body?.LibraryId, out LibraryRoot? root, out IResult? err))
+            {
+                return err!;
+            }
+
+            if (!Directory.Exists(root!.RootPath) || !File.Exists(TransferJournal.ResolveDatabasePath(root.RootPath)))
+            {
+                return ApiError.Result(StatusCodes.Status404NotFound, "DATABASE_NOT_FOUND", "Archive database not found.");
+            }
+
+            var scanner = new NearDuplicateScanner();
+            NearDuplicateScanResult result = await scanner.ScanAsync(root.RootPath, onProgress: null, ct).ConfigureAwait(false);
+
+            return Results.Ok(new
+            {
+                libraryId = root.Id,
+                summary = new
+                {
+                    scannedAtUtc = result.Summary.ScannedAtUtc,
+                    groupCount = result.Summary.GroupCount,
+                    duplicateItemCount = result.Summary.DuplicateItemCount,
+                    reclaimableBytes = result.Summary.ReclaimableBytes,
+                    reclaimableText = ByteSize.Humanize(result.Summary.ReclaimableBytes)
+                },
+                groups = result.Groups.Select(g => new
+                {
+                    groupId = g.GroupId,
+                    isVideoGroup = g.IsVideoGroup,
+                    maxHammingDistance = g.MaxHammingDistance,
+                    items = g.Items.Select(it => new
+                    {
+                        root = it.Root,
+                        relativePath = it.RelativePath,
+                        fileName = Path.GetFileName(it.RelativePath),
+                        format = it.Format,
+                        sizeBytes = it.SizeBytes,
+                        totalSizeBytes = it.TotalSizeBytes,
+                        sizeText = ByteSize.Humanize(it.TotalSizeBytes),
+                        width = it.Width,
+                        height = it.Height,
+                        deviceName = it.DeviceName,
+                        takenAt = it.TakenAt,
+                        archivedAt = it.ArchivedAt,
+                        isVideo = it.IsVideo,
+                        hasLiveMotionClip = it.HasLiveMotionClip,
+                        pairedMotionRelativePath = it.PairedMotionRelativePath,
+                        pairedMotionSizeBytes = it.PairedMotionSizeBytes,
+                        isRecommendedKeep = it.IsRecommendedKeep,
+                        thumbUrl = $"/api/libraries/{Uri.EscapeDataString(root.Id)}/thumb/{string.Join('/', it.RelativePath.Replace('\\', '/').Split('/').Select(Uri.EscapeDataString))}?size=sm"
+                    }).ToList()
+                }).ToList()
+            });
+        });
+
+        endpoints.MapPost("/api/tools/near-duplicates/recycle", (
+            NearDuplicateRecycleRequest? body,
+            LibraryRootRegistry registry,
+            CancellationToken ct) =>
+        {
+            if (body is null || body.Items is null || body.Items.Count == 0)
+            {
+                return ApiError.Result(StatusCodes.Status400BadRequest, "INVALID_REQUEST", "At least one item is required.");
+            }
+
+            if (!TryResolveLibrary(registry, body.LibraryId, out LibraryRoot? root, out IResult? err))
+            {
+                return err!;
+            }
+
+            var allowedRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                LongPath.NormalizeIdentityPath(root!.RootPath)
+            };
+            if (File.Exists(Path.Combine(root.RootPath, TransferJournal.MetadataFolderName, "library.json")))
+            {
+                var catalog = new LibraryCatalog(root.RootPath);
+                foreach (var m in catalog.Members)
+                {
+                    allowedRoots.Add(LongPath.NormalizeIdentityPath(m.Root));
+                }
+            }
+
+            var maintenance = new LibraryMaintenanceService();
+            int recycledCount = 0;
+            var errors = new List<string>();
+
+            foreach (NearDuplicateRecycleItemRequest item in body.Items)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (string.IsNullOrWhiteSpace(item.Root) ||
+                    string.IsNullOrWhiteSpace(item.RelativePath) ||
+                    string.IsNullOrWhiteSpace(item.KeeperRoot) ||
+                    string.IsNullOrWhiteSpace(item.KeeperRelativePath))
+                {
+                    errors.Add("Missing required path fields.");
+                    continue;
+                }
+
+                if (!allowedRoots.Contains(LongPath.NormalizeIdentityPath(item.Root)) ||
+                    !allowedRoots.Contains(LongPath.NormalizeIdentityPath(item.KeeperRoot)))
+                {
+                    errors.Add($"Path outside registered library: {item.RelativePath}");
+                    continue;
+                }
+
+                try
+                {
+                    maintenance.RecycleNearDuplicate(
+                        item.Root,
+                        item.RelativePath,
+                        item.KeeperRoot,
+                        item.KeeperRelativePath,
+                        item.PairedMotionRelativePath,
+                        ct);
+                    recycledCount++;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+                {
+                    errors.Add($"{item.RelativePath}: {ex.Message}");
+                }
+            }
+
+            return Results.Ok(new
+            {
+                libraryId = root.Id,
+                recycledCount,
+                errors
+            });
         });
 
         return endpoints;

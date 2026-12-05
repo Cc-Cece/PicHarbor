@@ -43,6 +43,7 @@ let iphoneProbe = {
 let statsData = null;
 let statsErrorCode = null;
 let statsLoading = false;
+let activeLibraryCheckTask = null;
 let heroError = "";
 
 const iphoneScopeState = {
@@ -1106,22 +1107,67 @@ function renderCanvas() {
       pathLine.textContent = "—";
     }
 
+    const kpiHelpHtml = (tipKey) => `
+      <span class="kpi-help-wrap">
+        <button type="button" class="kpi-help-btn" aria-label="${escapeAttr(t(tipKey))}" title="${escapeAttr(t(tipKey))}">?</button>
+        <span class="kpi-help-tip" role="tooltip">${escapeHtml(t(tipKey))}</span>
+      </span>`;
+
     const kpis = document.createElement("div");
-    kpis.className = "kpi-grid kpi-3";
+    kpis.className = "kpi-grid kpi-4";
     kpis.innerHTML = `
       <div class="kpi-tile">
-        <div class="kpi-label">${escapeHtml(t("ArchivedMediaCount"))}</div>
-        <div class="kpi-val">${s ? `${formatNumber(s.itemCount)} <span class="kpi-unit">${escapeHtml(t("UnitSheet"))}</span>` : "—"}</div>
+        <div class="kpi-label">${escapeHtml(t("StatMediaItems"))}${kpiHelpHtml("TipStatMediaTotal")}</div>
+        <div class="kpi-val">${s ? `${formatNumber(s.itemCount)} <span class="kpi-unit">${escapeHtml(t("UnitItem"))}</span>` : "—"}</div>
       </div>
       <div class="kpi-tile">
-        <div class="kpi-label">${escapeHtml(t("ArchivedTotalSize"))}</div>
+        <div class="kpi-label">${escapeHtml(t("StatTotalFiles"))}${kpiHelpHtml("TipStatFileTotal")}</div>
+        <div class="kpi-val">${s ? formatNumber(s.totalFiles) : "—"}</div>
+      </div>
+      <div class="kpi-tile">
+        <div class="kpi-label">${escapeHtml(t("ArchivedTotalSize"))}${kpiHelpHtml("TipStatTotalSize")}</div>
         <div class="kpi-val">${s ? escapeHtml(s.totalSizeText) : "—"}</div>
       </div>
       <div class="kpi-tile">
-        <div class="kpi-label">${escapeHtml(t("DiskFreeSpace"))}</div>
+        <div class="kpi-label">${escapeHtml(t("DiskFreeSpace"))}${kpiHelpHtml("TipStatFreeSpace")}</div>
         <div class="kpi-val accent-ok">${s ? escapeHtml(s.availableFreeText) : "—"}</div>
       </div>
     `;
+
+    const subKpis = document.createElement("div");
+    subKpis.className = "kpi-grid kpi-4 kpi-sub-grid";
+    subKpis.innerHTML = `
+      <div class="kpi-tile">
+        <div class="kpi-label">${escapeHtml(t("StatStandalonePhotos"))}${kpiHelpHtml("TipStatStandalonePhotos")}</div>
+        <div class="kpi-val">${s ? formatNumber(s.standalonePhotosCount ?? 0) : "—"}</div>
+      </div>
+      <div class="kpi-tile">
+        <div class="kpi-label">${escapeHtml(t("StatLivePhotos"))}${kpiHelpHtml("TipStatLivePhotos")}</div>
+        <div class="kpi-val">${s ? formatNumber(s.livePhotosCount ?? 0) : "—"}</div>
+      </div>
+      <div class="kpi-tile">
+        <div class="kpi-label">${escapeHtml(t("StatStandaloneVideos"))}${kpiHelpHtml("TipStatStandaloneVideos")}</div>
+        <div class="kpi-val accent-warn">${s ? formatNumber(s.standaloneVideosCount ?? 0) : "—"}</div>
+      </div>
+      <div class="kpi-tile">
+        <div class="kpi-label">${escapeHtml(t("StatScreenshots"))}${kpiHelpHtml("TipStatScreenshots")}</div>
+        <div class="kpi-val">${s ? formatNumber(s.screenshotsCount ?? 0) : "—"}</div>
+      </div>
+    `;
+
+    const wireHelpToggles = (container) => {
+      container.querySelectorAll(".kpi-help-btn").forEach((btn) => {
+        btn.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          const wrap = btn.closest(".kpi-help-wrap");
+          const wasOpen = wrap?.classList.contains("open");
+          document.querySelectorAll(".kpi-help-wrap.open").forEach((el) => el.classList.remove("open"));
+          if (wrap && !wasOpen) wrap.classList.add("open");
+        });
+      });
+    };
+    wireHelpToggles(kpis);
+    wireHelpToggles(subKpis);
 
     const crossHint = document.createElement("div");
     crossHint.className = "inline-status ok";
@@ -1132,83 +1178,41 @@ function renderCanvas() {
     plugSub.style.fontSize = "12px";
     plugSub.textContent = t("StoragePlugAndPlay");
 
-    body.append(plugSub, pathLine, kpis, crossHint);
+    const selfCheckBanner = buildSelfCheckBanner();
+    if (selfCheckBanner) canvas.appendChild(selfCheckBanner);
+
+    body.append(plugSub, pathLine, kpis, subKpis, crossHint);
     card.append(head, body);
     canvas.appendChild(card);
-
-    if (s && s.hasDatabase) {
-      const summaryCard = document.createElement("div");
-      summaryCard.className = "card";
-      summaryCard.innerHTML = `
-        <div class="card-head">${escapeHtml(t("CardDbStatus"))}</div>
-        <div class="card-body">
-          <table class="kv-table">
-            <tr><th>${escapeHtml(t("LabelLastBackupTime"))}</th><td>${escapeHtml(formatDateTime(s.lastBackupTime))}</td></tr>
-            <tr><th>${escapeHtml(t("StatTotalFiles"))}</th><td class="mono">${formatNumber(s.totalFiles)}</td></tr>
-            <tr><th>${escapeHtml(t("CardConnectedDevices"))}</th><td class="mono">${formatNumber((s.devices || []).length)}</td></tr>
-          </table>
-        </div>
-      `;
-      canvas.appendChild(summaryCard);
-    }
     return;
   }
 
-  // Sub-tab: status & device history (StatusViewModel)
-  const statsCard = document.createElement("div");
-  statsCard.className = "card";
-  const statsHead = document.createElement("div");
-  statsHead.className = "card-head card-head-row";
-  const statsTitle = document.createElement("span");
-  statsTitle.textContent = t("CardStatsOverview");
+  // Sub-tab: status & device history (StatusViewModel) — duplicate stats card removed; keep DB status & device history
+  const selfCheckBanner = buildSelfCheckBanner();
+  if (selfCheckBanner) canvas.appendChild(selfCheckBanner);
+
+  const dbCard = document.createElement("div");
+  dbCard.className = "card";
+  const dbHead = document.createElement("div");
+  dbHead.className = "card-head card-head-row";
+  const dbTitle = document.createElement("span");
+  dbTitle.textContent = t("CardDbStatus");
   const refreshStatsBtn = document.createElement("button");
   refreshStatsBtn.type = "button";
   refreshStatsBtn.className = "tool-btn";
   refreshStatsBtn.textContent = t("PairRefresh");
   refreshStatsBtn.disabled = statsLoading;
   refreshStatsBtn.addEventListener("click", () => runCommand(refreshStatsBtn, loadStats));
-  statsHead.append(statsTitle, refreshStatsBtn);
-
-  const statsBody = document.createElement("div");
-  statsBody.className = "card-body";
-  const combinedPhotos = s ? ((s.photosCount || 0) + (s.screenshotsCount || 0)) : 0;
-  statsBody.innerHTML = `
-    <div class="kpi-grid kpi-5">
-      <div class="kpi-tile">
-        <div class="kpi-label">${escapeHtml(t("ArchivedMediaCount"))}</div>
-        <div class="kpi-val">${s ? formatNumber(s.itemCount) : "0"}</div>
-      </div>
-      <div class="kpi-tile">
-        <div class="kpi-label">${escapeHtml(t("StatTotalFiles"))}</div>
-        <div class="kpi-val">${s ? formatNumber(s.totalFiles) : "0"}</div>
-      </div>
-      <div class="kpi-tile">
-        <div class="kpi-label">${escapeHtml(t("StatTotalSize"))}</div>
-        <div class="kpi-val accent-ok">${s ? escapeHtml(s.totalSizeText) : "0 B"}</div>
-      </div>
-      <div class="kpi-tile">
-        <div class="kpi-label">${escapeHtml(t("StatPhotosCount"))}</div>
-        <div class="kpi-val">${formatNumber(combinedPhotos)}</div>
-      </div>
-      <div class="kpi-tile">
-        <div class="kpi-label">${escapeHtml(t("StatVideosCount"))}</div>
-        <div class="kpi-val accent-warn">${s ? formatNumber(s.videosCount) : "0"}</div>
-      </div>
-    </div>
-  `;
-  statsCard.append(statsHead, statsBody);
-
-  const dbCard = document.createElement("div");
-  dbCard.className = "card";
-  dbCard.innerHTML = `
-    <div class="card-head">${escapeHtml(t("CardDbStatus"))}</div>
-    <div class="card-body">
+  dbHead.append(dbTitle, refreshStatsBtn);
+  const dbBody = document.createElement("div");
+  dbBody.className = "card-body";
+  dbBody.innerHTML = `
       <table class="kv-table">
         <tr><th>${escapeHtml(t("LabelSqliteDbPath"))}</th><td class="mono">${escapeHtml(s?.databasePath || "—")}</td></tr>
         <tr><th>${escapeHtml(t("LabelLastBackupTime"))}</th><td>${escapeHtml(formatDateTime(s?.lastBackupTime))}</td></tr>
       </table>
-    </div>
   `;
+  dbCard.append(dbHead, dbBody);
 
   const devCard = document.createElement("div");
   devCard.className = "card";
@@ -1278,7 +1282,20 @@ function renderCanvas() {
   }
 
   devCard.append(devHead, devBody);
-  canvas.append(statsCard, dbCard, devCard);
+  canvas.append(dbCard, devCard);
+}
+
+function buildSelfCheckBanner() {
+  if (!activeLibraryCheckTask) return null;
+  const el = document.createElement("div");
+  el.className = "self-check-banner";
+  const planned = activeLibraryCheckTask.plannedCount || 0;
+  const done = activeLibraryCheckTask.completedCount || 0;
+  const text = planned > 0
+    ? `${t("LibraryCheckInProgress")} (${formatNumber(done)} / ${formatNumber(planned)})`
+    : t("LibraryCheckInProgress");
+  el.textContent = `⟳ ${text}`;
+  return el;
 }
 
 function openHostModal(name, buildFn) {
@@ -2623,7 +2640,15 @@ export function initBackupView() {
   taskRegistry.on("change", (evt) => {
     renderHero();
     const cards = evt?.detail?.cards || [];
-    let shouldRefreshStats = false;
+    const prevCheck = activeLibraryCheckTask;
+    activeLibraryCheckTask = cards.find(
+      (c) => c.kind === "LibraryCheck" && (c.state === "Running" || c.state === "Queued")
+    ) || null;
+    const checkChanged = (prevCheck?.taskId !== activeLibraryCheckTask?.taskId) ||
+      (prevCheck?.completedCount !== activeLibraryCheckTask?.completedCount) ||
+      (prevCheck?.plannedCount !== activeLibraryCheckTask?.plannedCount);
+
+    let shouldRefreshStats = Boolean(prevCheck && !activeLibraryCheckTask);
     for (const c of cards) {
       if (
         (c.kind === "IPhoneBackup" || c.kind === "AndroidBackup") &&
@@ -2634,9 +2659,16 @@ export function initBackupView() {
         shouldRefreshStats = true;
       }
     }
+    if (checkChanged) {
+      renderCanvas();
+    }
     if (shouldRefreshStats) {
       loadStats();
     }
+  });
+
+  document.addEventListener("click", () => {
+    document.querySelectorAll(".kpi-help-wrap.open").forEach((el) => el.classList.remove("open"));
   });
 
   document.addEventListener("visibilitychange", updateIPhonePolling);
