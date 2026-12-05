@@ -184,8 +184,8 @@ export function initChangelog(root: HTMLElement, i18n: ChangelogI18n): void {
       item.append(head);
 
       if (entry.highlights.length > 0) {
-        const list = document.createElement('ul');
-        list.className = 'mt-2 list-disc space-y-1 pl-5 text-sm text-muted';
+        const list = document.createElement('ol');
+        list.className = 'mt-2 list-decimal space-y-1 pl-5 text-left text-sm text-muted';
         for (const highlight of entry.highlights) {
           const li = document.createElement('li');
           li.textContent = highlight;
@@ -194,13 +194,16 @@ export function initChangelog(root: HTMLElement, i18n: ChangelogI18n): void {
         item.append(list);
       }
 
+      const linkRow = document.createElement('div');
+      linkRow.className = 'mt-2 flex justify-end';
       const link = document.createElement('a');
-      link.className = 'mt-2 inline-block text-sm font-semibold text-blue-600 dark:text-blue-400 hover:underline';
+      link.className = 'text-sm font-semibold text-blue-600 dark:text-blue-400 hover:underline';
       link.href = entry.url;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
       link.textContent = `${i18n.fullNotes} →`;
-      item.append(link);
+      linkRow.append(link);
+      item.append(linkRow);
 
       listEl.append(item);
     }
