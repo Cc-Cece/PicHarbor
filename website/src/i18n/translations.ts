@@ -115,6 +115,27 @@ export interface DownloadI18n {
   guideLang: 'zh' | 'en';
 }
 
+export interface ChangelogI18n {
+  openBtn: string;
+  title: string;
+  closeLabel: string;
+  filterAll: string;
+  filterDesktop: string;
+  filterMobile: string;
+  desktopBadge: string;
+  mobileBadge: string;
+  betaBadge: string;
+  stableBadge: string;
+  fullNotes: string;
+  loadMore: string;
+  loading: string;
+  loadError: string;
+  empty: string;
+  viewAllGithub: string;
+  highlightsHeadings: string[];
+  dateLocale: string;
+}
+
 export interface SiteTranslation {
   lang: Lang;
   htmlLang: string;
@@ -190,6 +211,7 @@ export interface SiteTranslation {
     subtitle: string;
     client: DownloadI18n;
   };
+  changelog: ChangelogI18n;
   faq: {
     tagline: string;
     title: string;
@@ -491,6 +513,26 @@ export const TRANSLATIONS: Record<Lang, SiteTranslation> = {
         releaseNotesLink: 'GitHub Releases',
         guideLang: 'zh',
       },
+    },
+    changelog: {
+      openBtn: '更新日志',
+      title: '更新日志',
+      closeLabel: '关闭',
+      filterAll: '全部',
+      filterDesktop: '桌面版',
+      filterMobile: '移动版',
+      desktopBadge: '桌面',
+      mobileBadge: '移动',
+      betaBadge: '测试版',
+      stableBadge: '正式版',
+      fullNotes: '完整说明',
+      loadMore: '加载更多',
+      loading: '正在加载更新日志…',
+      loadError: '更新日志加载失败，请稍后重试，或直接查看 GitHub Releases。',
+      empty: '暂无更新记录。',
+      viewAllGithub: '在 GitHub 查看全部发布',
+      highlightsHeadings: ['本版亮点', 'Highlights', '亮點'],
+      dateLocale: 'zh-CN',
     },
     faq: {
       tagline: '常见问题',
@@ -820,6 +862,26 @@ export const TRANSLATIONS: Record<Lang, SiteTranslation> = {
         guideLang: 'en',
       },
     },
+    changelog: {
+      openBtn: 'Changelog',
+      title: 'Changelog',
+      closeLabel: 'Close',
+      filterAll: 'All',
+      filterDesktop: 'Desktop',
+      filterMobile: 'Mobile',
+      desktopBadge: 'Desktop',
+      mobileBadge: 'Mobile',
+      betaBadge: 'Beta',
+      stableBadge: 'Stable',
+      fullNotes: 'Full notes',
+      loadMore: 'Load more',
+      loading: 'Loading changelog…',
+      loadError: 'Failed to load the changelog. Please retry later, or view GitHub Releases directly.',
+      empty: 'No releases yet.',
+      viewAllGithub: 'View all releases on GitHub',
+      highlightsHeadings: ['Highlights', '本版亮点', '亮點'],
+      dateLocale: 'en-US',
+    },
     faq: {
       tagline: 'FAQ',
       title: 'Frequently asked questions',
@@ -1146,6 +1208,26 @@ export const TRANSLATIONS: Record<Lang, SiteTranslation> = {
         releaseNotesLink: 'GitHub Releases',
         guideLang: 'zh',
       },
+    },
+    changelog: {
+      openBtn: '更新日誌',
+      title: '更新日誌',
+      closeLabel: '關閉',
+      filterAll: '全部',
+      filterDesktop: '桌面版',
+      filterMobile: '流動版',
+      desktopBadge: '桌面',
+      mobileBadge: '流動',
+      betaBadge: '測試版',
+      stableBadge: '正式版',
+      fullNotes: '完整說明',
+      loadMore: '載入更多',
+      loading: '正在載入更新日誌…',
+      loadError: '更新日誌載入失敗，請稍後再試，或直接查閱 GitHub Releases。',
+      empty: '暫無更新記錄。',
+      viewAllGithub: '在 GitHub 查看全部發佈',
+      highlightsHeadings: ['本版亮點', '本版亮点', 'Highlights'],
+      dateLocale: 'zh-HK',
     },
     faq: {
       tagline: '常見問題',

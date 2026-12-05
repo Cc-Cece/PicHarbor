@@ -1,5 +1,6 @@
 ---
 import type { SiteTranslation } from '~/i18n/translations';
+import ChangelogDialog from '~/components/widgets/ChangelogDialog.astro';
 
 interface Props {
   t: SiteTranslation;
@@ -83,7 +84,8 @@ const dl = t.download.client;
       </div>
 
       <!-- Release notes footer -->
-      <div class="mt-5 flex flex-wrap items-center justify-center gap-1.5 text-xs sm:text-sm text-muted text-center">
+      <div class="mt-5 flex flex-wrap items-center justify-center gap-x-3 gap-y-2 text-xs sm:text-sm text-muted text-center">
+        <ChangelogDialog t={t} />
         <span>{dl.releaseNotesLabel}</span>
         <a
           id="releaseLink"
