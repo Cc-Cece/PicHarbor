@@ -1,29 +1,36 @@
 export type Lang = 'zh-CN' | 'en' | 'zh-HK';
 
-export interface FeatureItem {
-  icon: string;
-  title: string;
-  description: string;
-}
-
-export interface StepItem {
-  number: string;
-  icon: string;
-  title: string;
-  description: string;
-}
-
-export interface ShowcaseItem {
+export interface PathItem {
   id: string;
-  tabLabel: string;
+  badge: string;
+  icon: string;
   title: string;
+  route: string;
   description: string;
-  image: string;
-  alt: string;
-  points: string[];
 }
 
-export interface SecurityItem {
+export interface FeatureRow {
+  id: string;
+  icon: string;
+  title: string;
+  summary: string;
+  points: {
+    label: string;
+    detail: string;
+  }[];
+  desktopShot: string;
+  mobileShot: string;
+  desktopAlt: string;
+  mobileAlt: string;
+}
+
+export interface SecurityPoint {
+  icon: string;
+  title: string;
+  description: string;
+}
+
+export interface FormFactorItem {
   icon: string;
   title: string;
   description: string;
@@ -115,18 +122,18 @@ export interface SiteTranslation {
   label: string;
   shortLabel: string;
   path: string;
+  screenshotDir: string;
   seo: {
     title: string;
     description: string;
     keywords: string;
   };
   nav: {
+    paths: string;
     features: string;
-    howItWorks: string;
-    showcase: string;
-    security: string;
-    faq: string;
+    platforms: string;
     download: string;
+    faq: string;
     github: string;
     themeToggle: string;
     langSwitch: string;
@@ -139,32 +146,43 @@ export interface SiteTranslation {
     primaryCta: string;
     secondaryCta: string;
     qqCta: string;
-    platformsNote: string;
-    screenshotAlt: string;
+    desktopAlt: string;
+    mobileAlt: string;
+  };
+  paths: {
+    tagline: string;
+    title: string;
+    subtitle: string;
+    diagramAriaLabel: string;
+    diagram: {
+      phone: string;
+      phoneSub: string;
+      pcNas: string;
+      pcNasSub: string;
+      cloud: string;
+      cloudSub: string;
+      edgeDirect: string;
+      edgeLocal: string;
+      edgeSync: string;
+    };
+    items: PathItem[];
   };
   features: {
     tagline: string;
     title: string;
     subtitle: string;
-    items: FeatureItem[];
+    rows: FeatureRow[];
+    security: {
+      title: string;
+      summary: string;
+      items: SecurityPoint[];
+    };
   };
-  howItWorks: {
+  platforms: {
     tagline: string;
     title: string;
     subtitle: string;
-    steps: StepItem[];
-  };
-  showcase: {
-    tagline: string;
-    title: string;
-    subtitle: string;
-    items: ShowcaseItem[];
-  };
-  security: {
-    tagline: string;
-    title: string;
-    subtitle: string;
-    items: SecurityItem[];
+    items: FormFactorItem[];
   };
   download: {
     tagline: string;
@@ -217,199 +235,184 @@ export const TRANSLATIONS: Record<Lang, SiteTranslation> = {
     label: '简体中文',
     shortLabel: '简中',
     path: '/',
+    screenshotDir: '/assets/screenshots/zh-cn',
     seo: {
-      title: 'PicHarbor — 本地优先的照片备份与管理工具',
+      title: 'PicHarbor — 照片备份，本地与云端',
       description:
-        '把手机照片原画质备份到自己的电脑或 NAS，支持 USB、局域网无线和 FTP，并可按需同步到 Google 相册。提供桌面端、跨平台 Server Web 版、CLI 与 iOS / Android 移动端，免费开源（GNU GPLv3）。',
+        '开源照片备份与管理工具。支持手机直达 Google 相册、手机备份到电脑/NAS 本地归档，以及本地归档同步云端与回传。支持桌面版、Server Web、移动端与 CLI（GNU GPLv3）。',
       keywords:
         'PicHarbor, 照片备份, iPhone 备份, Android 备份, 本地相册, NAS 相册, Google 相册同步, 开源照片管理',
     },
     nav: {
-      features: '核心特性',
-      howItWorks: '工作方式',
-      showcase: '界面展示',
-      security: '安全与隐私',
-      faq: '常见问题',
+      paths: '备份路径',
+      features: '功能',
+      platforms: '多端形态',
       download: '下载',
+      faq: '常见问题',
       github: 'GitHub',
       themeToggle: '切换深浅主题',
       langSwitch: '切换语言',
       menuToggle: '打开菜单',
     },
     hero: {
-      badge: '免费开源 · GNU GPLv3 · 本地优先',
-      title: '把手机照片先存回自己的电脑或 NAS',
+      badge: '开源免费 · GNU GPLv3',
+      title: '照片备份，本地与云端',
       subtitle:
-        'PicHarbor 是一款本地优先的照片备份与管理工具。通过 USB、无线配对或 FTP 将 iPhone 和 Android 照片原画质归档到你的硬盘，并可按需同步到 Google 相册（支持不计配额原画质）。',
+        '手机照片可直传 Google 相册，也可经 USB、无线或 FTP 归档到电脑与 NAS，再按需同步云端或回传手机。',
       primaryCta: '前往下载',
-      secondaryCta: 'GitHub 源码',
-      qqCta: '加入 QQ 群',
-      platformsNote: '支持 Windows 桌面版 · 跨平台 Server Web / Docker · CLI · iOS / Android 移动端',
-      screenshotAlt: 'PicHarbor 桌面端存储库概览与设备列表界面',
+      secondaryCta: 'GitHub',
+      qqCta: 'QQ 群',
+      desktopAlt: 'PicHarbor 备份总览界面（桌面）',
+      mobileAlt: 'PicHarbor 手机端备份界面',
     },
-    features: {
-      tagline: '核心特性',
-      title: '不依赖云盘，自己掌握每一张照片',
-      subtitle: '围绕日常备份和长期保存设计，没有订阅费，也不强制上传到第三方服务器。',
+    paths: {
+      tagline: '备份路径',
+      title: '三条路径，独立运行或自由组合',
+      subtitle: '不绑定固定流程，按设备条件选择直传云端、本地归档，或两者同时启用。',
+      diagramAriaLabel: '手机、电脑或 NAS 与 Google 相册之间的三条备份路径示意图',
+      diagram: {
+        phone: '手机',
+        phoneSub: 'iOS / Android',
+        pcNas: '电脑 / NAS',
+        pcNasSub: '本地归档',
+        cloud: 'Google 相册',
+        cloudSub: '云端同步',
+        edgeDirect: '① 直传（不经电脑）',
+        edgeLocal: '② USB / 无线 / FTP · 回传',
+        edgeSync: '③ 归档同步',
+      },
       items: [
         {
-          icon: 'tabler:database',
-          title: '本地优先，文件直接归你所有',
-          description:
-            '所有照片和视频以普通文件保存在你指定的电脑硬盘或 NAS 目录，配合本地 SQLite 索引离线浏览和搜索，随时可脱离软件直接拷贝。',
-        },
-        {
-          icon: 'tabler:usb',
-          title: 'USB、无线与 FTP 多方式备份',
-          description:
-            'iPhone 支持原生 USB（AFC）直连与局域网无线配对；Android 支持无线配对与局域网 FTP。按文件指纹增量去重，完整保留实况照片和 RAW。',
-        },
-        {
+          id: 'direct-cloud',
+          badge: '01',
           icon: 'tabler:cloud-upload',
-          title: '可选同步到 Google 相册',
-          description:
-            '本地备份完成后，可按需把照片同步到 Google 相册，支持 Pixel 原画质（不计配额）与节省空间模式，断网自动重试。',
+          title: '手机直达 Google 相册',
+          route: '手机 → Google 相册',
+          description: '安装移动 App 即可直接上传，无需电脑或 NAS 参与。',
+        },
+        {
+          id: 'local-archive',
+          badge: '02',
+          icon: 'tabler:device-desktop',
+          title: '手机归档到电脑 / NAS',
+          route: '手机 ⇄ 电脑 / NAS',
+          description: '经 USB、局域网无线或 FTP 增量写入本地硬盘，并支持回传手机。',
+        },
+        {
+          id: 'archive-to-cloud',
+          badge: '03',
+          icon: 'tabler:arrows-transfer-up',
+          title: '本地归档同步云端',
+          route: '电脑 / NAS → Google 相册',
+          description: '将已落盘的本地图库同步到 Google 相册，形成本地与云端双副本。',
+        },
+      ],
+    },
+    features: {
+      tagline: '核心功能',
+      title: '围绕原图归档、同步与检索设计',
+      subtitle: '所有核心能力在不同设备形态下保持一致。',
+      rows: [
+        {
+          id: 'backup',
+          icon: 'tabler:database-import',
+          title: '备份',
+          summary: '增量扫描、指纹去重与字节校验，完整保留 HEIC、RAW、视频与实况照片。',
+          points: [
+            { label: '增量备份', detail: '自动跳过已归档文件，中断后可从断点续传。' },
+            { label: '指纹去重', detail: '基于文件内容指纹跨目录、跨磁盘识别重复项。' },
+            { label: '完整性校验', detail: '先写临时文件并核对字节数，通过后再原子重命名。' },
+            { label: '范围选择', detail: '按相册、日期区间、媒体类型与最小体积筛选任务。' },
+          ],
+          desktopShot: 'desktop-01.png',
+          mobileShot: 'mobile-02.png',
+          desktopAlt: 'PicHarbor 桌面端备份配置与任务界面',
+          mobileAlt: 'PicHarbor 移动端备份界面',
+        },
+        {
+          id: 'sync-restore',
+          icon: 'tabler:cloud-upload',
+          title: '云同步与回传',
+          summary: '支持 Google 相册原画质不计配额上传，以及将归档照片同步回手机。',
+          points: [
+            { label: '原画质不计配额', detail: '支持 Pixel 原画质（不计配额）与节省空间模式，断网自动重试。' },
+            { label: '手机直传或归档同步', detail: '移动端可独立上传，电脑与 NAS 归档亦可批量同步。' },
+            { label: '同步回手机', detail: '换机或清理后，可将本地归档中的照片重新传回 iPhone 或 Android。' },
+          ],
+          desktopShot: 'desktop-03.png',
+          mobileShot: 'mobile-04.png',
+          desktopAlt: 'PicHarbor 桌面端云同步与回传界面',
+          mobileAlt: 'PicHarbor 移动端同步界面',
+        },
+        {
+          id: 'gallery',
+          icon: 'tabler:photo-search',
+          title: '图库',
+          summary: '基于本地索引的离线图库，无需连接手机即可浏览与筛选历史照片。',
+          points: [
+            { label: '离线检索', detail: '本地 SQLite 索引直接响应，不依赖网络或外部服务。' },
+            { label: '多维筛选', detail: '按拍摄时间、来源设备、相册与照片/视频类型快速定位。' },
+            { label: '普通文件存储', detail: '原图以标准目录结构保存，随时可脱离软件直接访问。' },
+          ],
+          desktopShot: 'desktop-02.png',
+          mobileShot: 'mobile-01.png',
+          desktopAlt: 'PicHarbor 桌面端离线图库与筛选界面',
+          mobileAlt: 'PicHarbor 移动端图库浏览界面',
+        },
+      ],
+      security: {
+        title: '安全',
+        summary: '不设账号系统，不经第三方中转，默认以只读方式保护手机原图。',
+        items: [
+          {
+            icon: 'tabler:database-export',
+            title: '数据自持',
+            description: '照片与索引保存在你自己的硬盘或你指定的 Google 账号，无官方云端服务器与遥测上报。',
+          },
+          {
+            icon: 'tabler:shield-lock',
+            title: '只读采集',
+            description: '备份任务只读取手机媒体，不修改、不删除设备上的原始文件，拔线或中断不影响原图。',
+          },
+          {
+            icon: 'tabler:lock',
+            title: '应用锁',
+            description: '支持本地应用锁与服务端访问密码保护，发布包统一附带 SHA-256 校验值。',
+          },
+        ],
+      },
+    },
+    platforms: {
+      tagline: '多端形态',
+      title: '同一套功能，多种运行形态',
+      subtitle: '按使用习惯选择入口，备份规则与图库数据结构保持一致。',
+      items: [
+        {
+          icon: 'tabler:app-window',
+          title: '桌面版',
+          description: 'Windows 单文件图形客户端，开箱即用。',
         },
         {
           icon: 'tabler:server',
-          title: '桌面、Server Web、CLI 与移动端齐全',
-          description:
-            'Windows 上可直接用 WPF 桌面版；Linux、macOS 或 NAS 可运行单文件 Server Web 版或 Docker；自动化任务可用 CLI；手机端支持无线互传。',
+          title: 'Server Web 版',
+          description: '跨平台服务端与 Docker 镜像，浏览器管理本地或 NAS 图库。',
         },
         {
-          icon: 'tabler:search',
-          title: '离线检索与跨设备回传',
-          description:
-            '不用插手机就能按时间、设备、媒体类型筛选历史照片，也能把归档的照片重新同步回 iPhone 或 Android 新设备。',
-        },
-        {
-          icon: 'tabler:shield-check',
-          title: '免费开源，数据不经第三方中转',
-          description:
-            '代码以 GNU GPLv3 开源，没有账号系统，不收集照片或使用数据。照片只在你的手机、电脑/NAS 以及你主动配置的云端之间流转。',
-        },
-      ],
-    },
-    howItWorks: {
-      tagline: '工作方式',
-      title: '三步完成备份：手机 → 电脑 / NAS → 云端',
-      subtitle: '先把原图稳妥落盘，再决定是否同步到云端，顺序可控、随时可停。',
-      steps: [
-        {
-          number: '01',
           icon: 'tabler:device-mobile',
-          title: '连接你的手机',
-          description:
-            'iPhone 插上 USB 线并点击信任，或在局域网内扫码配对移动端；Android 开启局域网无线配对或 FTP 服务，几秒即可发现设备。',
+          title: '移动端',
+          description: 'iOS 与 Android 应用，支持直传 Google 相册及局域网无线互传。',
         },
         {
-          number: '02',
-          icon: 'tabler:folder',
-          title: '增量归档到电脑或 NAS',
-          description:
-            '选好相册、日期范围和本地存储目录。PicHarbor 自动跳过已备份文件，保留原始拍摄时间、HEIC/RAW 与实况照片。',
-        },
-        {
-          number: '03',
-          icon: 'tabler:cloud-upload',
-          title: '按需同步云端或回传新机',
-          description:
-            '本地落盘后即可离线翻看图库；需要异地备份时再开启 Google 相册同步（支持不计配额原画质），换手机时也能一键回传。',
-        },
-      ],
-    },
-    showcase: {
-      tagline: '界面展示',
-      title: '来自实际版本的界面截图',
-      subtitle: '以下截图均直接取自仓库现有桌面端与命令行界面，所见即所得。',
-      items: [
-        {
-          id: 'overview',
-          tabLabel: '存储库概览',
-          title: '一目了然的设备与本地存储库状态',
-          description:
-            '左侧列出已连接的 iPhone、Android 和配对设备，右侧实时展示已归档数量、图库占用空间与磁盘余量，并支持跨磁盘文件指纹防重。',
-          image: '/assets/screenshots/overview.png',
-          alt: 'PicHarbor 桌面端存储库概览截图',
-          points: [
-            '同一界面切换 iPhone USB、FTP 与局域网配对连接',
-            '跨驱动器文件指纹去重，避免换盘后重复归档',
-            '清晰显示当前归档路径与剩余可用空间',
-          ],
-        },
-        {
-          id: 'connection',
-          tabLabel: '无线扫码配对',
-          title: '局域网扫码配对，无需数据线',
-          description:
-            '在电脑端打开连接信息即可生成配对二维码与 6 位配对码，手机端扫码即可在同一局域网内建立加密直连。',
-          image: '/assets/screenshots/connection.png',
-          alt: 'PicHarbor 局域网二维码配对弹窗截图',
-          points: [
-            '局域网直连传输，不经过外网服务器中转',
-            '展示证书指纹与配对码，核对设备更直观',
-            '随时可以重新生成配对码或添加新手机',
-          ],
-        },
-        {
-          id: 'scope',
-          tabLabel: '备份范围与过滤',
-          title: '精细控制要备份的相册与文件类型',
-          description:
-            '支持按日期区间、相册列表、照片/视频类型以及最小文件体积进行过滤，自动排除缓存、缩略图和回收站目录。',
-          image: '/assets/screenshots/scope.png',
-          alt: 'PicHarbor 备份范围与过滤设置截图',
-          points: [
-            '支持近 30 天、近 90 天、近 1 年或自定义日期范围',
-            '可按相册单独勾选，实时统计预计备份项数与体积',
-            '过滤普通小图的同时保留实况照片动态部分',
-          ],
-        },
-        {
-          id: 'cli',
-          tabLabel: '命令行 CLI',
-          title: '适合脚本和定时任务的终端界面',
-          description:
-            '命令行版本内置实时进度看板，支持断线续传、--dry-run 预览计划以及离线目录重整，方便接入自动化流程。',
-          image: '/assets/cli.png',
-          alt: 'PicHarbor CLI 终端实时传输进度截图',
-          points: [
-            '单文件可执行程序，覆盖 Windows / macOS / Linux',
-            '实时显示总进度、当前文件、速率与剩余时间',
-            '中断后自动保留已完成进度，重新执行直接续传',
-          ],
-        },
-      ],
-    },
-    security: {
-      tagline: '安全与隐私',
-      title: '先保证不弄丢、不改坏，再谈功能',
-      subtitle: '照片不可替代，PicHarbor 在传输协议、落盘方式和权限边界上保持克制。',
-      items: [
-        {
-          icon: 'tabler:shield-lock',
-          title: '备份过程只读不改手机原图',
-          description:
-            'USB（AFC）与备份任务只读取设备媒体，不修改、不删除手机相册里的原始文件，备份中断也不会影响手机端数据。',
-        },
-        {
-          icon: 'tabler:file-check',
-          title: '原子写入 + 完整性校验',
-          description:
-            '传输时先写入临时文件，核对字节数一致后再原子重命名到目标路径，避免半截文件或 0 字节损坏文件混入图库；所有发布包附带 SHA-256 校验。',
-        },
-        {
-          icon: 'tabler:lock',
-          title: '数据留在本地，支持应用锁',
-          description:
-            'PicHarbor 没有云端账号和统计上报。所有照片和数据库都在你自己的设备中；Server 模式强制密码保护，桌面版可选本地应用锁。',
+          icon: 'tabler:terminal-2',
+          title: 'CLI',
+          description: '跨平台命令行工具，适合脚本调用、定时任务与无头环境。',
         },
       ],
     },
     download: {
       tagline: '下载中心',
-      title: '选择适合你设备的版本',
-      subtitle: '实时拉取 GitHub Releases 最新构建；移动端安装包通过群内访问码解锁获取。',
+      title: '获取对应版本',
+      subtitle: '实时拉取 GitHub Releases 构建；移动端安装包需凭 QQ 群访问码解锁。',
       client: {
         platformLabel: '平台',
         variantLabel: '形态',
@@ -451,8 +454,8 @@ export const TRANSLATIONS: Record<Lang, SiteTranslation> = {
           cli: '跨平台单文件命令行工具，适合定时脚本、无头服务器与批量归档整理。',
           docker:
             '支持 linux/amd64 与 linux/arm64 多架构自构建部署，使用仓库根目录 Dockerfile 与 docker-compose.yml，默认端口 5080。',
-          android: '已签名的 Android 安装包 (APK)，用于局域网无线备份与和电脑 / Server 互传照片。',
-          ios: '未签名 iOS 安装包 (IPA)，用于局域网无线备份与互传，需使用侧载工具签名安装。',
+          android: '已签名的 Android 安装包 (APK)，支持直传 Google 相册与局域网无线互传。',
+          ios: '未签名 iOS 安装包 (IPA)，支持直传 Google 相册与局域网无线互传，需使用侧载工具签名安装。',
         },
         downloadBtn: '下载 {file}',
         sha256Link: 'SHA-256 校验',
@@ -491,49 +494,49 @@ export const TRANSLATIONS: Record<Lang, SiteTranslation> = {
     },
     faq: {
       tagline: '常见问题',
-      title: '使用前你可能关心的问题',
-      subtitle: '直接回答大家在群里和 Issue 中问得最多的几个问题。',
+      title: '常见问题',
+      subtitle: '关于协议、数据流向、移动端安装与版本选择的说明。',
       items: [
         {
           question: 'PicHarbor 收费吗？开源协议是什么？',
           answer:
-            '完全免费且开源，代码采用 GNU GPLv3 协议发布在 GitHub。没有会员订阅、功能锁或商业引流，也不会向你收取存储费用。',
+            '完全免费且开源，采用 GNU GPLv3 协议发布于 GitHub，无订阅费或功能限制。',
         },
         {
-          question: '我的照片数据存放在哪里？会上传到 PicHarbor 的服务器吗？',
+          question: '没有电脑或 NAS，能单独用手机端吗？',
           answer:
-            '不会。PicHarbor 没有官方云端存储服务器。照片以原始文件保存在你自己指定的电脑硬盘或 NAS 目录里；只有当你主动配置并启动 Google 相册同步时，数据才会从你本机直接上传到你的 Google 账号。',
+            '可以。安装移动 App 后即可直接将手机照片上传至 Google 相册，无需搭配电脑或 NAS。',
         },
         {
-          question: '为什么 iOS 端需要侧载，而不是直接在 App Store 下载？',
+          question: '照片存放在哪里？会经过 PicHarbor 的服务器吗？',
           answer:
-            '作为免费开源个人项目，目前移动端尚未上架 App Store，因此以未签名 IPA 形式提供。你可以配合 SideStore、AltStore 或 Sideloadly 侧载安装并配置自动续签；如果不方便侧载，iPhone 也可以直接通过 USB 线连电脑备份，无需安装手机端。',
+            '不会。PicHarbor 没有官方云端存储服务器。照片只在你的手机、自建的电脑/NAS 以及你主动配置的 Google 账号之间流转。',
         },
         {
-          question: '备份会压缩画质，或者删掉手机里的照片吗？',
+          question: '备份会压缩画质或删除手机原图吗？',
           answer:
-            '都不会。PicHarbor 保持原始文件不变，完整保留 HEIC、RAW、视频和实况照片（Live Photo）动态配对；备份过程只读不删，手机上的原图完全由你自己决定是否清理。',
+            '不会。本地归档保持原始文件不变，完整保留 HEIC、RAW、视频与实况照片；备份过程只读，不会修改或删除手机端原图。',
         },
         {
-          question: '移动端下载为什么需要输入访问码？',
+          question: 'iOS 为什么需要侧载？移动端为什么需要访问码？',
           answer:
-            '移动端目前仍在内测迭代阶段，为了避免旧包被随意搬运，也方便在遇到连接或侧载问题时及时提供排查支持，访问码统一在官方 QQ 群公告中公布。',
+            '移动端处于内测阶段，尚未上架 App Store，因此以未签名 IPA 提供（可用 SideStore、AltStore 或 Sideloadly 侧载并开启自动刷新）。访问码在官方 QQ 群公告公布，便于同步更新与排查问题。',
         },
         {
-          question: '桌面版、Server Web 版和 Docker 应该选哪一个？',
+          question: '桌面版、Server Web 版、移动端与 CLI 如何选择？',
           answer:
-            '主力用 Windows 电脑且习惯桌面软件，选「桌面版 (WPF)」最省心；想在 macOS、Linux、家庭服务器或 NAS 上长期挂着并从浏览器访问，选「Server Web 版」或「Docker」；需要写脚本做定时归档，用「命令行 (CLI)」。',
+            '仅需手机直传云端，装移动端即可；主力使用 Windows 选桌面版；在 macOS、Linux 或 NAS 长期运行选 Server Web / Docker；脚本自动化选 CLI。',
         },
       ],
     },
     cta: {
-      title: '准备好给手机照片找个踏实的去处了吗？',
-      subtitle: '单文件即开即用，代码完全开源。现在就可以挑一个适合自己设备的版本试试。',
-      primaryBtn: '前往下载中心',
-      secondaryBtn: '查看 GitHub 仓库',
+      title: '开始备份你的照片',
+      subtitle: '开源免费，无账号绑定，按需选择本地或云端路径。',
+      primaryBtn: '前往下载',
+      secondaryBtn: 'GitHub 仓库',
     },
     footer: {
-      description: '本地优先、免费开源的照片备份与管理工具。让珍贵照片稳妥留在你自己的硬盘里。',
+      description: '开源照片备份与管理工具，支持本地归档与云端同步。',
       projectHeading: '项目与文档',
       communityHeading: '社区与协议',
       links: {
@@ -558,200 +561,184 @@ export const TRANSLATIONS: Record<Lang, SiteTranslation> = {
     label: 'English',
     shortLabel: 'EN',
     path: '/en/',
+    screenshotDir: '/assets/screenshots/en',
     seo: {
-      title: 'PicHarbor — Local-First Photo Backup & Management',
+      title: 'PicHarbor — Photo Backup, Local & Cloud',
       description:
-        'Back up iPhone and Android photos in original quality to your own PC or NAS over USB, local Wi-Fi, or FTP, with optional Google Photos sync. Desktop WPF, cross-platform Server Web, CLI, and mobile apps. Free and open source (GNU GPLv3).',
+        'Open-source photo backup and management. Back up directly from phone to Google Photos, archive locally to PC or NAS via USB/Wi-Fi/FTP, sync to cloud, and restore to phone. Desktop, Server Web, Mobile, and CLI (GNU GPLv3).',
       keywords:
-        'PicHarbor, local photo backup, iPhone USB backup, Android FTP backup, NAS photo manager, Google Photos sync, open source',
+        'PicHarbor, photo backup, iPhone backup, Android backup, NAS photo archive, Google Photos sync, open source',
     },
     nav: {
+      paths: 'Backup Paths',
       features: 'Features',
-      howItWorks: 'How It Works',
-      showcase: 'Interface',
-      security: 'Security',
-      faq: 'FAQ',
+      platforms: 'Editions',
       download: 'Download',
+      faq: 'FAQ',
       github: 'GitHub',
       themeToggle: 'Toggle color theme',
       langSwitch: 'Switch language',
       menuToggle: 'Toggle menu',
     },
     hero: {
-      badge: 'Free & Open Source · GNU GPLv3 · Local-First',
-      title: 'Back up your phone photos to your own PC or NAS first',
+      badge: 'Free & Open Source · GNU GPLv3',
+      title: 'Photo backup, local and cloud',
       subtitle:
-        'PicHarbor is a local-first photo backup and management tool. Archive original-quality photos and videos from iPhone and Android over USB, wireless pairing, or FTP—and optionally sync to Google Photos (including unlimited Pixel original quality).',
-      primaryCta: 'Download Now',
-      secondaryCta: 'View on GitHub',
-      qqCta: 'Join QQ Group',
-      platformsNote: 'Windows Desktop (WPF) · Cross-platform Server Web / Docker · CLI · iOS & Android',
-      screenshotAlt: 'PicHarbor desktop library overview and connected devices interface',
+        'Upload straight from your phone to Google Photos, or archive to a PC or NAS over USB, Wi-Fi, or FTP—then sync to the cloud or restore back to your phone.',
+      primaryCta: 'Download',
+      secondaryCta: 'GitHub',
+      qqCta: 'QQ Group',
+      desktopAlt: 'PicHarbor backup overview on desktop',
+      mobileAlt: 'PicHarbor backup screen on mobile',
     },
-    features: {
-      tagline: 'Core Features',
-      title: 'Own your photo library without cloud lock-in',
-      subtitle: 'Built for reliable everyday backup and long-term archiving—no subscriptions, no proprietary vaults.',
+    paths: {
+      tagline: 'Backup Paths',
+      title: 'Three paths, standalone or combined',
+      subtitle: 'No fixed pipeline. Run direct cloud upload, local archiving, or both together.',
+      diagramAriaLabel: 'Mesh diagram showing three backup paths between Phone, PC or NAS, and Google Photos',
+      diagram: {
+        phone: 'Phone',
+        phoneSub: 'iOS / Android',
+        pcNas: 'PC / NAS',
+        pcNasSub: 'Local Archive',
+        cloud: 'Google Photos',
+        cloudSub: 'Cloud Sync',
+        edgeDirect: '1. Direct (no PC needed)',
+        edgeLocal: '2. USB / Wi-Fi / FTP · Restore',
+        edgeSync: '3. Archive Sync',
+      },
       items: [
         {
-          icon: 'tabler:database',
-          title: 'Local-first storage you actually control',
-          description:
-            'Photos and videos are saved as regular files on your PC or NAS, indexed by a local SQLite database for fast offline browsing. Copy or move your archive anytime without vendor lock-in.',
-        },
-        {
-          icon: 'tabler:usb',
-          title: 'USB, wireless pairing, and FTP backup',
-          description:
-            'Connect iPhones over native USB (AFC) or local wireless pairing; back up Android over wireless pairing or local FTP. Fingerprint deduplication keeps backups incremental while preserving RAW and Live Photos.',
-        },
-        {
+          id: 'direct-cloud',
+          badge: '01',
           icon: 'tabler:cloud-upload',
-          title: 'Optional Google Photos sync',
-          description:
-            'Once files are safely on your disk, optionally sync them to Google Photos with support for Pixel unlimited original quality or Storage Saver, complete with automatic retries.',
+          title: 'Phone to Google Photos',
+          route: 'Phone → Google Photos',
+          description: 'Install the mobile app and upload directly—no computer or NAS required.',
+        },
+        {
+          id: 'local-archive',
+          badge: '02',
+          icon: 'tabler:device-desktop',
+          title: 'Phone to PC / NAS',
+          route: 'Phone ⇄ PC / NAS',
+          description: 'Archive incrementally over USB, local Wi-Fi, or FTP, and restore back anytime.',
+        },
+        {
+          id: 'archive-to-cloud',
+          badge: '03',
+          icon: 'tabler:arrows-transfer-up',
+          title: 'Local Archive to Cloud',
+          route: 'PC / NAS → Google Photos',
+          description: 'Sync your local archive to Google Photos to keep both local and off-site copies.',
+        },
+      ],
+    },
+    features: {
+      tagline: 'Features',
+      title: 'Built for archiving, sync, and offline search',
+      subtitle: 'One consistent feature set across every platform.',
+      rows: [
+        {
+          id: 'backup',
+          icon: 'tabler:database-import',
+          title: 'Backup',
+          summary: 'Incremental scans, fingerprint deduplication, and byte verification for HEIC, RAW, video, and Live Photos.',
+          points: [
+            { label: 'Incremental', detail: 'Skips archived items automatically and resumes safely after interruption.' },
+            { label: 'Fingerprint deduplication', detail: 'Detects duplicate files by content hash across folders and drives.' },
+            { label: 'Integrity verification', detail: 'Writes to a temp file, checks exact byte length, then renames atomically.' },
+            { label: 'Scope filters', detail: 'Filter by album, date window, media type, and minimum file size.' },
+          ],
+          desktopShot: 'desktop-01.png',
+          mobileShot: 'mobile-02.png',
+          desktopAlt: 'PicHarbor desktop backup configuration and status',
+          mobileAlt: 'PicHarbor mobile backup interface',
+        },
+        {
+          id: 'sync-restore',
+          icon: 'tabler:cloud-upload',
+          title: 'Cloud Sync & Restore',
+          summary: 'Upload to Google Photos in unlimited original quality and push archived photos back to a phone.',
+          points: [
+            { label: 'Unlimited original quality', detail: 'Supports Pixel unlimited original quality and Storage Saver with automatic retries.' },
+            { label: 'Direct or archive sync', detail: 'Upload straight from mobile or batch-sync from a PC or NAS archive.' },
+            { label: 'Restore to phone', detail: 'Send archived photos back to an iPhone or Android device when switching phones.' },
+          ],
+          desktopShot: 'desktop-03.png',
+          mobileShot: 'mobile-04.png',
+          desktopAlt: 'PicHarbor desktop cloud sync and restore interface',
+          mobileAlt: 'PicHarbor mobile sync interface',
+        },
+        {
+          id: 'gallery',
+          icon: 'tabler:photo-search',
+          title: 'Gallery',
+          summary: 'Browse and filter your archived library offline without connecting a phone.',
+          points: [
+            { label: 'Offline search', detail: 'Backed by a local SQLite index with no network or external service required.' },
+            { label: 'Structured filters', detail: 'Narrow down by date, source device, album, and photo or video type.' },
+            { label: 'Plain files on disk', detail: 'Originals remain standard files you can copy or inspect without PicHarbor.' },
+          ],
+          desktopShot: 'desktop-02.png',
+          mobileShot: 'mobile-01.png',
+          desktopAlt: 'PicHarbor desktop offline gallery and filters',
+          mobileAlt: 'PicHarbor mobile gallery view',
+        },
+      ],
+      security: {
+        title: 'Security',
+        summary: 'No accounts, no third-party relays, and read-only phone access by default.',
+        items: [
+          {
+            icon: 'tabler:database-export',
+            title: 'Self-held data',
+            description: 'Media and indexes stay on your own drives or your chosen Google account—no relay servers or telemetry.',
+          },
+          {
+            icon: 'tabler:shield-lock',
+            title: 'Read-only collection',
+            description: 'Backups only read from your phone and never alter or delete original media on the device.',
+          },
+          {
+            icon: 'tabler:lock',
+            title: 'App lock',
+            description: 'Optional local app lock and password-protected Server mode, plus SHA-256 checksums on every release.',
+          },
+        ],
+      },
+    },
+    platforms: {
+      tagline: 'Editions',
+      title: 'One feature set, four form factors',
+      subtitle: 'Pick the client that fits your setup—backup logic and library format stay identical.',
+      items: [
+        {
+          icon: 'tabler:app-window',
+          title: 'Desktop',
+          description: 'Single-file Windows desktop app, ready to run.',
         },
         {
           icon: 'tabler:server',
-          title: 'Desktop, Server Web, CLI, and Mobile',
-          description:
-            'Use the WPF desktop app on Windows, run the single-file Server Web edition or Docker on Linux/macOS/NAS, script headless jobs with the CLI, and transfer wirelessly from iOS/Android.',
+          title: 'Server Web',
+          description: 'Cross-platform server and Docker image with browser UI for PC or NAS.',
         },
         {
-          icon: 'tabler:search',
-          title: 'Offline search & cross-device restore',
-          description:
-            'Filter archived media by date, device, or type without plugging in a phone, and export or push photos back to a new iPhone or Android device whenever needed.',
-        },
-        {
-          icon: 'tabler:shield-check',
-          title: 'Open source, zero third-party relays',
-          description:
-            'Licensed under GNU GPLv3 with no accounts and no telemetry. Your media moves directly between your phone, your computer/NAS, and any cloud destination you explicitly configure.',
-        },
-      ],
-    },
-    howItWorks: {
-      tagline: 'How It Works',
-      title: 'Three clear steps: Phone → PC / NAS → Cloud',
-      subtitle: 'Land originals on your own drive first, then optionally sync to the cloud on your terms.',
-      steps: [
-        {
-          number: '01',
           icon: 'tabler:device-mobile',
-          title: 'Connect your phone',
-          description:
-            'Plug in an iPhone via USB and tap Trust, scan a QR code for local wireless pairing, or enable FTP on Android over the same Wi-Fi network.',
+          title: 'Mobile',
+          description: 'iOS and Android apps for direct Google Photos upload and LAN transfer.',
         },
         {
-          number: '02',
-          icon: 'tabler:folder',
-          title: 'Archive incrementally to PC or NAS',
-          description:
-            'Pick albums, date ranges, and your target folder. PicHarbor skips already archived files and preserves original timestamps, HEIC/RAW files, and Live Photo pairs.',
-        },
-        {
-          number: '03',
-          icon: 'tabler:cloud-upload',
-          title: 'Sync to cloud or restore when ready',
-          description:
-            'Browse your local gallery offline right away. Optionally sync to Google Photos (unlimited original quality supported) or restore albums to a new phone.',
-        },
-      ],
-    },
-    showcase: {
-      tagline: 'Interface',
-      title: 'Real screenshots from the application',
-      subtitle: 'Taken directly from the desktop and CLI builds in this repository.',
-      items: [
-        {
-          id: 'overview',
-          tabLabel: 'Library Overview',
-          title: 'Clear view of connected devices and local storage',
-          description:
-            'See connected iPhone, Android, and paired devices on the left alongside archived media count, total library size, free disk space, and cross-drive deduplication status.',
-          image: '/assets/screenshots/overview.png',
-          alt: 'PicHarbor desktop library overview screenshot',
-          points: [
-            'Switch between iPhone USB, FTP, and paired wireless connections in one place',
-            'Cross-drive file fingerprint deduplication prevents duplicate copies',
-            'Live summary of archive path, item count, and remaining disk capacity',
-          ],
-        },
-        {
-          id: 'connection',
-          tabLabel: 'QR Pairing',
-          title: 'Cable-free local Wi-Fi pairing via QR code',
-          description:
-            'Open Connection Info on desktop to show a pairing QR code and 6-digit code, then scan with the mobile app to connect directly over your local network.',
-          image: '/assets/screenshots/connection.png',
-          alt: 'PicHarbor local network QR pairing dialog screenshot',
-          points: [
-            'Direct LAN transfer without routing photos through external servers',
-            'Displays certificate fingerprint and pairing code for quick verification',
-            'Rotate pairing codes or pair additional phones at any time',
-          ],
-        },
-        {
-          id: 'scope',
-          tabLabel: 'Backup Scope',
-          title: 'Fine-grained album, date, and file-type filters',
-          description:
-            'Choose specific albums, date presets, photo/video toggles, and minimum file-size thresholds while automatically skipping cache, thumbnails, and trash folders.',
-          image: '/assets/screenshots/scope.png',
-          alt: 'PicHarbor backup scope and filter settings screenshot',
-          points: [
-            'Quick presets for last 30/90 days, 1 year, or custom date windows',
-            'Per-album selection with live item count and size estimate',
-            'Small-image filter keeps Live Photo motion companions intact',
-          ],
-        },
-        {
-          id: 'cli',
-          tabLabel: 'Terminal CLI',
-          title: 'Scriptable CLI with a live progress dashboard',
-          description:
-            'Built for scheduled jobs and headless machines with real-time throughput metrics, safe resume after interruption, --dry-run planning, and offline reorganization.',
-          image: '/assets/cli.png',
-          alt: 'PicHarbor CLI terminal live transfer progress screenshot',
-          points: [
-            'Single-file binary for Windows, macOS, and Linux',
-            'Live overall progress, current file, speed, and ETA readout',
-            'Safe resume after Ctrl+C or cable disconnect',
-          ],
-        },
-      ],
-    },
-    security: {
-      tagline: 'Security & Privacy',
-      title: 'Designed to keep originals untouched and backups intact',
-      subtitle: 'Photos cannot be replaced, so PicHarbor enforces strict read-only and verification boundaries.',
-      items: [
-        {
-          icon: 'tabler:shield-lock',
-          title: 'Read-only backup contract',
-          description:
-            'USB (AFC) and backup jobs only read from your phone. They never modify or delete original photos on the device, even if a cable is unplugged mid-transfer.',
-        },
-        {
-          icon: 'tabler:file-check',
-          title: 'Atomic writes & integrity checks',
-          description:
-            'Every file writes to a temporary path and passes byte-size verification before atomic rename—eliminating partial or 0-byte corrupt files. All releases ship with SHA-256 checksums.',
-        },
-        {
-          icon: 'tabler:lock',
-          title: 'Private by default, optional app lock',
-          description:
-            'No user accounts, no cloud relay, and no analytics. Server mode enforces password hashing, and the Windows desktop app includes an optional local vault lock.',
+          icon: 'tabler:terminal-2',
+          title: 'CLI',
+          description: 'Cross-platform command-line binary for scripts, cron jobs, and headless hosts.',
         },
       ],
     },
     download: {
       tagline: 'Download',
-      title: 'Get PicHarbor for your device',
-      subtitle:
-        'Live release metadata from GitHub Releases. Mobile beta builds unlock with the access code posted in our QQ group.',
+      title: 'Get PicHarbor',
+      subtitle: 'Live builds from GitHub Releases. Mobile beta packages unlock with the QQ group access code.',
       client: {
         platformLabel: 'Platform',
         variantLabel: 'Edition',
@@ -794,8 +781,8 @@ export const TRANSLATIONS: Record<Lang, SiteTranslation> = {
           cli: 'Cross-platform single-file command-line tool for scripts, scheduled backups, and headless archive maintenance.',
           docker:
             'Multi-architecture Docker deployment (linux/amd64 & linux/arm64) built from the repository Dockerfile and docker-compose.yml (default port 5080).',
-          android: 'Signed Android APK for wireless local backup and photo transfer with PicHarbor Desktop or Server.',
-          ios: 'Unsigned iOS IPA for wireless local backup and transfer. Requires sideloading and periodic re-signing.',
+          android: 'Signed Android APK for direct Google Photos upload and wireless LAN transfer.',
+          ios: 'Unsigned iOS IPA for direct Google Photos upload and wireless LAN transfer. Requires sideloading and periodic re-signing.',
         },
         downloadBtn: 'Download {file}',
         sha256Link: 'SHA-256 Checksum',
@@ -835,49 +822,49 @@ export const TRANSLATIONS: Record<Lang, SiteTranslation> = {
     },
     faq: {
       tagline: 'FAQ',
-      title: 'Common questions before you start',
-      subtitle: 'Straight answers to the questions users ask most often.',
+      title: 'Frequently asked questions',
+      subtitle: 'Licensing, data flow, mobile installation, and choosing an edition.',
       items: [
         {
           question: 'Is PicHarbor free? What license does it use?',
           answer:
-            'Yes—PicHarbor is completely free and open source under GNU GPLv3. There are no paid tiers, subscriptions, or storage fees.',
+            'Yes. PicHarbor is free and open source under GNU GPLv3, with no subscriptions or locked features.',
         },
         {
-          question: 'Where are my photos stored? Does PicHarbor have a cloud server?',
+          question: 'Can I use the mobile app without a PC or NAS?',
           answer:
-            'PicHarbor does not operate any cloud storage servers. Your photos stay as regular files on your own PC or NAS. Files only leave your local network if you explicitly configure and run Google Photos sync.',
+            'Yes. Install the mobile app to upload photos directly from your phone to Google Photos—no computer required.',
         },
         {
-          question: 'Why does the iOS app require sideloading?',
+          question: 'Where are my photos stored? Does PicHarbor run a cloud server?',
           answer:
-            'As a free open-source project, the mobile beta is not published on the App Store yet, so it is distributed as an unsigned IPA for SideStore, AltStore, or Sideloadly. If you prefer not to sideload, you can back up an iPhone directly over USB without installing any iOS app.',
+            'No. PicHarbor operates no cloud storage servers. Photos move only between your phone, your own PC/NAS, and any Google account you configure.',
         },
         {
-          question: 'Will backing up compress or delete photos on my phone?',
+          question: 'Will backup compress quality or delete photos from my phone?',
           answer:
-            'No. PicHarbor copies original files bit-for-bit, preserving HEIC, RAW, video, and Live Photo pairs. Backups are strictly read-only on your phone.',
+            'No. Local archives keep original HEIC, RAW, video, and Live Photo files intact, and backup jobs are strictly read-only on your phone.',
         },
         {
-          question: 'Why do mobile downloads ask for an access code?',
+          question: 'Why does iOS require sideloading, and why do mobile builds ask for an access code?',
           answer:
-            'Mobile builds are still in active beta. Sharing the access code in the QQ group helps prevent outdated reposts and ensures testers can get quick setup help.',
+            'Mobile builds are in beta and not on the App Store yet, so iOS ships as an unsigned IPA (use SideStore, AltStore, or Sideloadly with auto-refresh). The access code is posted in the QQ group notice to coordinate beta updates and support.',
         },
         {
-          question: 'Should I choose Desktop, Server Web, or Docker?',
+          question: 'Which edition should I choose?',
           answer:
-            'Pick Desktop (WPF) if you primarily use a Windows PC. Pick Server Web or Docker if you want an always-on web gallery on macOS, Linux, or a NAS. Pick CLI if you automate backups via scripts.',
+            'Use Mobile alone for direct cloud upload; Desktop for Windows; Server Web or Docker for macOS, Linux, or NAS; and CLI for scripted or scheduled tasks.',
         },
       ],
     },
     cta: {
-      title: 'Ready to bring your photo archive home?',
-      subtitle: 'Single-file binaries, open-source code, and no cloud lock-in. Download the build for your platform.',
-      primaryBtn: 'Go to Download Center',
-      secondaryBtn: 'Browse GitHub Repo',
+      title: 'Start backing up your photos',
+      subtitle: 'Free, open source, no accounts—local archive, cloud sync, or both.',
+      primaryBtn: 'Download',
+      secondaryBtn: 'GitHub Repo',
     },
     footer: {
-      description: 'Free, open-source, local-first photo backup and management. Keep your memories on drives you own.',
+      description: 'Open-source photo backup and management for local archives and cloud sync.',
       projectHeading: 'Project & Docs',
       communityHeading: 'Community & License',
       links: {
@@ -903,199 +890,184 @@ export const TRANSLATIONS: Record<Lang, SiteTranslation> = {
     label: '繁體中文（香港）',
     shortLabel: '繁中',
     path: '/zh-hk/',
+    screenshotDir: '/assets/screenshots/zh-hk',
     seo: {
-      title: 'PicHarbor — 本地優先的相片備份與管理工具',
+      title: 'PicHarbor — 相片備份，本地與雲端',
       description:
-        '將手機相片原畫質備份到自己的電腦或 NAS，支援 USB、區域網絡無線配對及 FTP，並可按需要同步至 Google 相簿。提供桌面版、跨平台 Server Web 版、CLI 及 iOS / Android 手機端，免費開源（GNU GPLv3）。',
+        '開源相片備份與管理工具。支援手機直傳 Google 相簿、手機備份至電腦 / NAS 本地歸檔，以及本地歸檔同步雲端與回傳。提供桌面版、Server Web、手機端與 CLI（GNU GPLv3）。',
       keywords:
         'PicHarbor, 相片備份, iPhone 備份, Android 備份, 本地相簿, NAS 相簿, Google 相簿同步, 開源相片管理',
     },
     nav: {
-      features: '核心功能',
-      howItWorks: '運作方式',
-      showcase: '介面展示',
-      security: '安全與私隱',
-      faq: '常見問題',
+      paths: '備份路徑',
+      features: '功能',
+      platforms: '多端形態',
       download: '下載',
+      faq: '常見問題',
       github: 'GitHub',
       themeToggle: '切換深淺主題',
       langSwitch: '切換語言',
       menuToggle: '開啟選單',
     },
     hero: {
-      badge: '免費開源 · GNU GPLv3 · 本地優先',
-      title: '將手機相片先備份回自己的電腦或 NAS',
+      badge: '開源免費 · GNU GPLv3',
+      title: '相片備份，本地與雲端',
       subtitle:
-        'PicHarbor 是一款本地優先的相片備份與管理工具。透過 USB、無線配對或 FTP，將 iPhone 及 Android 相片原畫質歸檔到你的硬碟，並可按需要同步至 Google 相簿（支援不計配額原畫質）。',
+        '手機相片可直接上載至 Google 相簿，亦可經 USB、無線或 FTP 歸檔至電腦與 NAS，再按需要同步雲端或回傳手機。',
       primaryCta: '前往下載',
-      secondaryCta: 'GitHub 原始碼',
-      qqCta: '加入 QQ 群',
-      platformsNote: '支援 Windows 桌面版 · 跨平台 Server Web / Docker · CLI · iOS / Android 手機端',
-      screenshotAlt: 'PicHarbor 桌面端儲存庫概覽與裝置清單介面',
+      secondaryCta: 'GitHub',
+      qqCta: 'QQ 群',
+      desktopAlt: 'PicHarbor 備份總覽介面（桌面）',
+      mobileAlt: 'PicHarbor 手機端備份介面',
+    },
+    paths: {
+      tagline: '備份路徑',
+      title: '三條路徑，獨立運作或自由組合',
+      subtitle: '不限固定流程，按裝置條件選擇直傳雲端、本地歸檔，或兩者同時啟用。',
+      diagramAriaLabel: '手機、電腦或 NAS 與 Google 相簿之間的三條備份路徑示意圖',
+      diagram: {
+        phone: '手機',
+        phoneSub: 'iOS / Android',
+        pcNas: '電腦 / NAS',
+        pcNasSub: '本地歸檔',
+        cloud: 'Google 相簿',
+        cloudSub: '雲端同步',
+        edgeDirect: '① 直傳（毋須電腦）',
+        edgeLocal: '② USB / 無線 / FTP · 回傳',
+        edgeSync: '③ 歸檔同步',
+      },
+      items: [
+        {
+          id: 'direct-cloud',
+          badge: '01',
+          icon: 'tabler:cloud-upload',
+          title: '手機直達 Google 相簿',
+          route: '手機 → Google 相簿',
+          description: '安裝手機 App 即可直接上載，毋須電腦或 NAS 參與。',
+        },
+        {
+          id: 'local-archive',
+          badge: '02',
+          icon: 'tabler:device-desktop',
+          title: '手機歸檔至電腦 / NAS',
+          route: '手機 ⇄ 電腦 / NAS',
+          description: '經 USB、區域網絡無線或 FTP 增量寫入本地硬碟，並支援回傳手機。',
+        },
+        {
+          id: 'archive-to-cloud',
+          badge: '03',
+          icon: 'tabler:arrows-transfer-up',
+          title: '本地歸檔同步雲端',
+          route: '電腦 / NAS → Google 相簿',
+          description: '將已落盤的本地圖庫同步至 Google 相簿，同時保留本地與雲端副本。',
+        },
+      ],
     },
     features: {
       tagline: '核心功能',
-      title: '不依賴雲端硬碟，自己掌握每一張相片',
-      subtitle: '為日常備份及長期保存而設，沒有月費訂閱，亦不會強制上載至第三方伺服器。',
+      title: '圍繞原圖歸檔、同步與檢索設計',
+      subtitle: '所有核心能力在不同裝置形態下保持一致。',
+      rows: [
+        {
+          id: 'backup',
+          icon: 'tabler:database-import',
+          title: '備份',
+          summary: '增量掃描、指紋去重與位元組校驗，完整保留 HEIC、RAW、影片與原況相片。',
+          points: [
+            { label: '增量備份', detail: '自動跳過已歸檔檔案，中斷後可從斷點續傳。' },
+            { label: '指紋去重', detail: '按檔案內容指紋跨資料夾、跨硬碟識別重複項目。' },
+            { label: '完整性校驗', detail: '先寫入暫存檔並核對位元組數，通過後再原子重新命名。' },
+            { label: '範圍選擇', detail: '按相簿、日期區間、媒體類型與最小體積篩選任務。' },
+          ],
+          desktopShot: 'desktop-01.png',
+          mobileShot: 'mobile-02.png',
+          desktopAlt: 'PicHarbor 桌面端備份設定與任務介面',
+          mobileAlt: 'PicHarbor 手機端備份介面',
+        },
+        {
+          id: 'sync-restore',
+          icon: 'tabler:cloud-upload',
+          title: '雲同步與回傳',
+          summary: '支援 Google 相簿原畫質不計配額上載，以及將歸檔相片同步回手機。',
+          points: [
+            { label: '原畫質不計配額', detail: '支援 Pixel 原畫質（不計配額）與節省空間模式，斷線自動重試。' },
+            { label: '手機直傳或歸檔同步', detail: '手機端可獨立上載，電腦與 NAS 歸檔亦可批次同步。' },
+            { label: '同步回手機', detail: '換機或清理後，可將本地歸檔中的相片重新傳回 iPhone 或 Android。' },
+          ],
+          desktopShot: 'desktop-03.png',
+          mobileShot: 'mobile-04.png',
+          desktopAlt: 'PicHarbor 桌面端雲同步與回傳介面',
+          mobileAlt: 'PicHarbor 手機端同步介面',
+        },
+        {
+          id: 'gallery',
+          icon: 'tabler:photo-search',
+          title: '圖庫',
+          summary: '基於本地索引的離線圖庫，毋須連接手機即可瀏覽與篩選歷史相片。',
+          points: [
+            { label: '離線檢索', detail: '本地 SQLite 索引直接回應，不依賴網絡或外部服務。' },
+            { label: '多維篩選', detail: '按拍攝時間、來源裝置、相簿與相片 / 影片類型快速定位。' },
+            { label: '普通檔案儲存', detail: '原圖以標準資料夾結構保存，隨時可脫離軟件直接存取。' },
+          ],
+          desktopShot: 'desktop-02.png',
+          mobileShot: 'mobile-01.png',
+          desktopAlt: 'PicHarbor 桌面端離線圖庫與篩選介面',
+          mobileAlt: 'PicHarbor 手機端圖庫瀏覽介面',
+        },
+      ],
+      security: {
+        title: '安全',
+        summary: '不設帳戶系統，不經第三方中轉，預設以唯讀方式保護手機原圖。',
+        items: [
+          {
+            icon: 'tabler:database-export',
+            title: '資料自持',
+            description: '相片與索引保存在你自己的硬碟或你指定的 Google 帳戶，沒有官方雲端伺服器與遙測上報。',
+          },
+          {
+            icon: 'tabler:shield-lock',
+            title: '唯讀採集',
+            description: '備份任務只讀取手機媒體，不會修改或刪除裝置上的原始檔案，拔線或中斷不影響原圖。',
+          },
+          {
+            icon: 'tabler:lock',
+            title: '應用程式鎖',
+            description: '支援本地應用程式鎖與伺服器密碼保護，發佈包統一附帶 SHA-256 校驗值。',
+          },
+        ],
+      },
+    },
+    platforms: {
+      tagline: '多端形態',
+      title: '同一套功能，多種運行形態',
+      subtitle: '按使用習慣選擇入口，備份規則與圖庫資料結構保持一致。',
       items: [
         {
-          icon: 'tabler:database',
-          title: '本地優先，檔案完全由你掌控',
-          description:
-            '所有相片與影片以普通檔案儲存在你指定的電腦硬碟或 NAS 資料夾，配合本地 SQLite 索引離線瀏覽及搜尋，隨時可脫離軟件直接複製。',
-        },
-        {
-          icon: 'tabler:usb',
-          title: 'USB、無線與 FTP 多種備份方式',
-          description:
-            'iPhone 支援原生 USB（AFC）直連與區域網絡無線配對；Android 支援無線配對與區域網絡 FTP。以檔案指紋增量去重，完整保留原況相片及 RAW。',
-        },
-        {
-          icon: 'tabler:cloud-upload',
-          title: '按需要同步至 Google 相簿',
-          description:
-            '本地備份完成後，可按需要將相片同步至 Google 相簿，支援 Pixel 原畫質（不計配額）與節省空間模式，斷線會自動重試。',
+          icon: 'tabler:app-window',
+          title: '桌面版',
+          description: 'Windows 單一檔案圖形程式，開箱即用。',
         },
         {
           icon: 'tabler:server',
-          title: '桌面、Server Web、CLI 與手機端齊備',
-          description:
-            'Windows 可直接使用 WPF 桌面版；Linux、macOS 或 NAS 可運行單一檔案 Server Web 版或 Docker；自動化腳本可用 CLI；手機端支援無線互傳。',
+          title: 'Server Web 版',
+          description: '跨平台伺服器與 Docker 映像，用瀏覽器管理本地或 NAS 圖庫。',
         },
         {
-          icon: 'tabler:search',
-          title: '離線搜尋與跨裝置回傳',
-          description:
-            '毋須接駁手機亦可按時間、裝置或媒體類型篩選歷史相片，亦可將已歸檔相片重新同步回新 iPhone 或 Android 手機。',
-        },
-        {
-          icon: 'tabler:shield-check',
-          title: '免費開源，資料不經第三方中轉',
-          description:
-            '原始碼以 GNU GPLv3 開源，不設帳戶系統，亦不收集相片或使用紀錄。相片只會在你的手機、電腦 / NAS 及你主動設定的雲端之間傳輸。',
-        },
-      ],
-    },
-    howItWorks: {
-      tagline: '運作方式',
-      title: '三步完成備份：手機 → 電腦 / NAS → 雲端',
-      subtitle: '先把原圖穩妥存入硬碟，再決定是否同步上雲，流程清晰、隨時可暫停。',
-      steps: [
-        {
-          number: '01',
           icon: 'tabler:device-mobile',
-          title: '連接你的手機',
-          description:
-            'iPhone 插上 USB 線並點擊「信任」，或在區域網絡內掃碼配對手機端；Android 開啟無線配對或區域網絡 FTP 服務，數秒即可連線。',
+          title: '手機端',
+          description: 'iOS 與 Android 應用程式，支援直傳 Google 相簿及區域網絡無線互傳。',
         },
         {
-          number: '02',
-          icon: 'tabler:folder',
-          title: '增量歸檔到電腦或 NAS',
-          description:
-            '選定相簿、日期範圍與本地資料夾。PicHarbor 會自動跳過已備份檔案，保留原始拍攝時間、HEIC / RAW 及原況相片。',
-        },
-        {
-          number: '03',
-          icon: 'tabler:cloud-upload',
-          title: '按需要同步雲端或回傳新機',
-          description:
-            '本地存檔後即可離線瀏覽圖庫；需要異地備份時再啟用 Google 相簿同步（支援不計配額原畫質），換機時亦可一鍵回傳。',
-        },
-      ],
-    },
-    showcase: {
-      tagline: '介面展示',
-      title: '來自實際版本的介面截圖',
-      subtitle: '以下截圖均直接取自倉庫現有的桌面端與指令列介面，真實呈現。',
-      items: [
-        {
-          id: 'overview',
-          tabLabel: '儲存庫概覽',
-          title: '一目了然的裝置與本地儲存庫狀態',
-          description:
-            '左側顯示已連接的 iPhone、Android 及配對裝置，右側實時列出已歸檔數量、圖庫佔用空間與硬碟剩餘容量，並支援跨硬碟檔案指紋防重。',
-          image: '/assets/screenshots/overview.png',
-          alt: 'PicHarbor 桌面端儲存庫概覽截圖',
-          points: [
-            '同一介面切換 iPhone USB、FTP 與區域網絡配對連線',
-            '跨硬碟檔案指紋去重，更換磁碟亦不怕重複歸檔',
-            '清楚顯示目前歸檔路徑與剩餘可用空間',
-          ],
-        },
-        {
-          id: 'connection',
-          tabLabel: '無線掃碼配對',
-          title: '區域網絡掃碼配對，毋須數據線',
-          description:
-            '於電腦端開啟連線資訊即可顯示配對二維碼與 6 位配對碼，手機端掃描即可在同一區域網絡內建立加密直連。',
-          image: '/assets/screenshots/connection.png',
-          alt: 'PicHarbor 區域網絡二維碼配對視窗截圖',
-          points: [
-            '區域網絡直連傳輸，不經外網伺服器中轉',
-            '顯示憑證指紋與配對碼，核對裝置更安心',
-            '隨時可重新產生配對碼或配對新手機',
-          ],
-        },
-        {
-          id: 'scope',
-          tabLabel: '備份範圍與篩選',
-          title: '精準控制要備份的相簿與檔案類型',
-          description:
-            '支援按日期範圍、相簿清單、相片 / 影片類型及最小檔案大小進行過濾，自動排除快取、縮圖與垃圾桶資料夾。',
-          image: '/assets/screenshots/scope.png',
-          alt: 'PicHarbor 備份範圍與過濾設定截圖',
-          points: [
-            '提供近 30 日、近 90 日、近 1 年或自訂日期範圍',
-            '可逐個相簿勾選，實時計算預計備份項目數與容量',
-            '過濾普通細圖時仍會保留原況相片動態部分',
-          ],
-        },
-        {
-          id: 'cli',
-          tabLabel: '指令列 CLI',
-          title: '適合腳本與定時任務的終端介面',
-          description:
-            '指令列版本內建實時進度面板，支援斷線續傳、--dry-run 預覽計劃以及離線資料夾重整，方便配合自動化流程。',
-          image: '/assets/cli.png',
-          alt: 'PicHarbor CLI 終端實時傳輸進度截圖',
-          points: [
-            '單一可執行檔，支援 Windows / macOS / Linux',
-            '實時顯示總進度、目前檔案、速度與預計剩餘時間',
-            '中斷後自動保留已完成進度，再次執行即可續傳',
-          ],
-        },
-      ],
-    },
-    security: {
-      tagline: '安全與私隱',
-      title: '先確保不遺失、不損毀，再談功能',
-      subtitle: '相片無可替代，PicHarbor 在傳輸協議、寫入機制與權限邊界上堅持保守可靠。',
-      items: [
-        {
-          icon: 'tabler:shield-lock',
-          title: '備份過程唯讀，不改動手機原圖',
-          description:
-            'USB（AFC）與備份任務只會讀取裝置媒體，不會修改或刪除手機相簿內的原始檔案，即使中途拔線亦不影響手機資料。',
-        },
-        {
-          icon: 'tabler:file-check',
-          title: '原子寫入 + 完整性校驗',
-          description:
-            '傳輸時會先寫入暫存檔，核對位元組數無誤後才原子重新命名至目標路徑，杜絕殘缺或 0 位元組損毀檔；所有發佈包均提供 SHA-256 校驗。',
-        },
-        {
-          icon: 'tabler:lock',
-          title: '資料留於本地，支援應用程式鎖',
-          description:
-            'PicHarbor 沒有雲端帳戶或遙測上報。所有相片與資料庫均保存在你自己的裝置；Server 模式強制密碼保護，桌面版可選本地應用程式鎖。',
+          icon: 'tabler:terminal-2',
+          title: 'CLI',
+          description: '跨平台指令列工具，適合腳本呼叫、定時任務與無頭環境。',
         },
       ],
     },
     download: {
       tagline: '下載中心',
-      title: '選擇適合你裝置的版本',
-      subtitle: '實時從 GitHub Releases 載入最新建置；手機端安裝包需輸入群內訪問碼解鎖。',
+      title: '取得對應版本',
+      subtitle: '實時從 GitHub Releases 載入建置；手機端安裝包需憑 QQ 群訪問碼解鎖。',
       client: {
         platformLabel: '平台',
         variantLabel: '形態',
@@ -1137,8 +1109,8 @@ export const TRANSLATIONS: Record<Lang, SiteTranslation> = {
           cli: '跨平台單一檔案指令列工具，適合定時腳本、無頭伺服器與批次歸檔整理。',
           docker:
             '支援 linux/amd64 與 linux/arm64 多架構自行建置部署，採用倉庫根目錄 Dockerfile 與 docker-compose.yml，預設埠口 5080。',
-          android: '已簽署的 Android 安裝包 (APK)，用於區域網絡無線備份及與電腦 / Server 互傳相片。',
-          ios: '未簽署 iOS 安裝包 (IPA)，用於區域網絡無線備份與互傳，需配合側載工具簽署安裝。',
+          android: '已簽署的 Android 安裝包 (APK)，支援直傳 Google 相簿及區域網絡無線互傳。',
+          ios: '未簽署 iOS 安裝包 (IPA)，支援直傳 Google 相簿及區域網絡無線互傳，需配合側載工具簽署安裝。',
         },
         downloadBtn: '下載 {file}',
         sha256Link: 'SHA-256 校驗',
@@ -1177,49 +1149,49 @@ export const TRANSLATIONS: Record<Lang, SiteTranslation> = {
     },
     faq: {
       tagline: '常見問題',
-      title: '使用前你可能關心的問題',
-      subtitle: '直接解答大家在群組與 Issue 中最常問到的幾個問題。',
+      title: '常見問題',
+      subtitle: '關於協議、資料流向、手機端安裝與版本選擇的說明。',
       items: [
         {
           question: 'PicHarbor 收費嗎？採用甚麼開源協議？',
           answer:
-            '完全免費並開源，原始碼採用 GNU GPLv3 協議發佈於 GitHub。沒有會員月費、功能限制或商業引流，亦不會收取任何儲存費用。',
+            '完全免費並開源，採用 GNU GPLv3 協議發佈於 GitHub，沒有月費訂閱或功能限制。',
         },
         {
-          question: '我的相片資料存放在哪裏？會上載到 PicHarbor 的伺服器嗎？',
+          question: '沒有電腦或 NAS，可以單獨使用手機端嗎？',
           answer:
-            '不會。PicHarbor 沒有官方雲端儲存伺服器。相片會以原始檔案保存在你自己指定的電腦硬碟或 NAS 資料夾；只有當你主動設定並啟動 Google 相簿同步時，資料才會由本機直接上載至你的 Google 帳戶。',
+            '可以。安裝手機 App 後即可直接將手機相片上載至 Google 相簿，毋須搭配電腦或 NAS。',
         },
         {
-          question: '為甚麼 iOS 端需要側載，而不是直接在 App Store 下載？',
+          question: '相片存放在哪裏？會經過 PicHarbor 的伺服器嗎？',
           answer:
-            '作為免費開源個人項目，手機端內測版尚未上架 App Store，因此以未簽署 IPA 形式提供。你可以使用 SideStore、AltStore 或 Sideloadly 側載安裝並開啟自動續簽；如果不方便側載，iPhone 亦可直接用 USB 線接駁電腦備份，毋須安裝手機端。',
+            '不會。PicHarbor 沒有官方雲端儲存伺服器。相片只會在你的手機、自建的電腦 / NAS 以及你主動設定的 Google 帳戶之間傳輸。',
         },
         {
-          question: '備份會壓縮畫質，或者刪除手機裏的相片嗎？',
+          question: '備份會壓縮畫質或刪除手機原圖嗎？',
           answer:
-            '兩者都不會。PicHarbor 完整保留原始檔案，包括 HEIC、RAW、影片及原況相片（Live Photo）動態配對；備份過程全程唯讀，手機上的原圖完全由你自己決定是否清理。',
+            '不會。本地歸檔完整保留原始 HEIC、RAW、影片與原況相片；備份過程全程唯讀，不會修改或刪除手機端原圖。',
         },
         {
-          question: '手機端下載為甚麼需要輸入訪問碼？',
+          question: 'iOS 為甚麼需要側載？手機端為甚麼需要訪問碼？',
           answer:
-            '手機端仍在內測迭代階段，為了減少舊版安裝包被隨意轉載，同時方便在遇上連線或側載問題時即時協助排查，訪問碼統一於官方 QQ 群公告發佈。',
+            '手機端仍在內測階段，尚未上架 App Store，因此以未簽署 IPA 提供（可使用 SideStore、AltStore 或 Sideloadly 側載並開啟自動續簽）。訪問碼於官方 QQ 群公告發佈，方便同步更新及排查問題。',
         },
         {
-          question: '桌面版、Server Web 版和 Docker 應該點揀？',
+          question: '桌面版、Server Web 版、手機端與 CLI 應該點揀？',
           answer:
-            '日常用 Windows 電腦又習慣桌面軟件，揀「桌面版 (WPF)」最直接；想在 macOS、Linux、家用伺服器或 NAS 長期運行並用瀏覽器存取，揀「Server Web 版」或「Docker」；需要寫腳本做定時歸檔，用「指令列 (CLI)」。',
+            '只需手機直傳雲端，裝手機端即可；主力使用 Windows 揀桌面版；於 macOS、Linux 或 NAS 長期運行揀 Server Web / Docker；腳本自動化用 CLI。',
         },
       ],
     },
     cta: {
-      title: '準備好為手機相片找個安心的歸宿未？',
-      subtitle: '單一檔案即開即用，原始碼完全公開。立即挑選適合自己裝置的版本開始備份。',
-      primaryBtn: '前往下載中心',
-      secondaryBtn: '瀏覽 GitHub 倉庫',
+      title: '開始備份你的相片',
+      subtitle: '開源免費，不綁帳戶，按需要選擇本地或雲端路徑。',
+      primaryBtn: '前往下載',
+      secondaryBtn: 'GitHub 倉庫',
     },
     footer: {
-      description: '本地優先、免費開源的相片備份與管理工具。讓珍貴相片穩妥留在你自己的硬碟之中。',
+      description: '開源相片備份與管理工具，支援本地歸檔與雲端同步。',
       projectHeading: '項目與文件',
       communityHeading: '社群與授權',
       links: {
