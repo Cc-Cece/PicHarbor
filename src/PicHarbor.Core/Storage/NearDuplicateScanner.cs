@@ -1,6 +1,9 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using System.Numerics;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 using MetadataExtractor;
 using MetadataExtractor.Formats.Exif;
@@ -64,6 +67,66 @@ public sealed record NearDuplicateGroup(
     bool IsVideoGroup,
     int MaxHammingDistance,
     IReadOnlyList<NearDuplicateItem> Items);
+
+/// <summary>Phases reported during a near-duplicate scan.</summary>
+public enum NearDuplicateScanPhase
+{
+    /// <summary>Backfilling missing dimensions and recalling candidate pairs.</summary>
+    Recalling,
+    /// <summary>Computing perceptual dHash and refining candidate pairs.</summary>
+    Refining,
+}
+
+/// <summary>Structured progress payload for phased near-duplicate scan reporting.</summary>
+public sealed record NearDuplicateScanProgress(
+    NearDuplicateScanPhase Phase,
+    int Completed,
+    int Total);
+
+/// <summary>Locates existing PicHarbor disk thumbnail cache files for fast in-process dHash decoding.</summary>
+public static class ThumbnailCacheLocator
+{
+    private const int MinimumUsableThumbnailBytes = 1024;
+
+    /// <summary>Default local thumbnail disk cache directory shared with PicHarbor Gallery.</summary>
+    public static string DefaultCacheFolder { get; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "PicHarbor", "Cache", "Thumbnails");
+
+    /// <summary>Computes the MD5 cache key matching PclGalleryWebControl's disk thumbnail cache.</summary>
+    public static string ComputeCacheKey(string filePath)
+    {
+        long ticks = 0;
+        try { ticks = File.GetLastWriteTimeUtc(filePath).Ticks; } catch { }
+        byte[] hash = MD5.HashData(Encoding.UTF8.GetBytes($"{filePath.ToLowerInvariant()}_{ticks}"));
+        return Convert.ToHexString(hash);
+    }
+
+    /// <summary>Returns the cached thumbnail JPEG path if it exists and is valid, otherwise null.</summary>
+    public static string? TryFindCachedThumbnail(string originalFilePath, string? cacheFolder = null)
+    {
+        if (string.IsNullOrWhiteSpace(originalFilePath)) return null;
+        string folder = string.IsNullOrWhiteSpace(cacheFolder) ? DefaultCacheFolder : cacheFolder;
+        if (!System.IO.Directory.Exists(folder)) return null;
+
+        try
+        {
+            string key = ComputeCacheKey(originalFilePath);
+            string candidate = Path.Combine(folder, key + ".bin");
+            var info = new FileInfo(candidate);
+            if (info.Exists && info.Length >= MinimumUsableThumbnailBytes)
+            {
+                return candidate;
+            }
+        }
+        catch
+        {
+            // Ignore IO / permission errors and fall back to original media decode.
+        }
+
+        return null;
+    }
+}
 
 /// <summary>Full result of a near-duplicate scan.</summary>
 public sealed record NearDuplicateScanResult(
@@ -337,16 +400,21 @@ public sealed class NearDuplicateScanner
     private readonly INearDuplicateMediaDecoder decoder;
     private readonly int imageMaxDistance;
     private readonly int videoMaxDistance;
+    private readonly int maxDegreeOfParallelism;
 
-    /// <summary>Creates a scanner with optional custom decoder and Hamming thresholds.</summary>
+    /// <summary>Creates a scanner with optional custom decoder, Hamming thresholds, and bounded parallelism (4–8).</summary>
     public NearDuplicateScanner(
         INearDuplicateMediaDecoder? decoder = null,
         int imageMaxDistance = PerceptualHash.DefaultImageDHashMaxDistance,
-        int videoMaxDistance = PerceptualHash.DefaultVideoDHashMaxDistance)
+        int videoMaxDistance = PerceptualHash.DefaultVideoDHashMaxDistance,
+        int? maxDegreeOfParallelism = null)
     {
         this.decoder = decoder ?? new FfmpegNearDuplicateDecoder();
         this.imageMaxDistance = imageMaxDistance;
         this.videoMaxDistance = videoMaxDistance;
+        this.maxDegreeOfParallelism = maxDegreeOfParallelism is > 0
+            ? Math.Clamp(maxDegreeOfParallelism.Value, 1, 16)
+            : Math.Clamp(Environment.ProcessorCount, 4, 8);
     }
 
     /// <summary>Reads the last persisted scan summary for an archive root, if any.</summary>
@@ -366,11 +434,29 @@ public sealed class NearDuplicateScanner
         string archiveRoot,
         Action<int, int>? onProgress = null,
         CancellationToken cancellationToken = default)
-        => Task.Run(() => Scan(archiveRoot, onProgress, cancellationToken), cancellationToken);
+        => ScanAsync(
+            archiveRoot,
+            onProgress is null
+                ? null
+                : (Action<NearDuplicateScanProgress>)(p =>
+                {
+                    if (p.Phase == NearDuplicateScanPhase.Refining)
+                    {
+                        onProgress(p.Completed, p.Total);
+                    }
+                }),
+            cancellationToken);
+
+    /// <summary>Scans an archive with phased progress reporting (Recalling / Refining).</summary>
+    public Task<NearDuplicateScanResult> ScanAsync(
+        string archiveRoot,
+        Action<NearDuplicateScanProgress>? onPhaseProgress,
+        CancellationToken cancellationToken = default)
+        => Task.Run(() => Scan(archiveRoot, onPhaseProgress, cancellationToken), cancellationToken);
 
     private NearDuplicateScanResult Scan(
         string archiveRoot,
-        Action<int, int>? onProgress,
+        Action<NearDuplicateScanProgress>? onPhaseProgress,
         CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(archiveRoot);
@@ -383,8 +469,11 @@ public sealed class NearDuplicateScanner
             ct.ThrowIfCancellationRequested();
             if (!File.Exists(TransferJournal.ResolveDatabasePath(root))) continue;
 
-            using var journal = TransferJournal.Open(root);
-            var rows = journal.ReadNearDuplicateCandidates(root);
+            IReadOnlyList<NearDuplicateCandidateRow> rows;
+            using (var journal = TransferJournal.OpenReadOnly(root))
+            {
+                rows = journal.ReadNearDuplicateCandidates(root);
+            }
 
             // Pair Live Photos within this member root so we compare only the still image.
             var livePairs = LivePhotoDetector.FindPairs(rows.Select(r => r.RelativePath));
@@ -409,18 +498,6 @@ public sealed class NearDuplicateScanner
                 string fullPath = ArchivePathResolver.Resolve(root, row.RelativePath);
                 if (!File.Exists(fullPath)) continue;
 
-                int? width = row.Width;
-                int? height = row.Height;
-                if (width is null or <= 0 || height is null or <= 0)
-                {
-                    if (TryProbeDimensions(fullPath, out int probedW, out int probedH))
-                    {
-                        width = probedW;
-                        height = probedH;
-                        journal.UpdateMediaFingerprint(row.RelativePath, width, height, null);
-                    }
-                }
-
                 string? pairedMotionPath = null;
                 long pairedMotionSize = 0;
                 if (motionByStill.TryGetValue(row.RelativePath, out string? motionRel) &&
@@ -435,8 +512,8 @@ public sealed class NearDuplicateScanner
                     Row = row,
                     FullPath = fullPath,
                     IsVideo = mediaType == MediaType.Video,
-                    Width = width,
-                    Height = height,
+                    Width = row.Width is > 0 ? row.Width : null,
+                    Height = row.Height is > 0 ? row.Height : null,
                     DHashHex = row.DHash,
                     PairedMotionRelativePath = pairedMotionPath,
                     PairedMotionSizeBytes = pairedMotionSize,
@@ -444,10 +521,60 @@ public sealed class NearDuplicateScanner
             }
         }
 
-        // Probe sub-second timestamps lazily only for candidate pairs, and video durations for videos.
+        // Phase 1: Bounded-parallel metadata dimension backfill for items lacking cached width/height.
+        var needDimensions = rawItems
+            .Where(it => it.Width is null or <= 0 || it.Height is null or <= 0)
+            .ToList();
+        int recallTotal = Math.Max(rawItems.Count, 1);
+        onPhaseProgress?.Invoke(new NearDuplicateScanProgress(NearDuplicateScanPhase.Recalling, 0, recallTotal));
+
+        if (needDimensions.Count > 0)
+        {
+            var probedUpdates = new ConcurrentBag<(string Root, string RelativePath, int Width, int Height)>();
+            int probedDone = 0;
+            var parallelOptions = new ParallelOptions
+            {
+                MaxDegreeOfParallelism = maxDegreeOfParallelism,
+                CancellationToken = ct
+            };
+
+            Parallel.ForEach(needDimensions, parallelOptions, item =>
+            {
+                if (TryProbeDimensions(item.FullPath, out int probedW, out int probedH))
+                {
+                    item.Width = probedW;
+                    item.Height = probedH;
+                    probedUpdates.Add((item.Row.Root, item.Row.RelativePath, probedW, probedH));
+                }
+
+                int done = Interlocked.Increment(ref probedDone);
+                if (done == 1 || done % 25 == 0 || done == needDimensions.Count)
+                {
+                    onPhaseProgress?.Invoke(new NearDuplicateScanProgress(
+                        NearDuplicateScanPhase.Recalling,
+                        done,
+                        needDimensions.Count));
+                }
+            });
+
+            // Persist backfilled dimensions per root.
+            foreach (var group in probedUpdates.GroupBy(u => u.Root, StringComparer.OrdinalIgnoreCase))
+            {
+                ct.ThrowIfCancellationRequested();
+                using var jrn = TransferJournal.Open(group.Key);
+                foreach (var u in group)
+                {
+                    jrn.UpdateMediaFingerprint(u.RelativePath, u.Width, u.Height, null);
+                }
+            }
+        }
+
+        onPhaseProgress?.Invoke(new NearDuplicateScanProgress(NearDuplicateScanPhase.Recalling, recallTotal, recallTotal));
+
+        // Phase 2: Recall candidate pairs (probe video duration only for time-compatible video neighbors).
         var candidatePairs = RecallCandidatePairs(rawItems, ct);
 
-        // Compute & persist dHash incrementally only for items participating in recalled pairs.
+        // Phase 3: Compute & persist dHash incrementally in bounded parallel ONLY for recalled candidates.
         var involvedIndices = new HashSet<int>();
         foreach (var (i, j) in candidatePairs)
         {
@@ -455,48 +582,73 @@ public sealed class NearDuplicateScanner
             involvedIndices.Add(j);
         }
 
-        int processed = 0;
-        int totalToHash = involvedIndices.Count;
-        onProgress?.Invoke(0, totalToHash);
-
-        var journalsByRoot = new Dictionary<string, TransferJournal>(StringComparer.OrdinalIgnoreCase);
-        try
+        var indicesToDecode = new List<int>();
+        foreach (int idx in involvedIndices)
         {
-            foreach (int idx in involvedIndices)
+            var item = rawItems[idx];
+            if (PerceptualHash.TryParse(item.DHashHex, out ulong parsed))
             {
-                ct.ThrowIfCancellationRequested();
-                var item = rawItems[idx];
-                if (!PerceptualHash.TryParse(item.DHashHex, out ulong parsed))
-                {
-                    if (decoder.TryDecodeLuma9x8(item.FullPath, item.IsVideo, out byte[] luma72))
-                    {
-                        parsed = PerceptualHash.ComputeDHash(luma72);
-                        item.DHashHex = PerceptualHash.Format(parsed);
-                        item.DHashValue = parsed;
-
-                        if (!journalsByRoot.TryGetValue(item.Row.Root, out var jrn))
-                        {
-                            jrn = TransferJournal.Open(item.Row.Root);
-                            journalsByRoot[item.Row.Root] = jrn;
-                        }
-                        jrn.UpdateMediaFingerprint(item.Row.RelativePath, item.Width, item.Height, item.DHashHex);
-                    }
-                }
-                else
-                {
-                    item.DHashValue = parsed;
-                }
-
-                processed++;
-                if (processed == 1 || processed % 5 == 0 || processed == totalToHash)
-                {
-                    onProgress?.Invoke(processed, totalToHash);
-                }
+                item.DHashValue = parsed;
+            }
+            else
+            {
+                indicesToDecode.Add(idx);
             }
         }
-        finally
+
+        int totalToHash = involvedIndices.Count;
+        int alreadyHashed = totalToHash - indicesToDecode.Count;
+        int processed = alreadyHashed;
+        onPhaseProgress?.Invoke(new NearDuplicateScanProgress(NearDuplicateScanPhase.Refining, processed, totalToHash));
+
+        if (indicesToDecode.Count > 0)
         {
-            foreach (var jrn in journalsByRoot.Values) jrn.Dispose();
+            var dbLock = new object();
+            var journalsByRoot = new Dictionary<string, TransferJournal>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                var parallelOptions = new ParallelOptions
+                {
+                    MaxDegreeOfParallelism = maxDegreeOfParallelism,
+                    CancellationToken = ct
+                };
+
+                Parallel.ForEach(indicesToDecode, parallelOptions, idx =>
+                {
+                    var item = rawItems[idx];
+                    if (decoder.TryDecodeLuma9x8(item.FullPath, item.IsVideo, out byte[] luma72))
+                    {
+                        ulong parsed = PerceptualHash.ComputeDHash(luma72);
+                        string hex = PerceptualHash.Format(parsed);
+                        item.DHashHex = hex;
+                        item.DHashValue = parsed;
+
+                        // Incremental persistence so cancelling a scan preserves completed hashes.
+                        lock (dbLock)
+                        {
+                            if (!journalsByRoot.TryGetValue(item.Row.Root, out var jrn))
+                            {
+                                jrn = TransferJournal.Open(item.Row.Root);
+                                journalsByRoot[item.Row.Root] = jrn;
+                            }
+                            jrn.UpdateMediaFingerprint(item.Row.RelativePath, item.Width, item.Height, hex);
+                        }
+                    }
+
+                    int done = Interlocked.Increment(ref processed);
+                    if (done == 1 || done % 5 == 0 || done == totalToHash)
+                    {
+                        onPhaseProgress?.Invoke(new NearDuplicateScanProgress(
+                            NearDuplicateScanPhase.Refining,
+                            done,
+                            totalToHash));
+                    }
+                });
+            }
+            finally
+            {
+                foreach (var jrn in journalsByRoot.Values) jrn.Dispose();
+            }
         }
 
         // Refine pairs via dHash + burst-shot safeguard.
@@ -726,34 +878,53 @@ public sealed class NearDuplicateScanner
         foreach (var bucket in videoBuckets.Values)
         {
             if (bucket.Count < 2) continue;
-            if (probeDuration is not null)
-            {
-                foreach (int idx in bucket)
-                {
-                    ct.ThrowIfCancellationRequested();
-                    items[idx].VideoDurationSeconds ??= probeDuration(items[idx].FullPath);
-                }
-            }
 
+            // Pre-filter time-compatible video pairs before probing duration so unrelated videos
+            // sharing a common resolution (e.g., 1920x1080) do not trigger unnecessary duration probes.
+            var timeCompatiblePairs = new List<(int A, int B)>();
+            var indicesNeedingDuration = new HashSet<int>();
             for (int i = 0; i < bucket.Count; i++)
             {
                 ct.ThrowIfCancellationRequested();
                 int idxA = bucket[i];
                 var a = items[idxA];
-                if (a.VideoDurationSeconds is null or <= 0) continue;
                 for (int j = i + 1; j < bucket.Count; j++)
                 {
                     int idxB = bucket[j];
                     var b = items[idxB];
-                    if (b.VideoDurationSeconds is null or <= 0) continue;
-                    if (Math.Abs(a.VideoDurationSeconds.Value - b.VideoDurationSeconds.Value) > VideoDurationToleranceSeconds) continue;
                     if (a.Row.TakenAt is not null && b.Row.TakenAt is not null &&
                         Math.Abs((a.Row.TakenAt.Value - b.Row.TakenAt.Value).TotalSeconds) > RecallTimeToleranceSeconds)
                     {
                         continue;
                     }
-                    pairs.Add((idxA, idxB));
+                    timeCompatiblePairs.Add((idxA, idxB));
+                    indicesNeedingDuration.Add(idxA);
+                    indicesNeedingDuration.Add(idxB);
                 }
+            }
+
+            if (timeCompatiblePairs.Count == 0) continue;
+
+            if (probeDuration is not null && indicesNeedingDuration.Count > 0)
+            {
+                var parallelOptions = new ParallelOptions
+                {
+                    MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount, 4, 8),
+                    CancellationToken = ct
+                };
+                Parallel.ForEach(indicesNeedingDuration, parallelOptions, idx =>
+                {
+                    items[idx].VideoDurationSeconds ??= probeDuration(items[idx].FullPath);
+                });
+            }
+
+            foreach (var (idxA, idxB) in timeCompatiblePairs)
+            {
+                var a = items[idxA];
+                var b = items[idxB];
+                if (a.VideoDurationSeconds is null or <= 0 || b.VideoDurationSeconds is null or <= 0) continue;
+                if (Math.Abs(a.VideoDurationSeconds.Value - b.VideoDurationSeconds.Value) > VideoDurationToleranceSeconds) continue;
+                pairs.Add((idxA, idxB));
             }
         }
 

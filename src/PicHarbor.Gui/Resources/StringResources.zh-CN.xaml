@@ -150,6 +150,15 @@
     <sys:String x:Key="TipStatLivePhotos">实况相片组数（静态图 + 配套动态档合算为 1 组 / 1 项媒体）。</sys:String>
     <sys:String x:Key="TipStatStandaloneVideos">独立影片数量（MOV/MP4 等），不含已配对的实况相片动态档。</sys:String>
     <sys:String x:Key="TipStatScreenshots">PNG 屏幕截图数量。</sys:String>
+    <sys:String x:Key="StatAuxiliaryFiles">附属档</sys:String>
+    <sys:String x:Key="TipStatAuxiliaryFiles">编辑信息或附属配置文件（如 iPhone 的 .AAE 滤镜参数文件），不计入媒体总数。</sys:String>
+    <sys:String x:Key="BtnStorageStatsHelp">说明</sys:String>
+    <sys:String x:Key="StorageStatsHelpTitle">存储库统计说明</sys:String>
+    <sys:String x:Key="StorageStatsHelpIntro">以下为图库各统计项目的口径说明与实时数量换算：</sys:String>
+    <sys:String x:Key="StorageStatsHelpFormulaHeading">数量关系与实时对账</sys:String>
+    <sys:String x:Key="StorageStatsHelpFormulaMedia">媒体总数 = 相片 + 实况相片 + 影片 + 截图</sys:String>
+    <sys:String x:Key="StorageStatsHelpFormulaFiles">档案总数 = 媒体总数 + 实况动态档 + 附属档（每组实况相片含静态图与动态档共 2 个档案）</sys:String>
+    <sys:String x:Key="StorageStatsHelpClose">关闭</sys:String>
     <sys:String x:Key="LibraryCheckInProgress">图库自检中…</sys:String>
     <sys:String x:Key="SettingsCardNearDuplicate">疑似重复照片清理</sys:String>
     <sys:String x:Key="NearDupToolDesc">按拍摄时间、像素尺寸、机型召回并用视觉指纹（dHash）精排，自动推荐保留最佳版本；确认移除的文件会安全移入 30 天回收站，绝不直接删除。</sys:String>
@@ -163,6 +172,20 @@
     <sys:String x:Key="NearDupRecycleLabel">移入回收站</sys:String>
     <sys:String x:Key="NearDupRecommendedBadge">推荐保留</sys:String>
     <sys:String x:Key="NearDupScanning">正在扫描疑似重复照片与视频…</sys:String>
+    <sys:String x:Key="NearDupPhaseRecalling">召回中（{0:N0} / {1:N0}）…</sys:String>
+    <sys:String x:Key="NearDupPhaseRefining">精排中（{0:N0} / {1:N0}）…</sys:String>
+    <sys:String x:Key="WirelessStatusConnected">已连接</sys:String>
+    <sys:String x:Key="WirelessStatusWaiting">等待连接</sys:String>
+    <sys:String x:Key="WirelessStatusOnline">在线</sys:String>
+    <sys:String x:Key="WirelessStatusOffline">离线</sys:String>
+    <sys:String x:Key="WirelessIdentityBoundCode">已绑定设备码：{0}</sys:String>
+    <sys:String x:Key="WirelessIdentityBound">已绑定设备身份</sys:String>
+    <sys:String x:Key="WirelessIdentityPendingTemp">身份待确定（临时设备通道）</sys:String>
+    <sys:String x:Key="WirelessBindingGuidance">线缆连接一次自动绑定，或在手机端输入序列号／手机号绑定。当前仍可通过临时设备通道传输。</sys:String>
+    <sys:String x:Key="TaskWirelessTransfer">无线传输</sys:String>
+    <sys:String x:Key="TaskWirelessTransferPhoneToPc">无线传输（手机 → 电脑）</sys:String>
+    <sys:String x:Key="TaskWirelessTransferPcToPhone">无线传输（电脑 → 手机）</sys:String>
+    <sys:String x:Key="WirelessTaskRunningTemp">临时通道传输中</sys:String>
     <sys:String x:Key="NearDupScanFound">扫描完成：共发现 {0} 组疑似重复媒体，请核对后移入 30 天回收站。</sys:String>
     <sys:String x:Key="NearDupScanNone">扫描完成：未发现疑似重复媒体。</sys:String>
     <sys:String x:Key="NearDupScanCancelled">已取消疑似重复扫描。</sys:String>

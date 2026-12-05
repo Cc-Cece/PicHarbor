@@ -5,6 +5,7 @@ using PicHarbor.Core.Reorganize;
 using PicHarbor.Core.Search;
 using PicHarbor.Core.Storage;
 using PicHarbor.Core.Util;
+using PicHarbor.Server.Media;
 using PicHarbor.Server.Storage;
 
 namespace PicHarbor.Server.Endpoints;
@@ -612,7 +613,7 @@ public static class ToolsEndpoints
                 return ApiError.Result(StatusCodes.Status404NotFound, "DATABASE_NOT_FOUND", "Archive database not found.");
             }
 
-            var scanner = new NearDuplicateScanner();
+            var scanner = new NearDuplicateScanner(new StbNearDuplicateDecoder());
             NearDuplicateScanResult result = await scanner.ScanAsync(root.RootPath, onProgress: null, ct).ConfigureAwait(false);
 
             return Results.Ok(new

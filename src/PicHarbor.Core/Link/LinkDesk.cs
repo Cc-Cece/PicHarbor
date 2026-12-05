@@ -40,10 +40,20 @@ public sealed record LinkOffer(
     string Scope,
     int Count,
     DateTimeOffset Expires,
-    bool Accepted);
+    bool Accepted,
+    bool IsTemporary = false);
 
 /// <summary>A phone that has checked in recently.</summary>
-public sealed record LinkPeer(string PairingId, string Name, string Platform, string? ArchiveId, bool DirectoryReady, DateTimeOffset Seen);
+public sealed record LinkPeer(
+    string PairingId,
+    string Name,
+    string Platform,
+    string? ArchiveId,
+    bool DirectoryReady,
+    DateTimeOffset Seen,
+    bool IsTemporary = false,
+    string? TemporaryArchiveId = null,
+    string? Model = null);
 
 /// <summary>
 /// Presence, identity binding, and the confirm-before-copy desk.
@@ -86,12 +96,33 @@ public sealed class LinkDesk
         }
 
         string trimmed = value.Trim();
-        if (DeviceSerialGenerator.IsInternalId(trimmed) || DeviceSerialValidator.IsUsable(trimmed))
+        if (TryExtractDeterministicCode(trimmed) is not null
+            || DeviceSerialGenerator.IsInternalId(trimmed)
+            || DeviceSerialValidator.IsUsable(trimmed))
         {
             return LinkIdentityState.Ok;
         }
 
         return LinkIdentityState.Invalid;
+    }
+
+    /// <summary>Extracts a normalized 6-character deterministic device code if present, otherwise null.</summary>
+    public static string? TryExtractDeterministicCode(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        string trimmed = value.Trim();
+        if (trimmed.StartsWith("android:", StringComparison.OrdinalIgnoreCase))
+        {
+            trimmed = trimmed["android:".Length..].Trim();
+        }
+
+        return DeviceCodeIdentity.IsValidDeviceCode(trimmed)
+            ? trimmed.ToUpperInvariant()
+            : null;
     }
 
     /// <summary>Archive key for a qualified identity. Android codes keep the <c>android:</c> prefix.</summary>
@@ -103,12 +134,17 @@ public sealed class LinkDesk
         }
 
         string trimmed = archiveId!.Trim();
+        string? detCode = TryExtractDeterministicCode(trimmed);
         if (string.Equals(platform, "android", StringComparison.OrdinalIgnoreCase))
         {
+            if (detCode is not null)
+            {
+                return "android:" + detCode;
+            }
             return trimmed.StartsWith("android:", StringComparison.OrdinalIgnoreCase) ? trimmed : "android:" + trimmed;
         }
 
-        return trimmed;
+        return detCode ?? trimmed;
     }
 
     /// <summary>Put addresses on the phone's own subnet ahead of the others.</summary>
@@ -140,19 +176,36 @@ public sealed class LinkDesk
     /// <summary>Record a check-in. A new Android with a confirmed-empty file receives one generated code.</summary>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)]
     public LinkHelloResult Hello(string pairingId, string name, string platform, string? archiveId, LinkIdentityState state, bool directoryReady, bool replaceBaseline, DateTimeOffset now)
+        => Hello(pairingId, name, platform, archiveId, state, directoryReady, replaceBaseline, now, model: null);
+
+    /// <summary>Record a check-in with optional device model for temporary-channel bucket persistence and deterministic code migration.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)]
+    public LinkHelloResult Hello(string pairingId, string name, string platform, string? archiveId, LinkIdentityState state, bool directoryReady, bool replaceBaseline, DateTimeOffset now, string? model)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(pairingId);
         Expire(now);
         string? supplied = ArchiveDeviceId(platform, archiveId);
         string? bound = keyToArchive.TryGetValue(pairingId, out string? existing) ? existing : null;
+        peers.TryGetValue(pairingId, out Peer? previousPeer);
+        string effectiveModel = !string.IsNullOrWhiteSpace(model)
+            ? model.Trim()
+            : (!string.IsNullOrWhiteSpace(previousPeer?.Model) ? previousPeer!.Model! : name);
         string? deliver = null;
+        string? migratedFrom = null;
 
         bool ios = string.Equals(platform, "ios", StringComparison.OrdinalIgnoreCase);
+        bool android = string.Equals(platform, "android", StringComparison.OrdinalIgnoreCase);
+        bool suppliedIsDeterministic = TryExtractDeterministicCode(supplied) is not null;
+
         if (ios && directoryReady && iphoneUdid is not null
             && (state is LinkIdentityState.Missing or LinkIdentityState.Invalid
                 || (supplied is not null && !string.Equals(supplied, iphoneUdid, StringComparison.Ordinal))))
         {
             deliver = iphoneUdid;
+            if (previousPeer?.IsTemporary == true && !string.IsNullOrWhiteSpace(previousPeer.TemporaryArchiveId))
+            {
+                migratedFrom = previousPeer.TemporaryArchiveId;
+            }
             Bind(pairingId, deliver);
             bound = deliver;
         }
@@ -160,31 +213,71 @@ public sealed class LinkDesk
         {
             if (bound is not null && !string.Equals(bound, supplied, StringComparison.Ordinal))
             {
-                peers[pairingId] = new Peer(pairingId, name, platform, bound, directoryReady, now, state);
-                return new LinkHelloResult(bound, null, true);
-            }
+                // Compatible migration: an Android device previously bound to a legacy PH-* internal ID
+                // (or any device previously in a temp bucket) submitting a deterministic 6-char device code
+                // upgrades cleanly without conflict or duplicate devices.
+                bool canMigrateLegacyAndroid = android
+                    && suppliedIsDeterministic
+                    && IsLegacyAndroidInternalArchiveId(bound);
+                bool canPromoteTemp = DeviceCodeIdentity.IsTemporaryDeviceId(bound);
 
-            Bind(pairingId, supplied);
-            bound = supplied;
+                if (canMigrateLegacyAndroid || canPromoteTemp)
+                {
+                    migratedFrom = bound;
+                    Bind(pairingId, supplied);
+                    bound = supplied;
+                }
+                else
+                {
+                    // Identity conflict: keep bound record intact, surface conflict, and allow temporary channel fallback.
+                    string tempConflictId = DeviceCodeIdentity.BuildTemporaryBucketId(platform, effectiveModel);
+                    peers[pairingId] = new Peer(pairingId, name, platform, bound, directoryReady, now, state, IsTemporary: true, TemporaryArchiveId: tempConflictId, Model: effectiveModel);
+                    return new LinkHelloResult(bound, null, true, IsTemporary: true, TemporaryArchiveId: tempConflictId);
+                }
+            }
+            else
+            {
+                if (previousPeer?.IsTemporary == true && !string.IsNullOrWhiteSpace(previousPeer.TemporaryArchiveId))
+                {
+                    migratedFrom = previousPeer.TemporaryArchiveId;
+                }
+                Bind(pairingId, supplied);
+                bound = supplied;
+            }
         }
-        else if (bound is null && state == LinkIdentityState.Missing && string.Equals(platform, "android", StringComparison.OrdinalIgnoreCase) && !replaceBaseline)
+        else if (bound is null && state == LinkIdentityState.Missing && android && !replaceBaseline)
         {
             deliver = DeviceSerialGenerator.CreateInternalId();
             Bind(pairingId, "android:" + deliver);
             bound = "android:" + deliver;
         }
         else if (state is LinkIdentityState.Missing or LinkIdentityState.Invalid
-            && string.Equals(platform, "ios", StringComparison.OrdinalIgnoreCase)
+            && ios
             && directoryReady
             && iphoneUdid is not null)
         {
             deliver = iphoneUdid;
+            if (previousPeer?.IsTemporary == true && !string.IsNullOrWhiteSpace(previousPeer.TemporaryArchiveId))
+            {
+                migratedFrom = previousPeer.TemporaryArchiveId;
+            }
             Bind(pairingId, deliver);
             bound = deliver;
         }
 
-        peers[pairingId] = new Peer(pairingId, name, platform, bound, directoryReady, now, state);
-        return new LinkHelloResult(bound, deliver, false);
+        bool isTemporary = bound is null;
+        string? tempId = isTemporary ? DeviceCodeIdentity.BuildTemporaryBucketId(platform, effectiveModel) : null;
+        peers[pairingId] = new Peer(pairingId, name, platform, bound, directoryReady, now, state, isTemporary, tempId, effectiveModel);
+        return new LinkHelloResult(bound, deliver, false, isTemporary, tempId, migratedFrom);
+    }
+
+    private static bool IsLegacyAndroidInternalArchiveId(string archiveId)
+    {
+        if (string.IsNullOrWhiteSpace(archiveId)) return false;
+        string stripped = archiveId.StartsWith("android:", StringComparison.OrdinalIgnoreCase)
+            ? archiveId["android:".Length..]
+            : archiveId;
+        return DeviceSerialGenerator.IsInternalId(stripped) || DeviceCodeIdentity.IsLegacyPhCode(stripped);
     }
 
     /// <summary>Refresh presence when an authenticated phone exchanges data.</summary>
@@ -199,7 +292,7 @@ public sealed class LinkDesk
     public IReadOnlyList<LinkPeer> Online(DateTimeOffset now) =>
         peers.Values
             .Where(peer => now - peer.Seen <= PresenceLifetime)
-            .Select(peer => new LinkPeer(peer.PairingId, peer.Name, peer.Platform, peer.ArchiveId, peer.DirectoryReady, peer.Seen))
+            .Select(peer => new LinkPeer(peer.PairingId, peer.Name, peer.Platform, peer.ArchiveId, peer.DirectoryReady, peer.Seen, peer.IsTemporary, peer.TemporaryArchiveId, peer.Model))
             .ToList();
 
     /// <summary>What the manual iPhone write button should say, from the latest check-in.</summary>
@@ -221,12 +314,34 @@ public sealed class LinkDesk
             : LinkWriteOutcome.Failed;
     }
 
-    /// <summary>Create a request. It carries no file bytes.</summary>
+    /// <summary>Create a request. It carries no file bytes. Unbound/conflicted peers fall back to a model-persistent temporary bucket.</summary>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)]
     public LinkOffer? CreateOffer(string pairingId, string direction, string scope, int count, DateTimeOffset now)
     {
         Expire(now);
-        if (!keyToArchive.TryGetValue(pairingId, out string? archiveId) || count < 0)
+        if (count < 0)
+        {
+            return null;
+        }
+
+        string? archiveId = null;
+        bool isTemporary = false;
+        if (peers.TryGetValue(pairingId, out Peer? peer) && peer.IsTemporary && !string.IsNullOrWhiteSpace(peer.TemporaryArchiveId))
+        {
+            archiveId = peer.TemporaryArchiveId;
+            isTemporary = true;
+        }
+        else if (keyToArchive.TryGetValue(pairingId, out string? boundId))
+        {
+            archiveId = boundId;
+        }
+        else if (peer is not null)
+        {
+            archiveId = peer.TemporaryArchiveId ?? DeviceCodeIdentity.BuildTemporaryBucketId(peer.Platform, peer.Model ?? peer.Name);
+            isTemporary = true;
+        }
+
+        if (string.IsNullOrWhiteSpace(archiveId))
         {
             return null;
         }
@@ -236,7 +351,7 @@ public sealed class LinkDesk
             return null;
         }
 
-        var offer = new LinkOffer(Guid.NewGuid().ToString("N"), pairingId, archiveId, direction, scope, count, now.Add(OfferLifetime), false);
+        var offer = new LinkOffer(Guid.NewGuid().ToString("N"), pairingId, archiveId, direction, scope, count, now.Add(OfferLifetime), false, isTemporary);
         offers[offer.Id] = offer;
         return offer;
     }
@@ -311,6 +426,41 @@ public sealed class LinkDesk
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)]
     public string? ArchiveId(string pairingId) => keyToArchive.TryGetValue(pairingId, out string? id) ? id : null;
 
+    /// <summary>Effective archive id for transfer: active offer's id (including temporary bucket), else bound id, else temporary bucket.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)]
+    public string? EffectiveArchiveId(string pairingId)
+    {
+        LinkOffer? activeOffer = offers.Values.FirstOrDefault(o => o.PairingId == pairingId && o.Accepted);
+        if (activeOffer is not null && !string.IsNullOrWhiteSpace(activeOffer.ArchiveId))
+        {
+            return activeOffer.ArchiveId;
+        }
+
+        if (peers.TryGetValue(pairingId, out Peer? peer) && peer.IsTemporary && !string.IsNullOrWhiteSpace(peer.TemporaryArchiveId))
+        {
+            return peer.TemporaryArchiveId;
+        }
+
+        if (keyToArchive.TryGetValue(pairingId, out string? id))
+        {
+            return id;
+        }
+
+        return peer?.TemporaryArchiveId;
+    }
+
+    /// <summary>True when this peer is currently using the temporary-device channel instead of a bound identity.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)]
+    public bool IsTemporaryPeer(string pairingId)
+    {
+        if (peers.TryGetValue(pairingId, out Peer? peer))
+        {
+            return peer.IsTemporary;
+        }
+
+        return !keyToArchive.ContainsKey(pairingId);
+    }
+
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)]
     private void Bind(string pairingId, string archiveId)
     {
@@ -348,11 +498,30 @@ public sealed class LinkDesk
         return parts.Length == 4 ? string.Join('.', parts[..3]) + "." : "";
     }
 
-    private sealed record Peer(string PairingId, string Name, string Platform, string? ArchiveId, bool DirectoryReady, DateTimeOffset Seen, LinkIdentityState State);
+    private sealed record Peer(
+        string PairingId,
+        string Name,
+        string Platform,
+        string? ArchiveId,
+        bool DirectoryReady,
+        DateTimeOffset Seen,
+        LinkIdentityState State,
+        bool IsTemporary = false,
+        string? TemporaryArchiveId = null,
+        string? Model = null);
 }
 
 /// <summary>What the phone should store after a check-in.</summary>
 /// <param name="ArchiveId">Identity bound on the computer.</param>
 /// <param name="Deliver">Value the phone writes into its identity file, when one must be issued.</param>
 /// <param name="Conflict">The phone presented a different identity than the one already bound to this key.</param>
-public sealed record LinkHelloResult(string? ArchiveId, string? Deliver, bool Conflict);
+/// <param name="IsTemporary">True when the peer is operating via the temporary-device channel.</param>
+/// <param name="TemporaryArchiveId">Model-persistent temporary bucket id when <paramref name="IsTemporary"/> is true.</param>
+/// <param name="MigratedFromArchiveId">Prior temporary or legacy internal archive id that was promoted/migrated by this check-in.</param>
+public sealed record LinkHelloResult(
+    string? ArchiveId,
+    string? Deliver,
+    bool Conflict,
+    bool IsTemporary = false,
+    string? TemporaryArchiveId = null,
+    string? MigratedFromArchiveId = null);

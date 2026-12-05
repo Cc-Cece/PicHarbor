@@ -8,9 +8,11 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using PicHarbor.AppServices.Main;
 using PicHarbor.Core.Device;
 using PicHarbor.Core.Link;
 using PicHarbor.Core.Organize;
+using PicHarbor.Core.Util;
 using PicHarbor.Gui.Config;
 using QRCoder;
 
@@ -28,6 +30,11 @@ public sealed class WirelessPeerRow
     public bool CanAsk { get; init; }
     public string? ArchiveId { get; init; }
     public bool ScopeV2 { get; init; }
+    public string Platform { get; init; } = "";
+    public bool IsOnline { get; init; }
+    public bool IsTemporary { get; init; }
+    public string? DeviceCode { get; init; }
+    public string IdentityBadgeText { get; init; } = "";
 }
 
 /// <summary>
@@ -108,6 +115,32 @@ public partial class WirelessLinkViewModel : ObservableObject
     private bool hasPeers;
 
     [ObservableProperty]
+    private bool isPeerConnected;
+
+    [ObservableProperty]
+    private string connectedPeerName = "";
+
+    [ObservableProperty]
+    private string connectedPeerPlatform = "";
+
+    [ObservableProperty]
+    private string connectedPeerOnlineText = "";
+
+    [ObservableProperty]
+    private string connectedPeerIdentityBadge = "";
+
+    [ObservableProperty]
+    private bool isConnectedPeerIdentityPending;
+
+    [ObservableProperty]
+    private string connectedPeerBindingGuidance = "";
+
+    /// <summary>Raised whenever wireless transfer state changes so Task Center updates immediately.</summary>
+    public event Action? TransferStateChanged;
+
+    private LinkTransferSnapshot? latestTransfer;
+
+    [ObservableProperty]
     private string offerTitle = "";
 
     [ObservableProperty]
@@ -151,6 +184,7 @@ public partial class WirelessLinkViewModel : ObservableObject
             host.OfferArrived += OnOffer;
             host.Status += OnStatus;
             host.IdentityConflict += OnConflict;
+            host.TransferProgressChanged += OnTransferProgress;
             host.UseArchive(archivePath, scheme, groupByDevice);
             Listening = true;
             StatusText = App.GetString("WirelessFirewallHint", "如果手机一直连不上，请在 Windows 防火墙里允许 PicHarbor.Gui.exe 接收入站连接。");
@@ -177,11 +211,19 @@ public partial class WirelessLinkViewModel : ObservableObject
             dying.OfferArrived -= OnOffer;
             dying.Status -= OnStatus;
             dying.IdentityConflict -= OnConflict;
+            dying.TransferProgressChanged -= OnTransferProgress;
             _ = dying.DisposeAsync();
         }
 
         Listening = false;
         HasPeers = false;
+        IsPeerConnected = false;
+        ConnectedPeerName = "";
+        ConnectedPeerPlatform = "";
+        ConnectedPeerOnlineText = "";
+        ConnectedPeerIdentityBadge = "";
+        IsConnectedPeerIdentityPending = false;
+        ConnectedPeerBindingGuidance = "";
         Peers.Clear();
         ClearOffer();
         ShowPairing = false;
@@ -467,6 +509,82 @@ public partial class WirelessLinkViewModel : ObservableObject
         UpdateCatalog();
     }
 
+    private void OnTransferProgress(LinkTransferSnapshot snap) => dispatcher.BeginInvoke(() =>
+    {
+        latestTransfer = snap;
+        TransferStateChanged?.Invoke();
+    });
+
+    /// <summary>Builds a Task Center snapshot reusing the standard TransferTaskSnapshot model.</summary>
+    public TransferTaskSnapshot BuildTransferTaskSnapshot()
+    {
+        LinkTransferSnapshot? snap = latestTransfer ?? host?.ActiveTransfer;
+        if (snap is null)
+        {
+            return new TransferTaskSnapshot(
+                Key: "wireless-transfer",
+                IsRunning: false,
+                IsPaused: false,
+                IsPausing: false,
+                SupportsPause: false,
+                SupportsResume: false,
+                Title: App.GetString("TaskWirelessTransfer", "无线传输"),
+                Progress: 0,
+                ProgressText: "",
+                SpeedText: "--",
+                SpeedBytesPerSecond: 0,
+                RemainingFilesCount: 0,
+                CopiedCount: 0,
+                SkippedCount: 0,
+                FailedCount: 0,
+                CopiedLabel: App.GetString("TaskCopied", "已复制"),
+                CopiedDetailsLabel: App.GetString("BtnCopiedDetails", "已复制明细"));
+        }
+
+        int done = snap.CopiedCount + snap.SkippedCount + snap.FailedCount;
+        int total = Math.Max(snap.PlannedCount, done);
+        double progress = total > 0 ? Math.Clamp(done * 100.0 / total, 0, 100) : (snap.IsCompleted ? 100 : 0);
+        int remaining = snap.IsRunning ? Math.Max(0, total - done) : 0;
+        string speedText = snap.IsRunning && snap.SpeedBytesPerSecond > 0
+            ? ByteSize.Humanize((long)snap.SpeedBytesPerSecond) + "/s"
+            : "--";
+        string dirTitle = snap.Direction == "computer-to-phone"
+            ? App.GetString("TaskWirelessTransferPcToPhone", "无线传输（电脑 → 手机）")
+            : App.GetString("TaskWirelessTransferPhoneToPc", "无线传输（手机 → 电脑）");
+        string title = string.IsNullOrWhiteSpace(snap.PeerName) ? dirTitle : $"{dirTitle} · {snap.PeerName}";
+        if (snap.IsTemporary)
+        {
+            title += " (" + App.GetString("BadgeTemporaryDevice", "临时设备") + ")";
+        }
+
+        string progressText = total > 0
+            ? $"{done:N0} / {total:N0}" + (!string.IsNullOrWhiteSpace(snap.CurrentItem) && snap.IsRunning ? $" · {snap.CurrentItem}" : "")
+            : (snap.CurrentItem ?? "");
+
+        return new TransferTaskSnapshot(
+            Key: "wireless-transfer",
+            IsRunning: snap.IsRunning,
+            IsPaused: false,
+            IsPausing: false,
+            SupportsPause: false,
+            SupportsResume: false,
+            Title: title,
+            Progress: progress,
+            ProgressText: progressText,
+            SpeedText: speedText,
+            SpeedBytesPerSecond: snap.IsRunning ? snap.SpeedBytesPerSecond : 0,
+            RemainingFilesCount: remaining,
+            CopiedCount: snap.CopiedCount,
+            SkippedCount: snap.SkippedCount,
+            FailedCount: snap.FailedCount,
+            CopiedLabel: App.GetString("TaskCopied", "已复制"),
+            CopiedDetailsLabel: App.GetString("BtnCopiedDetails", "已复制明细"),
+            IsProgressIndeterminate: snap.IsRunning && total == 0,
+            RunningStateText: snap.IsTemporary
+                ? App.GetString("WirelessTaskRunningTemp", "临时通道传输中")
+                : App.GetString("TaskStateRunning", "进行中"));
+    }
+
     private void UpdatePeers()
     {
         if (host is null)
@@ -474,17 +592,64 @@ public partial class WirelessLinkViewModel : ObservableObject
             return;
         }
 
-        var rows = host.KnownPeers.Select(peer => new WirelessPeerRow
+        string onlineLabel = App.GetString("WirelessStatusOnline", "在线");
+        string offlineLabel = App.GetString("WirelessStatusOffline", "离线");
+        string boundFmt = App.GetString("WirelessIdentityBoundCode", "已绑定设备码：{0}");
+        string boundLegacy = App.GetString("WirelessIdentityBound", "已绑定设备身份");
+        string pendingBadge = App.GetString("WirelessIdentityPendingTemp", "身份待确定（临时设备通道）");
+        string guidance = App.GetString("WirelessBindingGuidance", "线缆连接一次自动绑定，或在手机端输入序列号／手机号绑定。当前仍可通过临时设备通道传输。");
+
+        var known = host.KnownPeers;
+        var rows = known.Select(peer =>
         {
-            PairingId = peer.PairingId,
-            Title = (string.IsNullOrWhiteSpace(peer.Name) ? peer.Platform : peer.Name) + (peer.Online ? " · 在线" : " · 离线"),
-            Detail = string.IsNullOrWhiteSpace(peer.ArchiveId)
-                ? App.GetString("WirelessIdentityPending", "身份还没就绪")
-                : peer.Platform + " · " + peer.ArchiveId,
-            CanAsk = peer.Online && peer.Ready, ArchiveId = peer.ArchiveId, ScopeV2 = peer.ScopeV2,
+            bool isTemp = peer.IsTemporary || string.IsNullOrWhiteSpace(peer.ArchiveId);
+            string identityBadge = isTemp
+                ? pendingBadge
+                : (!string.IsNullOrWhiteSpace(peer.DeviceCode)
+                    ? string.Format(CultureInfo.CurrentCulture, boundFmt, peer.DeviceCode)
+                    : boundLegacy);
+            return new WirelessPeerRow
+            {
+                PairingId = peer.PairingId,
+                Title = (string.IsNullOrWhiteSpace(peer.Name) ? peer.Platform : peer.Name) + " · " + (peer.Online ? onlineLabel : offlineLabel),
+                Detail = peer.Platform + " · " + identityBadge,
+                CanAsk = peer.Online && peer.Ready,
+                ArchiveId = peer.ArchiveId,
+                ScopeV2 = peer.ScopeV2,
+                Platform = peer.Platform,
+                IsOnline = peer.Online,
+                IsTemporary = isTemp,
+                DeviceCode = peer.DeviceCode,
+                IdentityBadgeText = identityBadge,
+            };
         }).ToList();
+
         HasPeers = rows.Count > 0;
-        if (rows.Count == Peers.Count && rows.Select(row => row.PairingId + row.Detail + row.Title + row.ScopeV2).SequenceEqual(Peers.Select(row => row.PairingId + row.Detail + row.Title + row.ScopeV2)))
+        var onlinePeer = rows.FirstOrDefault(r => r.IsOnline);
+        if (onlinePeer is not null)
+        {
+            IsPeerConnected = true;
+            ConnectedPeerName = onlinePeer.Title.Split(" · ")[0];
+            ConnectedPeerPlatform = string.Equals(onlinePeer.Platform, "ios", StringComparison.OrdinalIgnoreCase)
+                ? "iOS"
+                : (string.Equals(onlinePeer.Platform, "android", StringComparison.OrdinalIgnoreCase) ? "Android" : onlinePeer.Platform);
+            ConnectedPeerOnlineText = onlineLabel;
+            ConnectedPeerIdentityBadge = onlinePeer.IdentityBadgeText;
+            IsConnectedPeerIdentityPending = onlinePeer.IsTemporary;
+            ConnectedPeerBindingGuidance = onlinePeer.IsTemporary ? guidance : "";
+        }
+        else
+        {
+            IsPeerConnected = false;
+            ConnectedPeerName = "";
+            ConnectedPeerPlatform = "";
+            ConnectedPeerOnlineText = "";
+            ConnectedPeerIdentityBadge = "";
+            IsConnectedPeerIdentityPending = false;
+            ConnectedPeerBindingGuidance = "";
+        }
+
+        if (rows.Count == Peers.Count && rows.Select(row => row.PairingId + row.Detail + row.Title + row.ScopeV2 + row.IsTemporary).SequenceEqual(Peers.Select(row => row.PairingId + row.Detail + row.Title + row.ScopeV2 + row.IsTemporary)))
         {
             return;
         }

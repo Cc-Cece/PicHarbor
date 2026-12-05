@@ -136,6 +136,99 @@ public sealed class NearDuplicateScannerTests : IDisposable
         File.ReadAllBytes(dupFull).ShouldBe(dupBytes);
     }
 
+    [Fact]
+    public void ThumbnailCacheLocator_FindsValidCachedThumbnail_AndIgnoresTinyPlaceholder()
+    {
+        using var tempDir = new TempDirectory();
+        string mediaFile = Path.Combine(tempDir.Path, "IMG_0001.HEIC");
+        File.WriteAllBytes(mediaFile, new byte[128]);
+        string cacheDir = Path.Combine(tempDir.Path, "thumb-cache");
+        Directory.CreateDirectory(cacheDir);
+
+        string key = ThumbnailCacheLocator.ComputeCacheKey(mediaFile);
+        string cacheFile = Path.Combine(cacheDir, key + ".bin");
+
+        // Tiny 631-byte placeholder must be ignored
+        File.WriteAllBytes(cacheFile, new byte[631]);
+        ThumbnailCacheLocator.TryFindCachedThumbnail(mediaFile, cacheDir).ShouldBeNull();
+
+        // Valid >= 1024-byte thumbnail must be returned
+        File.WriteAllBytes(cacheFile, new byte[2048]);
+        ThumbnailCacheLocator.TryFindCachedThumbnail(mediaFile, cacheDir).ShouldBe(cacheFile);
+    }
+
+    [Fact]
+    public async Task ScanAsync_ReportsPhasedProgress_AndDecodesCandidatesInBoundedParallel()
+    {
+        using var tempDir = new TempDirectory();
+        var t0 = new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+
+        using (var journal = TransferJournal.Open(tempDir.Path))
+        {
+            for (int pair = 0; pair < 12; pair++)
+            {
+                var captured = t0.AddMinutes(pair * 10);
+                string relA = $"2026/06/IMG_{pair:D4}_A.JPG";
+                string relB = $"2026/06/IMG_{pair:D4}_B.JPG";
+                string fullA = Path.Combine(tempDir.Path, relA);
+                string fullB = Path.Combine(tempDir.Path, relB);
+                Directory.CreateDirectory(Path.GetDirectoryName(fullA)!);
+                File.WriteAllBytes(fullA, new byte[] { 1, 2, 3, (byte)pair });
+                File.WriteAllBytes(fullB, new byte[] { 1, 2, 3, (byte)(pair + 100) });
+
+                var meta = MediaMetadata.Empty with { DateTimeOriginal = captured.LocalDateTime, CameraMake = "Apple", CameraModel = "iPhone 16 Pro" };
+                var rfA = new RemoteFile($"/DCIM/{pair}A.JPG", 4, captured);
+                var rfB = new RemoteFile($"/DCIM/{pair}B.JPG", 4, captured);
+                journal.EnsurePending(rfA);
+                journal.EnsurePending(rfB);
+                journal.MarkDone(rfA.Path, rfA.Size, relA, meta, captured);
+                journal.MarkDone(rfB.Path, rfB.Size, relB, meta, captured);
+                journal.UpdateMediaFingerprint(relA, 4032, 3024, null);
+                journal.UpdateMediaFingerprint(relB, 4032, 3024, null);
+            }
+        }
+
+        int concurrent = 0;
+        int maxConcurrent = 0;
+        var decoder = new FakeParallelDecoder(() =>
+        {
+            int cur = Interlocked.Increment(ref concurrent);
+            int prev;
+            do
+            {
+                prev = Volatile.Read(ref maxConcurrent);
+                if (cur <= prev) break;
+            } while (Interlocked.CompareExchange(ref maxConcurrent, cur, prev) != prev);
+            Thread.Sleep(15);
+            Interlocked.Decrement(ref concurrent);
+        });
+
+        var phases = new System.Collections.Concurrent.ConcurrentBag<NearDuplicateScanPhase>();
+        var scanner = new NearDuplicateScanner(decoder, maxDegreeOfParallelism: 4);
+        var result = await scanner.ScanAsync(
+            tempDir.Path,
+            (Action<NearDuplicateScanProgress>)(p => phases.Add(p.Phase)),
+            TestContext.Current.CancellationToken);
+
+        result.Groups.Count.ShouldBe(12);
+        phases.ShouldContain(NearDuplicateScanPhase.Recalling);
+        phases.ShouldContain(NearDuplicateScanPhase.Refining);
+        maxConcurrent.ShouldBeLessThanOrEqualTo(4);
+    }
+
+    private sealed class FakeParallelDecoder(Action onDecode) : INearDuplicateMediaDecoder
+    {
+        public bool TryDecodeLuma9x8(string filePath, bool isVideo, out byte[] luma72)
+        {
+            onDecode();
+            luma72 = new byte[72];
+            for (int i = 0; i < 72; i++) luma72[i] = (byte)(i * 3);
+            return true;
+        }
+
+        public double? TryGetVideoDurationSeconds(string filePath) => null;
+    }
+
     private static NearDuplicateItem MakeItem(string relPath, string format, long size, int w, int h, bool hasLive, DateTimeOffset archivedAt) =>
         new(
             Root: "/lib",

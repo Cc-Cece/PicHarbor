@@ -1149,5 +1149,34 @@ public partial class MainWindow : Window
             ModalDimOverlay.Visibility = Visibility.Collapsed;
         });
     }
+
+    private void StorageStatsHelp_Click(object sender, RoutedEventArgs e)
+    {
+        OpenStorageStatsHelpDialog(highlightKey: null);
+    }
+
+    private void StatHelpBadge_Click(object sender, RoutedEventArgs e)
+    {
+        string? tag = (sender as FrameworkElement)?.Tag as string;
+        OpenStorageStatsHelpDialog(tag);
+    }
+
+    public void OpenStorageStatsHelpDialog(string? highlightKey)
+    {
+        if (DataContext is not MainViewModel mainVM) return;
+        var dialog = new StorageStatsHelpDialog(mainVM.StatusVM, mainVM.BackupVM.TargetDriveFreeSpaceText, highlightKey)
+        {
+            Owner = this
+        };
+        ShowModalDim();
+        try
+        {
+            dialog.ShowDialog();
+        }
+        finally
+        {
+            HideModalDim();
+        }
+    }
 }
 

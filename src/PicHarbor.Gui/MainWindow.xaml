@@ -333,12 +333,54 @@
                                 </StackPanel>
                                 <Grid Margin="18,20,18,10" DataContext="{Binding Wireless}">
  <Grid.Style><Style TargetType="Grid"><Setter Property="Visibility" Value="Collapsed" /><Style.Triggers><DataTrigger Binding="{Binding DataContext.SelectedDeviceIndex, RelativeSource={RelativeSource AncestorType=Window}}" Value="2"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers></Style></Grid.Style>
- <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
- <TextBlock Text="{DynamicResource PairDevices}" FontWeight="Bold" FontSize="16" Margin="0,0,0,12"/>
- <ListBox Grid.Row="1" ItemsSource="{Binding Peers}" SelectedItem="{Binding SelectedPeer}" BorderThickness="0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
- <ListBox.ItemTemplate><DataTemplate><StackPanel Margin="3,8"><TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap"/><TextBlock Text="{Binding Detail}" FontSize="11" TextWrapping="Wrap"/></StackPanel></DataTemplate></ListBox.ItemTemplate></ListBox>
- <TextBlock Grid.Row="1" Text="{DynamicResource PairNoDevices}" TextWrapping="Wrap" Foreground="{DynamicResource ColorBrushGray2}" VerticalAlignment="Center" Visibility="{Binding HasPeers, Converter={StaticResource InverseBooleanToVisibilityConverter}}"/>
- <Border Grid.Row="2" x:Name="PairingHeroHoverMenu" Height="0" Opacity="0" ClipToBounds="True" Margin="0,8,0,0" HorizontalAlignment="Center">
+ <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+ <StackPanel Grid.Row="0" Margin="0,0,0,10">
+  <DockPanel>
+   <TextBlock Text="{DynamicResource PairDevices}" FontWeight="Bold" FontSize="16" VerticalAlignment="Center" />
+   <Border HorizontalAlignment="Right" CornerRadius="10" Padding="8,2" VerticalAlignment="Center"
+           Background="#DCFCE7" BorderBrush="#86EFAC" BorderThickness="1"
+           Visibility="{Binding IsPeerConnected, Converter={StaticResource BooleanToVisibilityConverter}}">
+    <StackPanel Orientation="Horizontal">
+     <Ellipse Width="7" Height="7" Fill="#16A34A" Margin="0,0,5,0" VerticalAlignment="Center" />
+     <TextBlock Text="{DynamicResource WirelessStatusConnected}" FontSize="11" FontWeight="SemiBold" Foreground="#15803D" />
+    </StackPanel>
+   </Border>
+   <Border HorizontalAlignment="Right" CornerRadius="10" Padding="8,2" VerticalAlignment="Center"
+           Background="#F1F5F9" BorderBrush="#CBD5E1" BorderThickness="1"
+           Visibility="{Binding IsPeerConnected, Converter={StaticResource InverseBooleanToVisibilityConverter}}">
+    <StackPanel Orientation="Horizontal">
+     <Ellipse Width="7" Height="7" Fill="#94A3B8" Margin="0,0,5,0" VerticalAlignment="Center" />
+     <TextBlock Text="{DynamicResource WirelessStatusWaiting}" FontSize="11" FontWeight="SemiBold" Foreground="#475569" />
+    </StackPanel>
+   </Border>
+  </DockPanel>
+ </StackPanel>
+
+ <!-- Connected Phone Status Card (shown after handshake succeeds) -->
+ <Border Grid.Row="1" Background="#F0FDF4" BorderBrush="#86EFAC" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,10"
+         Visibility="{Binding IsPeerConnected, Converter={StaticResource BooleanToVisibilityConverter}}">
+  <StackPanel>
+   <StackPanel Orientation="Horizontal">
+    <TextBlock Text="{Binding ConnectedPeerName}" FontSize="13.5" FontWeight="Bold" Foreground="#0F172A" VerticalAlignment="Center" />
+    <Border Background="#E0F2FE" CornerRadius="4" Padding="5,1" Margin="6,0,0,0" VerticalAlignment="Center">
+     <TextBlock Text="{Binding ConnectedPeerPlatform}" FontSize="10.5" FontWeight="SemiBold" Foreground="#0369A1" />
+    </Border>
+    <Border Background="#DCFCE7" CornerRadius="4" Padding="5,1" Margin="4,0,0,0" VerticalAlignment="Center">
+     <TextBlock Text="{Binding ConnectedPeerOnlineText}" FontSize="10.5" FontWeight="SemiBold" Foreground="#15803D" />
+    </Border>
+   </StackPanel>
+   <TextBlock Text="{Binding ConnectedPeerIdentityBadge}" FontSize="11.5" FontWeight="SemiBold" Foreground="#334155" Margin="0,4,0,0" TextWrapping="Wrap" />
+   <Border Background="#FEF3C7" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="5" Padding="7,5" Margin="0,6,0,0"
+           Visibility="{Binding IsConnectedPeerIdentityPending, Converter={StaticResource BooleanToVisibilityConverter}}">
+    <TextBlock Text="{Binding ConnectedPeerBindingGuidance}" FontSize="11" Foreground="#92400E" TextWrapping="Wrap" />
+   </Border>
+  </StackPanel>
+ </Border>
+
+ <ListBox Grid.Row="2" ItemsSource="{Binding Peers}" SelectedItem="{Binding SelectedPeer}" BorderThickness="0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+ <ListBox.ItemTemplate><DataTemplate><StackPanel Margin="3,6"><TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap"/><TextBlock Text="{Binding Detail}" FontSize="11" Foreground="{DynamicResource ColorBrushGray2}" TextWrapping="Wrap"/></StackPanel></DataTemplate></ListBox.ItemTemplate></ListBox>
+ <TextBlock Grid.Row="2" Text="{DynamicResource PairNoDevices}" TextWrapping="Wrap" Foreground="{DynamicResource ColorBrushGray2}" VerticalAlignment="Center" Visibility="{Binding HasPeers, Converter={StaticResource InverseBooleanToVisibilityConverter}}"/>
+ <Border Grid.Row="3" x:Name="PairingHeroHoverMenu" Height="0" Opacity="0" ClipToBounds="True" Margin="0,8,0,0" HorizontalAlignment="Center">
  <Border Background="#F1F5F9" CornerRadius="14" Padding="4,2" BorderBrush="{DynamicResource ColorBrush6}" BorderThickness="1"><StackPanel Orientation="Horizontal">
  <Button Command="{Binding OpenConnectionInfoCommand}" Style="{StaticResource PclHeroMiniBtn}" Margin="0,0,3,0"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE946;" FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" Margin="0,0,4,0"/><TextBlock Text="{DynamicResource PairConnectionInfo}"/></StackPanel></Button>
  <Button Command="{Binding RefreshPeersCommand}" Style="{StaticResource PclHeroMiniBtn}"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE72C;" FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" Margin="0,0,4,0"/><TextBlock Text="{DynamicResource PairRefresh}"/></StackPanel></Button>
@@ -506,6 +548,18 @@
 
                                     <!-- Card 1: 存储主盘与图库概览 (Merged stats + storage card) -->
                                     <controls:PclCard Title="{DynamicResource CardStorageOverview}" CanSwap="False">
+                                        <controls:PclCard.Header>
+                                            <Button Content="{DynamicResource BtnStorageStatsHelp}"
+                                                    Click="StorageStatsHelp_Click"
+                                                    Cursor="Hand"
+                                                    Background="Transparent"
+                                                    BorderThickness="0"
+                                                    Padding="4,1"
+                                                    FontSize="12"
+                                                    FontWeight="SemiBold"
+                                                    Foreground="{DynamicResource ColorBrush2}"
+                                                    ToolTip="{DynamicResource StorageStatsHelpTitle}" />
+                                        </controls:PclCard.Header>
                                         <StackPanel>
                                             <Grid Margin="0,0,0,12">
                                                 <Grid.ColumnDefinitions>
@@ -534,9 +588,11 @@
                                                     <StackPanel>
                                                         <StackPanel Orientation="Horizontal">
                                                             <TextBlock Text="{DynamicResource StatMediaItems}" FontSize="11" Foreground="{DynamicResource ColorBrushGray2}" VerticalAlignment="Center" />
-                                                            <Border Background="#E2E8F0" CornerRadius="8" Width="15" Height="15" Margin="5,0,0,0" Cursor="Help" ToolTip="{DynamicResource TipStatMediaTotal}">
-                                                                <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#475569" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                                            </Border>
+                                                            <Button Tag="media" Click="StatHelpBadge_Click" Margin="5,0,0,0" Width="16" Height="16" Cursor="Hand" Background="Transparent" BorderThickness="0" Padding="0" ToolTip="{DynamicResource TipStatMediaTotal}">
+                                                                <Border Background="#E2E8F0" CornerRadius="8" Width="15" Height="15">
+                                                                    <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#475569" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                                </Border>
+                                                            </Button>
                                                         </StackPanel>
                                                         <TextBlock FontSize="18" FontWeight="Bold" Foreground="{DynamicResource ColorBrush2}" Margin="0,4,0,0">
                                                             <Run Text="{Binding StatusVM.ItemCount, Mode=OneWay, StringFormat={}{0:N0}}" />
@@ -551,9 +607,11 @@
                                                     <StackPanel>
                                                         <StackPanel Orientation="Horizontal">
                                                             <TextBlock Text="{DynamicResource StatTotalFiles}" FontSize="11" Foreground="{DynamicResource ColorBrushGray2}" VerticalAlignment="Center" />
-                                                            <Border Background="#E2E8F0" CornerRadius="8" Width="15" Height="15" Margin="5,0,0,0" Cursor="Help" ToolTip="{DynamicResource TipStatFileTotal}">
-                                                                <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#475569" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                                            </Border>
+                                                            <Button Tag="files" Click="StatHelpBadge_Click" Margin="5,0,0,0" Width="16" Height="16" Cursor="Hand" Background="Transparent" BorderThickness="0" Padding="0" ToolTip="{DynamicResource TipStatFileTotal}">
+                                                                <Border Background="#E2E8F0" CornerRadius="8" Width="15" Height="15">
+                                                                    <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#475569" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                                </Border>
+                                                            </Button>
                                                         </StackPanel>
                                                         <TextBlock Text="{Binding StatusVM.TotalFiles, Mode=OneWay, StringFormat={}{0:N0}}" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource ColorBrush2}" Margin="0,4,0,0" />
                                                     </StackPanel>
@@ -564,9 +622,11 @@
                                                     <StackPanel>
                                                         <StackPanel Orientation="Horizontal">
                                                             <TextBlock Text="{DynamicResource ArchivedTotalSize}" FontSize="11" Foreground="{DynamicResource ColorBrushGray2}" VerticalAlignment="Center" />
-                                                            <Border Background="#E2E8F0" CornerRadius="8" Width="15" Height="15" Margin="5,0,0,0" Cursor="Help" ToolTip="{DynamicResource TipStatTotalSize}">
-                                                                <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#475569" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                                            </Border>
+                                                            <Button Tag="totalSize" Click="StatHelpBadge_Click" Margin="5,0,0,0" Width="16" Height="16" Cursor="Hand" Background="Transparent" BorderThickness="0" Padding="0" ToolTip="{DynamicResource TipStatTotalSize}">
+                                                                <Border Background="#E2E8F0" CornerRadius="8" Width="15" Height="15">
+                                                                    <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#475569" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                                </Border>
+                                                            </Button>
                                                         </StackPanel>
                                                         <TextBlock Text="{Binding StatusVM.TotalSizeText}" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource ColorBrush2}" Margin="0,4,0,0" />
                                                     </StackPanel>
@@ -577,9 +637,11 @@
                                                     <StackPanel>
                                                         <StackPanel Orientation="Horizontal">
                                                             <TextBlock Text="{DynamicResource DiskFreeSpace}" FontSize="11" Foreground="{DynamicResource ColorBrushGray2}" VerticalAlignment="Center" />
-                                                            <Border Background="#E2E8F0" CornerRadius="8" Width="15" Height="15" Margin="5,0,0,0" Cursor="Help" ToolTip="{DynamicResource TipStatFreeSpace}">
-                                                                <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#475569" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                                            </Border>
+                                                            <Button Tag="freeSpace" Click="StatHelpBadge_Click" Margin="5,0,0,0" Width="16" Height="16" Cursor="Hand" Background="Transparent" BorderThickness="0" Padding="0" ToolTip="{DynamicResource TipStatFreeSpace}">
+                                                                <Border Background="#E2E8F0" CornerRadius="8" Width="15" Height="15">
+                                                                    <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#475569" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                                </Border>
+                                                            </Button>
                                                         </StackPanel>
                                                         <TextBlock Text="{Binding BackupVM.TargetDriveFreeSpaceText}" ToolTip="{Binding BackupVM.TargetDriveSubtext}" TextTrimming="CharacterEllipsis" FontSize="18" FontWeight="Bold" Foreground="#10B981" Margin="0,4,0,0" />
                                                     </StackPanel>
@@ -600,9 +662,11 @@
                                                     <StackPanel>
                                                         <StackPanel Orientation="Horizontal">
                                                             <TextBlock Text="{DynamicResource StatStandalonePhotos}" FontSize="11" Foreground="{DynamicResource ColorBrushGray2}" VerticalAlignment="Center" />
-                                                            <Border Background="#E2E8F0" CornerRadius="8" Width="15" Height="15" Margin="5,0,0,0" Cursor="Help" ToolTip="{DynamicResource TipStatStandalonePhotos}">
-                                                                <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#475569" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                                            </Border>
+                                                            <Button Tag="photos" Click="StatHelpBadge_Click" Margin="5,0,0,0" Width="16" Height="16" Cursor="Hand" Background="Transparent" BorderThickness="0" Padding="0" ToolTip="{DynamicResource TipStatStandalonePhotos}">
+                                                                <Border Background="#E2E8F0" CornerRadius="8" Width="15" Height="15">
+                                                                    <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#475569" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                                </Border>
+                                                            </Button>
                                                         </StackPanel>
                                                         <TextBlock Text="{Binding StatusVM.StandalonePhotosCount, Mode=OneWay, StringFormat={}{0:N0}}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource ColorBrush1}" Margin="0,3,0,0" />
                                                     </StackPanel>
@@ -613,9 +677,11 @@
                                                     <StackPanel>
                                                         <StackPanel Orientation="Horizontal">
                                                             <TextBlock Text="{DynamicResource StatLivePhotos}" FontSize="11" Foreground="{DynamicResource ColorBrushGray2}" VerticalAlignment="Center" />
-                                                            <Border Background="#E2E8F0" CornerRadius="8" Width="15" Height="15" Margin="5,0,0,0" Cursor="Help" ToolTip="{DynamicResource TipStatLivePhotos}">
-                                                                <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#475569" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                                            </Border>
+                                                            <Button Tag="livePhotos" Click="StatHelpBadge_Click" Margin="5,0,0,0" Width="16" Height="16" Cursor="Hand" Background="Transparent" BorderThickness="0" Padding="0" ToolTip="{DynamicResource TipStatLivePhotos}">
+                                                                <Border Background="#E2E8F0" CornerRadius="8" Width="15" Height="15">
+                                                                    <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#475569" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                                </Border>
+                                                            </Button>
                                                         </StackPanel>
                                                         <TextBlock Text="{Binding StatusVM.LivePhotosCount, Mode=OneWay, StringFormat={}{0:N0}}" FontSize="16" FontWeight="SemiBold" Foreground="#0284C7" Margin="0,3,0,0" />
                                                     </StackPanel>
@@ -626,9 +692,11 @@
                                                     <StackPanel>
                                                         <StackPanel Orientation="Horizontal">
                                                             <TextBlock Text="{DynamicResource StatStandaloneVideos}" FontSize="11" Foreground="{DynamicResource ColorBrushGray2}" VerticalAlignment="Center" />
-                                                            <Border Background="#E2E8F0" CornerRadius="8" Width="15" Height="15" Margin="5,0,0,0" Cursor="Help" ToolTip="{DynamicResource TipStatStandaloneVideos}">
-                                                                <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#475569" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                                            </Border>
+                                                            <Button Tag="videos" Click="StatHelpBadge_Click" Margin="5,0,0,0" Width="16" Height="16" Cursor="Hand" Background="Transparent" BorderThickness="0" Padding="0" ToolTip="{DynamicResource TipStatStandaloneVideos}">
+                                                                <Border Background="#E2E8F0" CornerRadius="8" Width="15" Height="15">
+                                                                    <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#475569" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                                </Border>
+                                                            </Button>
                                                         </StackPanel>
                                                         <TextBlock Text="{Binding StatusVM.StandaloneVideosCount, Mode=OneWay, StringFormat={}{0:N0}}" FontSize="16" FontWeight="SemiBold" Foreground="#EA580C" Margin="0,3,0,0" />
                                                     </StackPanel>
@@ -639,9 +707,11 @@
                                                     <StackPanel>
                                                         <StackPanel Orientation="Horizontal">
                                                             <TextBlock Text="{DynamicResource StatScreenshots}" FontSize="11" Foreground="{DynamicResource ColorBrushGray2}" VerticalAlignment="Center" />
-                                                            <Border Background="#E2E8F0" CornerRadius="8" Width="15" Height="15" Margin="5,0,0,0" Cursor="Help" ToolTip="{DynamicResource TipStatScreenshots}">
-                                                                <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#475569" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                                            </Border>
+                                                            <Button Tag="screenshots" Click="StatHelpBadge_Click" Margin="5,0,0,0" Width="16" Height="16" Cursor="Hand" Background="Transparent" BorderThickness="0" Padding="0" ToolTip="{DynamicResource TipStatScreenshots}">
+                                                                <Border Background="#E2E8F0" CornerRadius="8" Width="15" Height="15">
+                                                                    <TextBlock Text="?" FontSize="10" FontWeight="Bold" Foreground="#475569" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                                </Border>
+                                                            </Button>
                                                         </StackPanel>
                                                         <TextBlock Text="{Binding StatusVM.ScreenshotsCount, Mode=OneWay, StringFormat={}{0:N0}}" FontSize="16" FontWeight="SemiBold" Foreground="#7C3AED" Margin="0,3,0,0" />
                                                     </StackPanel>

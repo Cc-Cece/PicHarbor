@@ -85,20 +85,36 @@ public sealed class NearDuplicateGroupVm
 internal sealed class WicNearDuplicateDecoder : INearDuplicateMediaDecoder
 {
     private readonly FfmpegNearDuplicateDecoder fallback = new();
+    private readonly string? thumbnailCacheFolder;
+
+    public WicNearDuplicateDecoder(string? thumbnailCacheFolder = null)
+    {
+        this.thumbnailCacheFolder = thumbnailCacheFolder;
+    }
 
     public bool TryDecodeLuma9x8(string filePath, bool isVideo, out byte[] luma72)
     {
         luma72 = [];
         if (isVideo)
         {
+            // Videos: extract keyframe via ffmpeg only for candidate pairs.
             return fallback.TryDecodeLuma9x8(filePath, isVideo: true, out luma72);
         }
 
+        // Fast path: decode existing small JPEG thumbnail cache in-process via WIC.
+        string? cachedThumb = ThumbnailCacheLocator.TryFindCachedThumbnail(filePath, thumbnailCacheFolder);
+        if (cachedThumb is not null && TryDecodeImageWithWic(cachedThumb, out luma72))
+        {
+            return true;
+        }
+
+        // Fallback 1: in-process WIC on original image.
         if (TryDecodeImageWithWic(filePath, out luma72))
         {
             return true;
         }
 
+        // Fallback 2: ffmpeg on original image.
         return fallback.TryDecodeLuma9x8(filePath, isVideo: false, out luma72);
     }
 

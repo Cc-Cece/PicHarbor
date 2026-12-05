@@ -73,12 +73,38 @@ public sealed class LinkHost : IAsyncDisposable
         Changed?.Invoke();
     }
 
+    private readonly ConcurrentDictionary<string, string> peerModels = new(StringComparer.Ordinal);
+    private readonly object transferSync = new();
+    private LinkTransferSnapshot? activeTransfer;
+    private DateTimeOffset lastSpeedSampleAt = DateTimeOffset.MinValue;
+    private long lastSpeedSampleBytes;
+
+    /// <summary>Latest wireless transfer snapshot (running, completed, or failed) for Task Center / Task Dock.</summary>
+    public LinkTransferSnapshot? ActiveTransfer
+    {
+        get { lock (transferSync) return activeTransfer; }
+    }
+
+    /// <summary>Raised whenever a wireless transfer starts, progresses, completes, or fails.</summary>
+    public event Action<LinkTransferSnapshot>? TransferProgressChanged;
+
     /// <summary>Remembered devices, including offline pairings.</summary>
     public IReadOnlyList<LinkKnownPeer> KnownPeers => devices.Values.Select(device =>
     {
         var online = OnlinePeers.FirstOrDefault(peer => peer.PairingId == device.Id);
-        return new LinkKnownPeer(device.Id, online?.Name ?? device.Name, device.Platform, online?.ArchiveId ?? device.ArchiveId,
-            online is not null, online?.ArchiveId is not null, scopePeers.GetValueOrDefault(device.Id));
+        string? archiveId = online?.ArchiveId ?? device.ArchiveId;
+        bool isTemp = online is not null ? online.IsTemporary : string.IsNullOrWhiteSpace(archiveId);
+        string? detCode = LinkDesk.TryExtractDeterministicCode(archiveId);
+        return new LinkKnownPeer(
+            device.Id,
+            online?.Name ?? device.Name,
+            device.Platform,
+            archiveId,
+            online is not null,
+            online is not null && (!string.IsNullOrWhiteSpace(archiveId) || online.IsTemporary),
+            scopePeers.GetValueOrDefault(device.Id),
+            isTemp,
+            detCode);
     }).OrderByDescending(peer => peer.Online).ThenBy(peer => peer.Name).ToList();
 
     /// <summary>Latest preview for the current requested revision, if ready.</summary>
@@ -155,11 +181,13 @@ public sealed class LinkHost : IAsyncDisposable
     /// <summary>Confirm a request from the computer side.</summary>
     public bool AcceptOffer(string offerId, string pairingId)
     {
-        bool accepted = desk.Find(offerId, DateTimeOffset.UtcNow)?.Direction == "phone-to-computer" && desk.Accept(offerId, pairingId, DateTimeOffset.UtcNow);
+        LinkOffer? pending = desk.Find(offerId, DateTimeOffset.UtcNow);
+        bool accepted = pending?.Direction == "phone-to-computer" && desk.Accept(offerId, pairingId, DateTimeOffset.UtcNow);
         if (accepted)
         {
             transferTargets[pairingId] = CurrentTarget();
-            TransferStatus(pairingId, "已确认，正在准备接收。");
+            StartTransferTracking(pairingId, pending!.Direction, pending.Count, pending.IsTemporary);
+            TransferStatus(pairingId, pending.IsTemporary ? "已确认（临时设备通道），正在准备接收。" : "已确认，正在准备接收。");
             Changed?.Invoke();
         }
 
@@ -171,6 +199,7 @@ public sealed class LinkHost : IAsyncDisposable
     {
         if (desk.Find(offerId, DateTimeOffset.UtcNow)?.PairingId != pairingId) return;
         FinishRun(pairingId);
+        FinishTransferTracking(pairingId, failed: false, errorMessage: null);
         desk.Reject(offerId, pairingId);
         TransferStatus(pairingId, "备份已取消，可重新发起。");
         Changed?.Invoke();
@@ -428,11 +457,17 @@ public sealed class LinkHost : IAsyncDisposable
 
         var body = JsonSerializer.Deserialize<HelloBody>(request.Body, LinkJson.Options);
         scopePeers[device.Id] = body?.Capabilities?.Contains("scope2", StringComparer.Ordinal) == true && body.Capabilities.Contains("catalog2", StringComparer.Ordinal);
+        string peerName = body?.Name ?? device.Name;
+        string peerPlatform = body?.Platform ?? device.Platform;
+        string peerModel = !string.IsNullOrWhiteSpace(body?.Model) ? body!.Model!.Trim() : peerName;
+        peerModels[device.Id] = peerModel;
+
         var state = LinkDesk.Classify(body?.ArchiveId, body?.Unreadable == true);
-        LinkHelloResult result = desk.Hello(device.Id, body?.Name ?? device.Name, body?.Platform ?? device.Platform, body?.ArchiveId, state, body?.Directory == true, false, DateTimeOffset.UtcNow);
-        if (result.ArchiveId is not null)
+        LinkHelloResult result = desk.Hello(device.Id, peerName, peerPlatform, body?.ArchiveId, state, body?.Directory == true, false, DateTimeOffset.UtcNow, peerModel);
+        if (result.ArchiveId is not null && !result.IsTemporary)
         {
             RememberArchive(device, result.ArchiveId);
+            TryPromoteOrMergeIdentityInArchive(peerPlatform, peerModel, peerName, result.ArchiveId, result.MigratedFromArchiveId);
         }
 
         if (result.Conflict)
@@ -441,7 +476,15 @@ public sealed class LinkHost : IAsyncDisposable
         }
 
         Changed?.Invoke();
-        await LinkResponses.WriteAsync(stream, 200, "OK", LinkJson.Text(new { archiveId = result.ArchiveId, deliver = result.Deliver, conflict = result.Conflict, capabilities = new[] { "scope2", "catalog2" } }), lifetime.Token).ConfigureAwait(false);
+        await LinkResponses.WriteAsync(stream, 200, "OK", LinkJson.Text(new
+        {
+            archiveId = result.ArchiveId,
+            deliver = result.Deliver,
+            conflict = result.Conflict,
+            temporary = result.IsTemporary,
+            temporaryArchiveId = result.TemporaryArchiveId,
+            capabilities = new[] { "scope2", "catalog2" }
+        }), lifetime.Token).ConfigureAwait(false);
     }
 
     private async Task CatalogExchange(Stream stream, LinkRequest request, bool post)
@@ -540,7 +583,8 @@ public sealed class LinkHost : IAsyncDisposable
 
             Changed?.Invoke();
             transferTargets[device.Id] = CurrentTarget();
-            TransferStatus(device.Id, "手机已确认，正在准备媒体。 ");
+            StartTransferTracking(device.Id, addressed.Direction, addressed.Count, addressed.IsTemporary);
+            TransferStatus(device.Id, addressed.IsTemporary ? "手机已确认（临时设备通道），正在准备媒体。" : "手机已确认，正在准备媒体。 ");
             await LinkResponses.WriteAsync(stream, 200, "OK", """{"ok":true}""", lifetime.Token).ConfigureAwait(false);
             return;
         }
@@ -550,7 +594,10 @@ public sealed class LinkHost : IAsyncDisposable
             var outcome = request.Body.Length == 0 ? null : JsonSerializer.Deserialize<FinishBody>(request.Body, LinkJson.Options);
             var completed = runs.GetValueOrDefault(device.Id);
             FinishRun(device.Id);
-            string text = outcome?.Success == false ? "备份未完成：" + (outcome.Error ?? "手机读取或传输失败，请刷新后重试。")
+            bool failed = outcome?.Success == false;
+            string? errMsg = failed ? (outcome?.Error ?? "手机读取或传输失败，请刷新后重试。") : null;
+            FinishTransferTracking(device.Id, failed, errMsg);
+            string text = failed ? "备份未完成：" + errMsg
                 : $"备份完成：接收 {completed?.Files ?? 0} 个新文件，{(completed?.Bytes ?? 0) / 1048576.0:F1} MB；已有内容已跳过。";
             TransferStatus(device.Id, text);
             Report(text);
@@ -586,13 +633,25 @@ public sealed class LinkHost : IAsyncDisposable
             return;
         }
 
-        string archiveId = desk.ArchiveId(device.Id) ?? "";
+        string archiveId = desk.EffectiveArchiveId(device.Id) ?? "";
         var body = JsonSerializer.Deserialize<ManifestBody>(request.Body, LinkJson.Options);
+        if (!string.IsNullOrWhiteSpace(body?.Model))
+        {
+            peerModels[device.Id] = body!.Model!.Trim();
+        }
         var need = new List<string>();
         var have = new List<string>();
+        if (DeviceCodeIdentity.IsTemporaryDeviceId(archiveId))
+        {
+            DeviceIdentityService.EnsureTemporaryDevice(target.Root, device.Platform, body?.Model ?? peerModels.GetValueOrDefault(device.Id) ?? device.Name);
+        }
         using var journal = TransferJournal.Open(target.Root);
         journal.BindDevice(archiveId);
-        journal.RegisterOrUpdateDevice(archiveId, device.Name, body?.Model, archiveId, device.Platform, DateTimeOffset.UtcNow);
+        if (!DeviceCodeIdentity.IsTemporaryDeviceId(archiveId))
+        {
+            journal.RegisterOrUpdateDevice(archiveId, device.Name, body?.Model, archiveId, device.Platform, DateTimeOffset.UtcNow);
+        }
+        long needBytes = 0;
         foreach (var item in body?.Items ?? [])
         {
             if (!LinkProtocol.IsSafeId(item.Id) || string.IsNullOrWhiteSpace(item.Name))
@@ -617,9 +676,18 @@ public sealed class LinkHost : IAsyncDisposable
                 stored = string.Equals(Sha256(Path.Combine(target.Root, dest!)), item.Sha256, StringComparison.OrdinalIgnoreCase);
             }
 
-            (stored ? have : need).Add(item.Id);
+            if (stored)
+            {
+                have.Add(item.Id);
+            }
+            else
+            {
+                need.Add(item.Id);
+                needBytes += Math.Max(0, item.Size);
+            }
         }
 
+        UpdateTransferManifest(device.Id, need.Count + have.Count, have.Count, needBytes);
         await LinkResponses.WriteAsync(stream, 200, "OK", LinkJson.Text(new { need, have }), lifetime.Token).ConfigureAwait(false);
     }
 
@@ -674,12 +742,14 @@ public sealed class LinkHost : IAsyncDisposable
 
         long received = new FileInfo(staging).Length;
         TransferStatus(device.Id, $"正在接收 {name}：{received:N0} / {size:N0} 字节");
+        RecordTransferChunk(device.Id, name, request.Body.Length);
         bool complete = size > 0 && received == size;
         if (complete)
         {
             if (!string.IsNullOrWhiteSpace(sha) && !string.Equals(Sha256(staging), sha, StringComparison.OrdinalIgnoreCase))
             {
                 File.Delete(staging);
+                RecordTransferFileOutcome(device.Id, copied: false, failed: true, currentItem: name);
                 await LinkResponses.WriteAsync(stream, 400, "Bad Request", """{"error":"hash"}""", lifetime.Token).ConfigureAwait(false);
                 return;
             }
@@ -687,9 +757,11 @@ public sealed class LinkHost : IAsyncDisposable
             try
             {
                 Import(device, id, name, size, created, sha, staging, target);
+                RecordTransferFileOutcome(device.Id, copied: true, failed: false, currentItem: name);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
             {
+                RecordTransferFileOutcome(device.Id, copied: false, failed: true, currentItem: name);
                 TransferStatus(device.Id, $"保存 {name} 失败: {ex.Message}");
                 Report($"保存 {name} 失败: {ex.Message}");
                 await LinkResponses.WriteAsync(stream, 500, "Error", LinkJson.Text(new { error = "import", received }), lifetime.Token).ConfigureAwait(false);
@@ -704,10 +776,19 @@ public sealed class LinkHost : IAsyncDisposable
 
     private void Import(PairedDevice device, string id, string name, long size, long created, string sha, string staging, ArchiveTarget target)
     {
-        string? archiveId = desk.ArchiveId(device.Id);
+        string? archiveId = desk.EffectiveArchiveId(device.Id);
         if (string.IsNullOrWhiteSpace(target.Root) || string.IsNullOrWhiteSpace(archiveId))
         {
             throw new InvalidOperationException("归档目录或设备身份还没有准备好。");
+        }
+
+        bool isTemporary = DeviceCodeIdentity.IsTemporaryDeviceId(archiveId);
+        string? deviceFolderName = null;
+        if (target.GroupByDevice)
+        {
+            deviceFolderName = isTemporary
+                ? $"_temp_{DeviceCodeIdentity.NormalizeModelCode(peerModels.GetValueOrDefault(device.Id) ?? device.Name)}"
+                : device.Name;
         }
 
         SessionRun run = GetOrCreateRun(device, archiveId, target);
@@ -740,7 +821,7 @@ public sealed class LinkHost : IAsyncDisposable
             else
             {
                 string proposed = new DateFolderOrganizer().GetRelativeDestination(
-                    remote, metadata, run.Scheme, target.GroupByDevice ? device.Name : null);
+                    remote, metadata, run.Scheme, deviceFolderName);
                 relative = CollisionSuffix.Resolve(proposed, candidate =>
                     !run.UsedDestPaths.Contains(candidate) && !File.Exists(Path.Combine(target.Root, candidate)));
                 run.UsedDestPaths.Add(relative);
@@ -778,9 +859,15 @@ public sealed class LinkHost : IAsyncDisposable
 
         return runs.GetOrAdd(device.Id, _ =>
         {
+            if (DeviceCodeIdentity.IsTemporaryDeviceId(archiveId))
+            {
+                DeviceIdentityService.EnsureTemporaryDevice(target.Root, device.Platform, peerModels.GetValueOrDefault(device.Id) ?? device.Name);
+            }
             TransferJournal journal = TransferJournal.Open(target.Root);
             journal.BindDevice(archiveId);
-            string registered = journal.RegisterOrUpdateDevice(archiveId, device.Name, null, archiveId, device.Platform, DateTimeOffset.UtcNow);
+            string registered = DeviceCodeIdentity.IsTemporaryDeviceId(archiveId)
+                ? archiveId
+                : journal.RegisterOrUpdateDevice(archiveId, device.Name, peerModels.GetValueOrDefault(device.Id), archiveId, device.Platform, DateTimeOffset.UtcNow);
             OrganizeScheme? recorded = journal.GetOrganizeScheme();
             OrganizeScheme scheme = recorded ?? target.Scheme;
             if (recorded is null)
@@ -1075,9 +1162,182 @@ public sealed class LinkHost : IAsyncDisposable
         }
     }
 
+    private void TryPromoteOrMergeIdentityInArchive(string platform, string model, string displayName, string archiveId, string? migratedFromArchiveId)
+    {
+        string root = options.ArchiveRoot;
+        if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root))
+        {
+            return;
+        }
+
+        string? detCode = LinkDesk.TryExtractDeterministicCode(archiveId);
+        if (detCode is null)
+        {
+            return;
+        }
+
+        try
+        {
+            string normPlatform = string.Equals(platform, "ios", StringComparison.OrdinalIgnoreCase) ? "iphone" : platform.ToLowerInvariant();
+            string normModel = DeviceCodeIdentity.NormalizeModelCode(model);
+            string tempBucket = DeviceCodeIdentity.BuildTemporaryBucketId(platform, normModel);
+            string? legacyUdid = null;
+            string? legacyPh = null;
+            if (!string.IsNullOrWhiteSpace(migratedFromArchiveId) && !DeviceCodeIdentity.IsTemporaryDeviceId(migratedFromArchiveId))
+            {
+                legacyUdid = migratedFromArchiveId;
+                string stripped = migratedFromArchiveId.StartsWith("android:", StringComparison.OrdinalIgnoreCase)
+                    ? migratedFromArchiveId["android:".Length..]
+                    : migratedFromArchiveId;
+                if (DeviceCodeIdentity.IsLegacyPhCode(stripped))
+                {
+                    legacyPh = stripped;
+                }
+            }
+
+            var derivation = new DeviceCodeDerivation(detCode, string.Empty, normModel);
+            DeviceIdentityService.BindOrPromoteDevice(
+                archiveRoot: root,
+                platform: normPlatform,
+                model: normModel,
+                derivation: derivation,
+                confirmNewOnSameModel: true,
+                legacyUdid: legacyUdid,
+                legacyPhCode: legacyPh,
+                tempUdid: tempBucket,
+                displayName: displayName);
+        }
+        catch (Exception ex)
+        {
+            Report($"设备身份合并提示：{ex.Message}");
+        }
+    }
+
+    private void StartTransferTracking(string pairingId, string direction, int count, bool isTemporary)
+    {
+        LinkTransferSnapshot snap;
+        lock (transferSync)
+        {
+            string peerName = OnlinePeers.FirstOrDefault(p => p.PairingId == pairingId)?.Name
+                ?? devices.GetValueOrDefault(pairingId)?.Name
+                ?? "Phone";
+            string platform = OnlinePeers.FirstOrDefault(p => p.PairingId == pairingId)?.Platform
+                ?? devices.GetValueOrDefault(pairingId)?.Platform
+                ?? "wireless";
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            lastSpeedSampleAt = now;
+            lastSpeedSampleBytes = 0;
+            snap = new LinkTransferSnapshot(
+                TransferId: $"wireless-{Guid.NewGuid():N}",
+                PairingId: pairingId,
+                PeerName: peerName,
+                Platform: platform,
+                Direction: direction,
+                IsTemporary: isTemporary,
+                IsRunning: true,
+                IsCompleted: false,
+                IsFailed: false,
+                PlannedCount: Math.Max(0, count),
+                CopiedCount: 0,
+                SkippedCount: 0,
+                FailedCount: 0,
+                TotalBytes: 0,
+                BytesTransferred: 0,
+                SpeedBytesPerSecond: 0,
+                CurrentItem: null,
+                ErrorMessage: null,
+                StartedAt: now,
+                FinishedAt: null);
+            activeTransfer = snap;
+        }
+        TransferProgressChanged?.Invoke(snap);
+    }
+
+    private void UpdateTransferManifest(string pairingId, int totalCount, int skippedCount, long needBytes)
+    {
+        LinkTransferSnapshot? snap = null;
+        lock (transferSync)
+        {
+            if (activeTransfer is null || activeTransfer.PairingId != pairingId) return;
+            snap = activeTransfer with
+            {
+                PlannedCount = Math.Max(activeTransfer.PlannedCount, totalCount),
+                SkippedCount = skippedCount,
+                TotalBytes = Math.Max(activeTransfer.TotalBytes, needBytes),
+            };
+            activeTransfer = snap;
+        }
+        if (snap is not null) TransferProgressChanged?.Invoke(snap);
+    }
+
+    private void RecordTransferChunk(string pairingId, string currentItem, long chunkBytes)
+    {
+        LinkTransferSnapshot? snap = null;
+        lock (transferSync)
+        {
+            if (activeTransfer is null || activeTransfer.PairingId != pairingId) return;
+            long nextBytes = activeTransfer.BytesTransferred + Math.Max(0, chunkBytes);
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            double speed = activeTransfer.SpeedBytesPerSecond;
+            double dt = (now - lastSpeedSampleAt).TotalSeconds;
+            if (dt >= 0.4)
+            {
+                double inst = (nextBytes - lastSpeedSampleBytes) / dt;
+                speed = speed <= 0 ? inst : (speed * 0.6 + inst * 0.4);
+                lastSpeedSampleAt = now;
+                lastSpeedSampleBytes = nextBytes;
+            }
+            snap = activeTransfer with
+            {
+                BytesTransferred = nextBytes,
+                SpeedBytesPerSecond = speed,
+                CurrentItem = currentItem,
+            };
+            activeTransfer = snap;
+        }
+        if (snap is not null) TransferProgressChanged?.Invoke(snap);
+    }
+
+    private void RecordTransferFileOutcome(string pairingId, bool copied, bool failed, string currentItem)
+    {
+        LinkTransferSnapshot? snap = null;
+        lock (transferSync)
+        {
+            if (activeTransfer is null || activeTransfer.PairingId != pairingId) return;
+            snap = activeTransfer with
+            {
+                CopiedCount = activeTransfer.CopiedCount + (copied ? 1 : 0),
+                FailedCount = activeTransfer.FailedCount + (failed ? 1 : 0),
+                CurrentItem = currentItem,
+            };
+            activeTransfer = snap;
+        }
+        if (snap is not null) TransferProgressChanged?.Invoke(snap);
+    }
+
+    private void FinishTransferTracking(string pairingId, bool failed, string? errorMessage)
+    {
+        LinkTransferSnapshot? snap = null;
+        lock (transferSync)
+        {
+            if (activeTransfer is null || activeTransfer.PairingId != pairingId) return;
+            snap = activeTransfer with
+            {
+                IsRunning = false,
+                IsCompleted = !failed,
+                IsFailed = failed,
+                SpeedBytesPerSecond = 0,
+                ErrorMessage = errorMessage,
+                FinishedAt = DateTimeOffset.UtcNow,
+            };
+            activeTransfer = snap;
+        }
+        if (snap is not null) TransferProgressChanged?.Invoke(snap);
+    }
+
     private sealed record PairedDevice(string Id, string Name, string Platform, string PublicKey, string? ArchiveId = null);
 
-    private sealed record HelloBody(string? ArchiveId, string? Name, string? Platform, bool Directory, bool Unreadable, string[]? Capabilities = null);
+    private sealed record HelloBody(string? ArchiveId, string? Name, string? Platform, bool Directory, bool Unreadable, string[]? Capabilities = null, string? Model = null);
 
     private sealed record FinishBody(bool Success, string? Error);
 

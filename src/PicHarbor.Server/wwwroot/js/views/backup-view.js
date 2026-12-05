@@ -43,6 +43,9 @@ let iphoneProbe = {
 let statsData = null;
 let statsErrorCode = null;
 let statsLoading = false;
+let statsLastFetchAt = 0;
+let statsLastFingerprint = "";
+const STATS_MIN_REFRESH_MS = 15000;
 let activeLibraryCheckTask = null;
 let heroError = "";
 
@@ -391,29 +394,129 @@ function openWirelessLogModal() {
   closeBtn.addEventListener("click", () => modal.close());
 }
 
-async function loadStats() {
+async function loadStats({ force = false } = {}) {
   if (!store.authenticated) return;
   const rootId = store.primaryRootId;
   if (!rootId) {
-    statsData = null;
-    renderCanvas();
+    if (statsData !== null) {
+      statsData = null;
+      statsLastFingerprint = "";
+      renderCanvas();
+    }
     return;
   }
 
+  const now = Date.now();
+  if (!force && statsLastFetchAt > 0 && now - statsLastFetchAt < STATS_MIN_REFRESH_MS) {
+    return;
+  }
+  if (statsLoading) return;
+
   statsLoading = true;
+  statsLastFetchAt = now;
   statsErrorCode = null;
-  const backupCanvas = document.getElementById("backupCanvas");
-  const statsLoader = createLoadingOverlay(backupCanvas, { defaultTextKey: "Loading" });
-  statsLoader.show(t("Loading"));
   try {
-    statsData = await libraryApi.stats(rootId);
+    const nextData = await libraryApi.stats(rootId);
+    const nextFp = JSON.stringify(nextData);
+    if (nextFp !== statsLastFingerprint) {
+      statsData = nextData;
+      statsLastFingerprint = nextFp;
+      renderCanvas();
+    }
   } catch (err) {
-    statsData = null;
-    statsErrorCode = err?.code || null;
+    const nextCode = err?.code || null;
+    if (statsData !== null || statsErrorCode !== nextCode) {
+      statsData = null;
+      statsLastFingerprint = "";
+      statsErrorCode = nextCode;
+      renderCanvas();
+    }
   } finally {
-    statsLoader.hide();
     statsLoading = false;
-    renderCanvas();
+  }
+}
+
+function openStorageStatsHelpModal(highlightKey = null) {
+  const s = statsData;
+  const mediaTotal = s ? (s.itemCount ?? 0) : 0;
+  const totalFiles = s ? (s.totalFiles ?? 0) : 0;
+  const photos = s ? (s.standalonePhotosCount ?? 0) : 0;
+  const livePhotos = s ? (s.livePhotosCount ?? 0) : 0;
+  const videos = s ? (s.standaloneVideosCount ?? 0) : 0;
+  const screenshots = s ? (s.screenshotsCount ?? 0) : 0;
+  const liveMotion = s ? (s.liveMotionVideosCount ?? 0) : 0;
+  const auxiliary = s ? (s.auxiliaryFilesCount ?? s.otherCount ?? 0) : 0;
+  const totalSize = s ? (s.totalSizeText || "0 B") : "—";
+  const freeSpace = s ? (s.availableFreeText || "—") : "—";
+
+  const body = document.createElement("div");
+  body.className = "stats-help-dialog";
+
+  const intro = document.createElement("p");
+  intro.className = "muted-text";
+  intro.style.margin = "0 0 12px";
+  intro.textContent = t("StorageStatsHelpIntro");
+  body.appendChild(intro);
+
+  const formulaBox = document.createElement("div");
+  formulaBox.className = "stats-help-formula";
+  formulaBox.innerHTML = `
+    <div class="stats-help-formula-title">${escapeHtml(t("StorageStatsHelpFormulaHeading"))}</div>
+    <div class="stats-help-formula-label">${escapeHtml(t("StorageStatsHelpFormulaMedia"))}</div>
+    <div class="stats-help-formula-nums mono">${formatNumber(mediaTotal)} = ${formatNumber(photos)} + ${formatNumber(livePhotos)} + ${formatNumber(videos)} + ${formatNumber(screenshots)}</div>
+    <div class="stats-help-formula-label">${escapeHtml(t("StorageStatsHelpFormulaFiles"))}</div>
+    <div class="stats-help-formula-nums mono">${formatNumber(totalFiles)} = ${formatNumber(mediaTotal)} + ${formatNumber(liveMotion)} + ${formatNumber(auxiliary)}</div>
+  `;
+  body.appendChild(formulaBox);
+
+  const items = [
+    { key: "media", label: t("StatMediaItems"), value: `${formatNumber(mediaTotal)} ${t("UnitItem")}`, desc: t("TipStatMediaTotal") },
+    { key: "files", label: t("StatTotalFiles"), value: formatNumber(totalFiles), desc: t("TipStatFileTotal") },
+    { key: "photos", label: t("StatStandalonePhotos"), value: formatNumber(photos), desc: t("TipStatStandalonePhotos") },
+    { key: "livePhotos", label: t("StatLivePhotos"), value: formatNumber(livePhotos), desc: t("TipStatLivePhotos") },
+    { key: "videos", label: t("StatStandaloneVideos"), value: formatNumber(videos), desc: t("TipStatStandaloneVideos") },
+    { key: "screenshots", label: t("StatScreenshots"), value: formatNumber(screenshots), desc: t("TipStatScreenshots") },
+    { key: "auxiliary", label: t("StatAuxiliaryFiles"), value: formatNumber(auxiliary), desc: t("TipStatAuxiliaryFiles") },
+    { key: "totalSize", label: t("ArchivedTotalSize"), value: totalSize, desc: t("TipStatTotalSize") },
+    { key: "freeSpace", label: t("DiskFreeSpace"), value: freeSpace, desc: t("TipStatFreeSpace") },
+  ];
+
+  const list = document.createElement("div");
+  list.className = "stats-help-list";
+  let targetRow = null;
+  for (const item of items) {
+    const row = document.createElement("div");
+    const isTarget = Boolean(highlightKey && highlightKey === item.key);
+    row.className = `stats-help-row${isTarget ? " highlight" : ""}`;
+    row.dataset.statKey = item.key;
+    row.innerHTML = `
+      <div class="stats-help-row-top">
+        <span class="stats-help-row-label">${escapeHtml(item.label)}</span>
+        <span class="stats-help-row-val mono">${escapeHtml(item.value)}</span>
+      </div>
+      <div class="stats-help-row-desc">${escapeHtml(item.desc)}</div>
+    `;
+    list.appendChild(row);
+    if (isTarget) targetRow = row;
+  }
+  body.appendChild(list);
+
+  const closeBtn = document.createElement("button");
+  closeBtn.type = "button";
+  closeBtn.className = "tool-btn";
+  closeBtn.textContent = t("StorageStatsHelpClose");
+
+  const modal = pushModal({
+    title: t("StorageStatsHelpTitle"),
+    body,
+    footer: [closeBtn],
+  });
+  closeBtn.addEventListener("click", () => modal.close());
+
+  if (targetRow) {
+    requestAnimationFrame(() => {
+      targetRow.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
   }
 }
 
@@ -770,12 +873,19 @@ function renderHero() {
     return;
   }
 
-  // Pairing mode (WirelessLink — aligned with WPF Pairing Hero + live status/peers + hover menu)
+  // Pairing mode (WirelessLink — aligned with WPF Pairing Hero + Connected Status View + hover menu)
   const body = document.createElement("div");
   body.className = "hero-center";
   const w = wirelessStatus;
-  const statusCls = w.running ? "ok" : "idle";
-  const statusLabel = w.running ? t("WirelessListening") : t("WirelessStopped");
+  const onlinePeers = w.running ? (w.peers || []).filter((p) => p.online) : [];
+  const primaryOnlinePeer = onlinePeers[0] || null;
+  const isConnected = Boolean(w.running && primaryOnlinePeer);
+  const statusCls = isConnected ? "ok" : "idle";
+  const statusLabel = !w.running
+    ? t("WirelessStopped")
+    : isConnected
+      ? t("WirelessStatusConnected")
+      : t("WirelessStatusWaiting");
 
   body.innerHTML = `
     <div class="hero-device-name">${escapeHtml(t("PairDevices") || t("WirelessCardTitle"))}</div>
@@ -784,6 +894,37 @@ function renderHero() {
       <span>${escapeHtml(statusLabel)}</span>
     </div>
   `;
+
+  if (isConnected && primaryOnlinePeer) {
+    const platRaw = String(primaryOnlinePeer.platform || "").toLowerCase();
+    const platLabel = platRaw === "ios" ? "iOS" : platRaw === "android" ? "Android" : (primaryOnlinePeer.platform || "—");
+    const isTemp = Boolean(primaryOnlinePeer.isTemporary || !primaryOnlinePeer.archiveId);
+    const idBadge = isTemp
+      ? t("WirelessIdentityPendingTemp")
+      : primaryOnlinePeer.deviceCode
+        ? t("WirelessIdentityBoundCode", primaryOnlinePeer.deviceCode)
+        : t("WirelessIdentityBound");
+
+    const connCard = document.createElement("div");
+    connCard.className = "wireless-connected-card";
+    connCard.style.width = "100%";
+    connCard.style.marginTop = "8px";
+    connCard.style.padding = "10px 12px";
+    connCard.style.borderRadius = "8px";
+    connCard.style.border = "1px solid rgba(34, 197, 94, 0.35)";
+    connCard.style.background = "rgba(34, 197, 94, 0.08)";
+    connCard.style.textAlign = "left";
+    connCard.innerHTML = `
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+        <strong style="font-size:13.5px">${escapeHtml(primaryOnlinePeer.name || primaryOnlinePeer.pairingId.slice(0, 8))}</strong>
+        <span class="badge-pill">${escapeHtml(platLabel)}</span>
+        <span class="badge-pill ok">${escapeHtml(t("WirelessStatusOnline"))}</span>
+      </div>
+      <div style="margin-top:4px;font-size:12px;font-weight:600">${escapeHtml(idBadge)}</div>
+      ${isTemp ? `<div class="inline-status warn" style="margin-top:6px;font-size:11.5px">${escapeHtml(t("WirelessBindingGuidance"))}</div>` : ""}
+    `;
+    body.appendChild(connCard);
+  }
 
   if (w.statusText) {
     const liveStatus = document.createElement("div");
@@ -827,12 +968,18 @@ function renderHero() {
       const transferLine = p.transferStatus
         ? `<div class="inline-status ok" style="margin-top:4px">${escapeHtml(p.transferStatus)}</div>`
         : "";
+      const isTemp = Boolean(p.isTemporary || !p.archiveId);
+      const idText = isTemp
+        ? t("WirelessIdentityPendingTemp")
+        : p.deviceCode
+          ? t("WirelessIdentityBoundCode", p.deviceCode)
+          : (p.archiveId || t("WirelessIdentityBound"));
       card.innerHTML = `
         <div style="display:flex;align-items:center;gap:6px;font-weight:600;font-size:12.5px">
           <span class="status-dot ${statusDot}"></span>
           <span>${escapeHtml(p.name || p.pairingId.slice(0, 8))}</span>
         </div>
-        <div class="muted-text mono" style="font-size:11.5px">${escapeHtml(p.platform || "")}${p.archiveId ? ` · ${escapeHtml(p.archiveId)}` : ""}</div>
+        <div class="muted-text mono" style="font-size:11.5px">${escapeHtml(p.platform || "")} · ${escapeHtml(idText)}</div>
         ${transferLine}
       `;
       card.addEventListener("click", () => {
@@ -1070,12 +1217,23 @@ function renderCanvas() {
     head.className = "card-head card-head-row";
     const headTitle = document.createElement("span");
     headTitle.textContent = t("CardStorageOverview");
+    const headActions = document.createElement("div");
+    headActions.style.display = "inline-flex";
+    headActions.style.alignItems = "center";
+    headActions.style.gap = "8px";
+    const helpBtn = document.createElement("button");
+    helpBtn.type = "button";
+    helpBtn.className = "tool-btn stats-help-trigger-btn";
+    helpBtn.textContent = t("BtnStorageStatsHelp");
+    helpBtn.title = t("StorageStatsHelpTitle");
+    helpBtn.addEventListener("click", () => openStorageStatsHelpModal(null));
     const switchBtn = document.createElement("button");
     switchBtn.type = "button";
     switchBtn.className = "tool-btn";
     switchBtn.textContent = t("BtnSwitchPrimaryRoot");
     switchBtn.addEventListener("click", () => store.navigate("settings", "backup"));
-    head.append(headTitle, switchBtn);
+    headActions.append(helpBtn, switchBtn);
+    head.append(headTitle, headActions);
 
     const body = document.createElement("div");
     body.className = "card-body stack";
@@ -1107,9 +1265,9 @@ function renderCanvas() {
       pathLine.textContent = "—";
     }
 
-    const kpiHelpHtml = (tipKey) => `
+    const kpiHelpHtml = (tipKey, statKey) => `
       <span class="kpi-help-wrap">
-        <button type="button" class="kpi-help-btn" aria-label="${escapeAttr(t(tipKey))}" title="${escapeAttr(t(tipKey))}">?</button>
+        <button type="button" class="kpi-help-btn" data-stat-key="${escapeAttr(statKey)}" aria-label="${escapeAttr(t(tipKey))}" title="${escapeAttr(t(tipKey))}">?</button>
         <span class="kpi-help-tip" role="tooltip">${escapeHtml(t(tipKey))}</span>
       </span>`;
 
@@ -1117,19 +1275,19 @@ function renderCanvas() {
     kpis.className = "kpi-grid kpi-4";
     kpis.innerHTML = `
       <div class="kpi-tile">
-        <div class="kpi-label">${escapeHtml(t("StatMediaItems"))}${kpiHelpHtml("TipStatMediaTotal")}</div>
+        <div class="kpi-label">${escapeHtml(t("StatMediaItems"))}${kpiHelpHtml("TipStatMediaTotal", "media")}</div>
         <div class="kpi-val">${s ? `${formatNumber(s.itemCount)} <span class="kpi-unit">${escapeHtml(t("UnitItem"))}</span>` : "—"}</div>
       </div>
       <div class="kpi-tile">
-        <div class="kpi-label">${escapeHtml(t("StatTotalFiles"))}${kpiHelpHtml("TipStatFileTotal")}</div>
+        <div class="kpi-label">${escapeHtml(t("StatTotalFiles"))}${kpiHelpHtml("TipStatFileTotal", "files")}</div>
         <div class="kpi-val">${s ? formatNumber(s.totalFiles) : "—"}</div>
       </div>
       <div class="kpi-tile">
-        <div class="kpi-label">${escapeHtml(t("ArchivedTotalSize"))}${kpiHelpHtml("TipStatTotalSize")}</div>
+        <div class="kpi-label">${escapeHtml(t("ArchivedTotalSize"))}${kpiHelpHtml("TipStatTotalSize", "totalSize")}</div>
         <div class="kpi-val">${s ? escapeHtml(s.totalSizeText) : "—"}</div>
       </div>
       <div class="kpi-tile">
-        <div class="kpi-label">${escapeHtml(t("DiskFreeSpace"))}${kpiHelpHtml("TipStatFreeSpace")}</div>
+        <div class="kpi-label">${escapeHtml(t("DiskFreeSpace"))}${kpiHelpHtml("TipStatFreeSpace", "freeSpace")}</div>
         <div class="kpi-val accent-ok">${s ? escapeHtml(s.availableFreeText) : "—"}</div>
       </div>
     `;
@@ -1138,19 +1296,19 @@ function renderCanvas() {
     subKpis.className = "kpi-grid kpi-4 kpi-sub-grid";
     subKpis.innerHTML = `
       <div class="kpi-tile">
-        <div class="kpi-label">${escapeHtml(t("StatStandalonePhotos"))}${kpiHelpHtml("TipStatStandalonePhotos")}</div>
+        <div class="kpi-label">${escapeHtml(t("StatStandalonePhotos"))}${kpiHelpHtml("TipStatStandalonePhotos", "photos")}</div>
         <div class="kpi-val">${s ? formatNumber(s.standalonePhotosCount ?? 0) : "—"}</div>
       </div>
       <div class="kpi-tile">
-        <div class="kpi-label">${escapeHtml(t("StatLivePhotos"))}${kpiHelpHtml("TipStatLivePhotos")}</div>
+        <div class="kpi-label">${escapeHtml(t("StatLivePhotos"))}${kpiHelpHtml("TipStatLivePhotos", "livePhotos")}</div>
         <div class="kpi-val">${s ? formatNumber(s.livePhotosCount ?? 0) : "—"}</div>
       </div>
       <div class="kpi-tile">
-        <div class="kpi-label">${escapeHtml(t("StatStandaloneVideos"))}${kpiHelpHtml("TipStatStandaloneVideos")}</div>
+        <div class="kpi-label">${escapeHtml(t("StatStandaloneVideos"))}${kpiHelpHtml("TipStatStandaloneVideos", "videos")}</div>
         <div class="kpi-val accent-warn">${s ? formatNumber(s.standaloneVideosCount ?? 0) : "—"}</div>
       </div>
       <div class="kpi-tile">
-        <div class="kpi-label">${escapeHtml(t("StatScreenshots"))}${kpiHelpHtml("TipStatScreenshots")}</div>
+        <div class="kpi-label">${escapeHtml(t("StatScreenshots"))}${kpiHelpHtml("TipStatScreenshots", "screenshots")}</div>
         <div class="kpi-val">${s ? formatNumber(s.screenshotsCount ?? 0) : "—"}</div>
       </div>
     `;
@@ -1159,10 +1317,8 @@ function renderCanvas() {
       container.querySelectorAll(".kpi-help-btn").forEach((btn) => {
         btn.addEventListener("click", (ev) => {
           ev.stopPropagation();
-          const wrap = btn.closest(".kpi-help-wrap");
-          const wasOpen = wrap?.classList.contains("open");
-          document.querySelectorAll(".kpi-help-wrap.open").forEach((el) => el.classList.remove("open"));
-          if (wrap && !wasOpen) wrap.classList.add("open");
+          const statKey = btn.dataset.statKey || null;
+          openStorageStatsHelpModal(statKey);
         });
       });
     };
@@ -1202,7 +1358,7 @@ function renderCanvas() {
   refreshStatsBtn.className = "tool-btn";
   refreshStatsBtn.textContent = t("PairRefresh");
   refreshStatsBtn.disabled = statsLoading;
-  refreshStatsBtn.addEventListener("click", () => runCommand(refreshStatsBtn, loadStats));
+  refreshStatsBtn.addEventListener("click", () => runCommand(refreshStatsBtn, () => loadStats({ force: true })));
   dbHead.append(dbTitle, refreshStatsBtn);
   const dbBody = document.createElement("div");
   dbBody.className = "card-body";
@@ -2268,6 +2424,9 @@ function openRenameDeviceModal(udid, currentName) {
 
 async function verifyWirelessOfferIdentity(offer) {
   const peer = (wirelessStatus?.peers || []).find((p) => p.pairingId === offer.pairingId) || {};
+  if (offer.isTemporary || peer.isTemporary) {
+    return true;
+  }
   const platform = String(offer.platform || peer.platform || "android").toLowerCase();
   if (platform === "iphone" || platform === "ios") {
     return true;
@@ -2603,8 +2762,10 @@ function escapeAttr(str) {
 
 export function initBackupView() {
   store.on("root", () => {
+    statsLastFetchAt = 0;
+    statsLastFingerprint = "";
     renderHero();
-    loadStats();
+    loadStats({ force: true });
   });
 
   store.on("nav", () => {
@@ -2629,9 +2790,11 @@ export function initBackupView() {
   store.on("auth", () => {
     updateIPhonePolling();
     if (store.authenticated) {
-      loadStats();
+      loadStats({ force: true });
     } else {
       statsData = null;
+      statsLastFetchAt = 0;
+      statsLastFingerprint = "";
       renderHero();
       renderCanvas();
     }
@@ -2651,7 +2814,7 @@ export function initBackupView() {
     let shouldRefreshStats = Boolean(prevCheck && !activeLibraryCheckTask);
     for (const c of cards) {
       if (
-        (c.kind === "IPhoneBackup" || c.kind === "AndroidBackup") &&
+        (c.kind === "IPhoneBackup" || c.kind === "AndroidBackup" || c.kind === "WirelessTransfer") &&
         c.state === "Completed" &&
         !lastCompletedBackupIds.has(c.taskId)
       ) {
@@ -2663,7 +2826,7 @@ export function initBackupView() {
       renderCanvas();
     }
     if (shouldRefreshStats) {
-      loadStats();
+      loadStats({ force: true });
     }
   });
 

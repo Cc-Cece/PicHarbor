@@ -150,6 +150,15 @@
     <sys:String x:Key="TipStatLivePhotos">Live Photo pairs (each still image + motion clip pair counts as 1 pair / 1 media item).</sys:String>
     <sys:String x:Key="TipStatStandaloneVideos">Standalone videos (MOV/MP4, etc.), excluding paired Live Photo motion clips.</sys:String>
     <sys:String x:Key="TipStatScreenshots">PNG screenshots.</sys:String>
+    <sys:String x:Key="StatAuxiliaryFiles">Sidecar Files</sys:String>
+    <sys:String x:Key="TipStatAuxiliaryFiles">Auxiliary metadata or edit sidecar files (such as iPhone .AAE adjustments); excluded from Media Items.</sys:String>
+    <sys:String x:Key="BtnStorageStatsHelp">Guide</sys:String>
+    <sys:String x:Key="StorageStatsHelpTitle">Library Statistics Guide</sys:String>
+    <sys:String x:Key="StorageStatsHelpIntro">Definitions and live count breakdown for each library metric:</sys:String>
+    <sys:String x:Key="StorageStatsHelpFormulaHeading">Count Formulas (Live)</sys:String>
+    <sys:String x:Key="StorageStatsHelpFormulaMedia">Media Items = Photos + Live Photos + Videos + Screenshots</sys:String>
+    <sys:String x:Key="StorageStatsHelpFormulaFiles">Total Files = Media Items + Live Motion Clips + Sidecar Files (each Live Photo pair has 2 files)</sys:String>
+    <sys:String x:Key="StorageStatsHelpClose">Close</sys:String>
     <sys:String x:Key="LibraryCheckInProgress">Library self-check in progress…</sys:String>
     <sys:String x:Key="SettingsCardNearDuplicate">Near-Duplicate Cleanup</sys:String>
     <sys:String x:Key="NearDupToolDesc">Recalls candidates by capture time, resolution and camera model, refines with perceptual dHash, and recommends the best copy to keep. Confirmed removals go to the 30-day Recycle Bin and are never deleted directly.</sys:String>
@@ -163,6 +172,20 @@
     <sys:String x:Key="NearDupRecycleLabel">Recycle</sys:String>
     <sys:String x:Key="NearDupRecommendedBadge">Recommended</sys:String>
     <sys:String x:Key="NearDupScanning">Scanning for near-duplicate photos and videos…</sys:String>
+    <sys:String x:Key="NearDupPhaseRecalling">Recalling candidates ({0:N0} / {1:N0})…</sys:String>
+    <sys:String x:Key="NearDupPhaseRefining">Refining dHash ({0:N0} / {1:N0})…</sys:String>
+    <sys:String x:Key="WirelessStatusConnected">Connected</sys:String>
+    <sys:String x:Key="WirelessStatusWaiting">Waiting for Connection</sys:String>
+    <sys:String x:Key="WirelessStatusOnline">Online</sys:String>
+    <sys:String x:Key="WirelessStatusOffline">Offline</sys:String>
+    <sys:String x:Key="WirelessIdentityBoundCode">Bound Code: {0}</sys:String>
+    <sys:String x:Key="WirelessIdentityBound">Device Bound</sys:String>
+    <sys:String x:Key="WirelessIdentityPendingTemp">Identity Pending (Temp Channel)</sys:String>
+    <sys:String x:Key="WirelessBindingGuidance">Connect once via cable to auto-bind, or enter serial / phone number on mobile. You can still transfer via the temporary channel.</sys:String>
+    <sys:String x:Key="TaskWirelessTransfer">Wireless Transfer</sys:String>
+    <sys:String x:Key="TaskWirelessTransferPhoneToPc">Wireless Transfer (Phone → PC)</sys:String>
+    <sys:String x:Key="TaskWirelessTransferPcToPhone">Wireless Transfer (PC → Phone)</sys:String>
+    <sys:String x:Key="WirelessTaskRunningTemp">Transferring (Temp Channel)</sys:String>
     <sys:String x:Key="NearDupScanFound">Scan complete: found {0} near-duplicate group(s). Review before moving to the 30-day Recycle Bin.</sys:String>
     <sys:String x:Key="NearDupScanNone">Scan complete: no near-duplicates found.</sys:String>
     <sys:String x:Key="NearDupScanCancelled">Near-duplicate scan cancelled.</sys:String>

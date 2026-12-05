@@ -1209,15 +1209,17 @@ public partial class SettingsViewModel : ObservableObject
             var scanner = new NearDuplicateScanner(new WicNearDuplicateDecoder());
             NearDuplicateScanResult result = await scanner.ScanAsync(
                 ArchivePath,
-                (done, total) =>
+                (Action<NearDuplicateScanProgress>)(p =>
                 {
-                    if (total <= 0) return;
-                    string msg = $"{App.GetString("NearDupScanning", "正在扫描疑似重复照片与视频…")} ({done:N0} / {total:N0})";
+                    if (p.Total <= 0) return;
+                    string msg = p.Phase == NearDuplicateScanPhase.Recalling
+                        ? string.Format(App.GetString("NearDupPhaseRecalling", "召回中（{0:N0} / {1:N0}）…"), p.Completed, p.Total)
+                        : string.Format(App.GetString("NearDupPhaseRefining", "精排中（{0:N0} / {1:N0}）…"), p.Completed, p.Total);
                     if (Application.Current?.Dispatcher is { } d && !d.CheckAccess())
                         _ = d.InvokeAsync(() => NearDuplicateStatus = msg);
                     else
                         NearDuplicateStatus = msg;
-                },
+                }),
                 cts.Token);
 
             foreach (NearDuplicateGroup group in result.Groups)

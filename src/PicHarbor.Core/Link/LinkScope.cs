@@ -55,4 +55,36 @@ public sealed record LinkCatalogRequest(long Revision, string Scope);
 /// <summary>Phone-computed inventory and preview; byte totals omit unknown sizes.</summary>
 public sealed record LinkCatalogReport(long Revision, string TimeZone, LinkAlbum[] Albums, int Count, long Bytes, int UnknownSize, int UnknownDate, string? Error = null);
 /// <summary>A remembered pairing with its current presence and advertised capabilities.</summary>
-public sealed record LinkKnownPeer(string PairingId, string Name, string Platform, string? ArchiveId, bool Online, bool Ready, bool ScopeV2);
+public sealed record LinkKnownPeer(
+    string PairingId,
+    string Name,
+    string Platform,
+    string? ArchiveId,
+    bool Online,
+    bool Ready,
+    bool ScopeV2,
+    bool IsTemporary = false,
+    string? DeviceCode = null);
+
+/// <summary>Live transfer state snapshot emitted by <see cref="LinkHost"/> for Task Center / Task Dock integration.</summary>
+public sealed record LinkTransferSnapshot(
+    string TransferId,
+    string PairingId,
+    string PeerName,
+    string Platform,
+    string Direction,
+    bool IsTemporary,
+    bool IsRunning,
+    bool IsCompleted,
+    bool IsFailed,
+    int PlannedCount,
+    int CopiedCount,
+    int SkippedCount,
+    int FailedCount,
+    long TotalBytes,
+    long BytesTransferred,
+    double SpeedBytesPerSecond,
+    string? CurrentItem,
+    string? ErrorMessage,
+    DateTimeOffset StartedAt,
+    DateTimeOffset? FinishedAt);

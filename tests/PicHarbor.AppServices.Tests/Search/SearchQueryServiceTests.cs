@@ -195,6 +195,35 @@ public sealed class SearchQueryServiceTests
         Assert.Null(SearchQueryService.ComputeDatePresetRange(SearchDatePreset.Custom, today));
     }
 
+    [Fact]
+    public void ExecuteQuery_ExcludesAuxiliarySidecars_ToMatchMediaTotal()
+    {
+        var now = new DateTimeOffset(2026, 5, 1, 10, 0, 0, TimeSpan.Zero);
+        var rows = new List<ManifestSearchRow>
+        {
+            new("2026/05/IMG_0001.HEIC", now, 1_000_000, "Apple", "iPhone 16 Pro", null, null),
+            new("2026/05/IMG_0001.AAE", now, 2_048, null, null, null, null),
+            new("2026/05/IMG_0002.MOV", now, 5_000_000, "Apple", "iPhone 16 Pro", null, null),
+            new("2026/05/IMG_0003.PNG", now, 500_000, null, null, null, null),
+            new("2026/05/IMG_0003.AAE", now, 1_024, null, null, null, null),
+        };
+
+        var request = new SearchQueryRequest(
+            ArchivePath: @"C:\Archive",
+            FromDate: null,
+            ToDate: null,
+            SelectedType: "All (全部)",
+            CameraFilter: null,
+            HasGpsOnly: false,
+            IncludeHeic: true,
+            FileNameKeyword: null,
+            Category: SearchViewCategory.All);
+
+        SearchQuerySnapshot snapshot = SearchQueryService.ExecuteQuery(rows, request);
+        Assert.Equal(3, snapshot.Hits.Count);
+        Assert.DoesNotContain(snapshot.Hits, h => h.Type == MediaType.Other);
+    }
+
     private sealed class FakeMetadataProbe(Dictionary<string, (int Width, int Height)> dimsByFileName) : IMediaMetadataProbe
     {
         public (int Width, int Height)? GetDimensions(string fullPath)

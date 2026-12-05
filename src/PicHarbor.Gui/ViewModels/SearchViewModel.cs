@@ -548,7 +548,7 @@ public partial class SearchViewModel : ObservableObject
     private int sortModeIndex;
 
     [ObservableProperty]
-    private bool sortDescending;
+    private bool sortDescending = true;
 
     public string SortDirectionText => SortDescending
         ? App.GetString("SortDescending", "降序")

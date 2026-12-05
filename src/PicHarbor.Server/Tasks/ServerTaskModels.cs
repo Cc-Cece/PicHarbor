@@ -12,7 +12,8 @@ public enum ServerTaskKind
     AndroidSync,
     LibraryCheck,
     ExifSync,
-    DbRepair
+    DbRepair,
+    WirelessTransfer
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]

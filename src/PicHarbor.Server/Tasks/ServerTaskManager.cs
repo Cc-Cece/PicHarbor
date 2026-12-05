@@ -152,6 +152,50 @@ public sealed class ServerTaskManager : IDisposable
     public ServerTaskStatus? GetTask(string taskId) =>
         tasks.TryGetValue(taskId, out ManagedTask? task) ? task.Snapshot() : null;
 
+    /// <summary>Upserts an externally-driven task (e.g. wireless LinkHost transfer) and broadcasts progress to WebSocket clients.</summary>
+    public void UpsertExternalTask(ServerTaskStatus status)
+    {
+        ArgumentNullException.ThrowIfNull(status);
+        ManagedTask managed = tasks.GetOrAdd(status.TaskId, _ => new ManagedTask
+        {
+            TaskId = status.TaskId,
+            Kind = status.Kind,
+            LibraryId = status.LibraryId,
+            StartedAt = status.StartedAt,
+            PauseGate = new TransferPauseGate(),
+            Cts = new CancellationTokenSource(),
+            SupportsPause = status.SupportsPause
+        });
+
+        lock (managed.SyncLock)
+        {
+            managed.State = status.State;
+            managed.FinishedAt = status.FinishedAt;
+            managed.PlannedCount = status.PlannedCount;
+            managed.CompletedCount = status.CompletedCount;
+            managed.CopiedCount = status.CopiedCount;
+            managed.SkippedCount = status.SkippedCount;
+            managed.FailedCount = status.FailedCount;
+            managed.TotalBytes = status.TotalBytes;
+            managed.BytesTransferred = status.BytesTransferred;
+            managed.SpeedBytesPerSecond = status.SpeedBytesPerSecond;
+            managed.CurrentItem = status.CurrentItem;
+            managed.ErrorCode = status.ErrorCode;
+            managed.ErrorMessage = status.ErrorMessage;
+        }
+
+        if (status.State is ServerTaskState.Queued or ServerTaskState.Running or ServerTaskState.Paused)
+        {
+            activeByKind[status.Kind] = status.TaskId;
+        }
+        else if (activeByKind.TryGetValue(status.Kind, out string? currentId) && currentId == status.TaskId)
+        {
+            activeByKind.TryRemove(status.Kind, out _);
+        }
+
+        PublishEvent(managed);
+    }
+
     public TaskItemsSnapshot? GetTaskItems(string taskId, string? statusFilter = null)
     {
         if (!tasks.TryGetValue(taskId, out ManagedTask? managed))

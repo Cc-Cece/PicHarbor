@@ -101,11 +101,27 @@ public partial class StatusViewModel : ObservableObject
         }
     }
 
+    private static readonly TimeSpan MinRefreshInterval = TimeSpan.FromSeconds(15);
+    private DateTimeOffset lastRefreshUtc = DateTimeOffset.MinValue;
+    private string? lastAppliedFingerprint;
+
     [ObservableProperty]
     private bool isRefreshing = false;
 
+    partial void OnDatabasePathChanged(string value)
+    {
+        lastRefreshUtc = DateTimeOffset.MinValue;
+        lastAppliedFingerprint = null;
+    }
+
+    public Task RefreshStatsIfStaleAsync() => RefreshStatsCoreAsync(force: false);
+
+    public Task ForceRefreshStatsAsync() => RefreshStatsCoreAsync(force: true);
+
     [RelayCommand]
-    public async Task RefreshStatsAsync()
+    public Task RefreshStatsAsync() => RefreshStatsCoreAsync(force: true);
+
+    private async Task RefreshStatsCoreAsync(bool force)
     {
         if (IsRefreshing) return;
         if (string.IsNullOrWhiteSpace(DatabasePath) || !Directory.Exists(DatabasePath))
@@ -113,19 +129,39 @@ public partial class StatusViewModel : ObservableObject
             return;
         }
 
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        if (!force && lastRefreshUtc != DateTimeOffset.MinValue && (now - lastRefreshUtc) < MinRefreshInterval)
+        {
+            return;
+        }
+
         IsRefreshing = true;
+        lastRefreshUtc = now;
         try
         {
             DeviceIdentityService.TryInheritLegacyIPhonesInDatabase(DatabasePath);
             ArchiveSummaryStats stats = await ArchiveRepository.GetStatsAsync(DatabasePath).ConfigureAwait(false);
+            string fingerprint = BuildStatsFingerprint(stats);
+            if (string.Equals(fingerprint, lastAppliedFingerprint, StringComparison.Ordinal))
+            {
+                return;
+            }
 
             if (Application.Current?.Dispatcher is { } dispatcher && !dispatcher.CheckAccess())
             {
-                await dispatcher.InvokeAsync(() => ApplyStats(stats));
+                await dispatcher.InvokeAsync(() =>
+                {
+                    if (!string.Equals(fingerprint, lastAppliedFingerprint, StringComparison.Ordinal))
+                    {
+                        ApplyStats(stats);
+                        lastAppliedFingerprint = fingerprint;
+                    }
+                });
             }
             else
             {
                 ApplyStats(stats);
+                lastAppliedFingerprint = fingerprint;
             }
         }
         catch (FileNotFoundException)
@@ -140,6 +176,33 @@ public partial class StatusViewModel : ObservableObject
         {
             IsRefreshing = false;
         }
+    }
+
+    private static string BuildStatsFingerprint(ArchiveSummaryStats stats)
+    {
+        var sb = new System.Text.StringBuilder(256);
+        sb.Append(stats.TotalFiles).Append('|')
+          .Append(stats.ItemCount).Append('|')
+          .Append(stats.TotalBytes).Append('|')
+          .Append(stats.PhotosCount).Append('|')
+          .Append(stats.StandalonePhotosCount).Append('|')
+          .Append(stats.LivePhotosCount).Append('|')
+          .Append(stats.VideosCount).Append('|')
+          .Append(stats.StandaloneVideosCount).Append('|')
+          .Append(stats.LiveMotionVideosCount).Append('|')
+          .Append(stats.ScreenshotsCount).Append('|')
+          .Append(stats.AuxiliaryFilesCount).Append('|')
+          .Append(stats.LastBackupTime?.UtcTicks ?? 0);
+        foreach (DeviceRecord dev in stats.Devices)
+        {
+            sb.Append(';').Append(dev.Udid).Append(':')
+              .Append(dev.Name).Append(':')
+              .Append(dev.Model).Append(':')
+              .Append(dev.DeviceCode).Append(':')
+              .Append(dev.IsTemporary ? '1' : '0').Append(':')
+              .Append(dev.LastSeen?.UtcTicks ?? 0);
+        }
+        return sb.ToString();
     }
 
     private void ApplyStats(ArchiveSummaryStats stats)

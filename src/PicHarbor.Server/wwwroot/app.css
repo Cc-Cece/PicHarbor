@@ -2037,9 +2037,9 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 .kpi-help-tip {
   display: none;
   position: absolute;
-  left: 50%;
+  left: 0;
   bottom: calc(100% + 6px);
-  transform: translateX(-50%);
+  transform: none;
   width: max-content;
   max-width: 240px;
   padding: 6px 8px;
@@ -2058,6 +2058,80 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 .kpi-help-wrap:focus-within .kpi-help-tip,
 .kpi-help-wrap.open .kpi-help-tip {
   display: block;
+}
+
+.stats-help-formula {
+  background: rgba(37, 99, 235, 0.08);
+  border: 1px solid rgba(59, 130, 246, 0.28);
+  border-radius: var(--radius-xs);
+  padding: 12px 14px;
+  margin-bottom: 14px;
+}
+
+.stats-help-formula-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent, #2563eb);
+  margin-bottom: 8px;
+}
+
+.stats-help-formula-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-1);
+  margin-top: 6px;
+}
+
+.stats-help-formula-nums {
+  font-size: 12.5px;
+  color: var(--accent, #2563eb);
+  margin-top: 2px;
+}
+
+.stats-help-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stats-help-row {
+  padding: 10px 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-xs);
+  background: var(--surface-card, var(--surface-1));
+  transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.stats-help-row.highlight {
+  background: rgba(250, 204, 21, 0.16);
+  border-color: #f59e0b;
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.2);
+}
+
+.stats-help-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.stats-help-row-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.stats-help-row-val {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent, #2563eb);
+}
+
+.stats-help-row-desc {
+  font-size: 12px;
+  color: var(--text-2);
+  margin-top: 4px;
+  line-height: 1.45;
 }
 
 .self-check-banner {

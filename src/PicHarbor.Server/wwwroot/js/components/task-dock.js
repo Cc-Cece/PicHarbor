@@ -25,6 +25,8 @@ function taskKindTitle(kind) {
       return t("TaskKindExifSync");
     case "DbRepair":
       return t("TaskKindDbRepair");
+    case "WirelessTransfer":
+      return t("TaskWirelessTransfer");
     default:
       return kind || t("TaskGenericRunning");
   }

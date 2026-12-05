@@ -4,6 +4,7 @@ using PicHarbor.Core.Device;
 using PicHarbor.Core.Link;
 using PicHarbor.Core.Organize;
 using PicHarbor.Server.Storage;
+using PicHarbor.Server.Tasks;
 using QRCoder;
 
 namespace PicHarbor.Server.Endpoints;
@@ -17,7 +18,10 @@ public sealed record WirelessPeerDto(
     string? ArchiveId,
     bool Online,
     bool Ready,
-    string? TransferStatus);
+    string? TransferStatus,
+    bool IsTemporary = false,
+    string? DeviceCode = null,
+    string IdentityStatus = "pending");
 
 public sealed record WirelessOfferDto(
     string Id,
@@ -26,7 +30,8 @@ public sealed record WirelessOfferDto(
     string Scope,
     int Count,
     DateTimeOffset Expires,
-    bool Accepted);
+    bool Accepted,
+    bool IsTemporary = false);
 
 public sealed record WirelessStatusSnapshot(
     bool Running,
@@ -45,6 +50,7 @@ public sealed class ServerWirelessLinkService : IAsyncDisposable
 {
     private readonly LibraryRootRegistry libraryRegistry;
     private readonly ServerSettingsStore settingsStore;
+    private readonly ServerTaskManager? taskManager;
     private readonly object sync = new();
     private readonly Queue<string> recentLogs = new();
     private readonly Dictionary<string, LinkScopeSpec> savedScopes;
@@ -56,10 +62,14 @@ public sealed class ServerWirelessLinkService : IAsyncDisposable
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "PicHarbor", "link", "scopes.json");
 
-    public ServerWirelessLinkService(LibraryRootRegistry libraryRegistry, ServerSettingsStore settingsStore)
+    public ServerWirelessLinkService(
+        LibraryRootRegistry libraryRegistry,
+        ServerSettingsStore settingsStore,
+        ServerTaskManager? taskManager = null)
     {
         this.libraryRegistry = libraryRegistry;
         this.settingsStore = settingsStore;
+        this.taskManager = taskManager;
         savedScopes = LoadScopes();
     }
 
@@ -111,6 +121,7 @@ public sealed class ServerWirelessLinkService : IAsyncDisposable
                     AppendLogLocked($"Incoming wireless offer ({offer.Count} files) from {offer.PairingId[..Math.Min(8, offer.PairingId.Length)]}");
                 }
             };
+            started.TransferProgressChanged += snap => PublishTransferTask(snap);
             host = started;
             lastStatus = null;
             return BuildSnapshotLocked();
@@ -372,14 +383,22 @@ public sealed class ServerWirelessLinkService : IAsyncDisposable
         string qrText = host.QrText;
         string? qrSvgDataUri = RenderQrSvgDataUri(qrText);
         List<WirelessPeerDto> peers = host.KnownPeers
-            .Select(p => new WirelessPeerDto(
-                p.PairingId,
-                p.Name,
-                p.Platform,
-                p.ArchiveId,
-                p.Online,
-                p.Ready,
-                host.TransferStatus(p.PairingId)))
+            .Select(p =>
+            {
+                bool isTemp = p.IsTemporary || string.IsNullOrWhiteSpace(p.ArchiveId);
+                string idStatus = isTemp ? "temporary" : (!string.IsNullOrWhiteSpace(p.DeviceCode) ? "bound" : "bound");
+                return new WirelessPeerDto(
+                    p.PairingId,
+                    p.Name,
+                    p.Platform,
+                    p.ArchiveId,
+                    p.Online,
+                    p.Ready,
+                    host.TransferStatus(p.PairingId),
+                    isTemp,
+                    p.DeviceCode,
+                    idStatus);
+            })
             .ToList();
 
         List<WirelessOfferDto> offers = host.OpenOffers
@@ -390,7 +409,8 @@ public sealed class ServerWirelessLinkService : IAsyncDisposable
                 o.Scope,
                 o.Count,
                 o.Expires,
-                o.Accepted))
+                o.Accepted,
+                o.IsTemporary))
             .ToList();
 
         return new WirelessStatusSnapshot(
@@ -405,6 +425,38 @@ public sealed class ServerWirelessLinkService : IAsyncDisposable
             Peers: peers,
             Offers: offers,
             RecentLogs: recentLogs.ToList());
+    }
+
+    private void PublishTransferTask(LinkTransferSnapshot snap)
+    {
+        if (taskManager is null) return;
+        ServerTaskState state = snap.IsRunning
+            ? ServerTaskState.Running
+            : snap.IsFailed
+                ? ServerTaskState.Failed
+                : ServerTaskState.Completed;
+        int completedCount = snap.CopiedCount + snap.SkippedCount + snap.FailedCount;
+        string libraryId = libraryRegistry.PrimaryRootId ?? "";
+        var status = new ServerTaskStatus(
+            TaskId: snap.TransferId,
+            Kind: ServerTaskKind.WirelessTransfer,
+            State: state,
+            LibraryId: libraryId,
+            StartedAt: snap.StartedAt,
+            FinishedAt: snap.FinishedAt,
+            PlannedCount: Math.Max(snap.PlannedCount, completedCount),
+            CompletedCount: completedCount,
+            CopiedCount: snap.CopiedCount,
+            SkippedCount: snap.SkippedCount,
+            FailedCount: snap.FailedCount,
+            TotalBytes: snap.TotalBytes,
+            BytesTransferred: snap.BytesTransferred,
+            CurrentItem: snap.CurrentItem ?? snap.PeerName,
+            ErrorCode: snap.IsFailed ? "WIRELESS_TRANSFER_FAILED" : null,
+            ErrorMessage: snap.ErrorMessage,
+            SpeedBytesPerSecond: snap.SpeedBytesPerSecond,
+            SupportsPause: false);
+        taskManager.UpsertExternalTask(status);
     }
 
     internal static string? RenderQrSvgDataUri(string? text)

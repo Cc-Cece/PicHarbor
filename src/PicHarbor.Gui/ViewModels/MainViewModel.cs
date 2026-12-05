@@ -258,6 +258,7 @@ public partial class MainViewModel : ObservableObject
             }
         };
         Wireless.TransferCompleted = () => RunOnUi(OnTransferFinished);
+        Wireless.TransferStateChanged += () => RunOnUi(NotifyTaskChanged);
         Wireless.ActivatePairingPage = () => { SelectedTabIndex = 0; SelectedDeviceIndex = 2; };
         Wireless.CurrentIphoneUdid = () => string.IsNullOrWhiteSpace(BackupVM.DeviceUdid) ? IPhoneSyncVM.DeviceUdid : BackupVM.DeviceUdid;
         AndroidBackupVM.BoundWirelessCodes = Wireless.AndroidCodes;
@@ -447,6 +448,7 @@ public partial class MainViewModel : ObservableObject
             if (PicHarbor.Gui.Updates.UpdateWorkGate.IsInstalling) return;
             await SettingsVM.RunLibraryCheckAsync(catalog);
             if (!PicHarbor.Gui.Updates.UpdateWorkGate.IsInstalling) lastMemberState = state;
+            _ = StatusVM.ForceRefreshStatsAsync();
         }
         catch (Exception ex) { SettingsVM.LibraryCheckStatus = ex.Message; }
         finally
@@ -461,7 +463,7 @@ public partial class MainViewModel : ObservableObject
     {
         lastMemberState = "";
         _ = CheckLibraryOnChangeAsync();
-        _ = StatusVM.RefreshStatsCommand.ExecuteAsync(null);
+        _ = StatusVM.ForceRefreshStatsAsync();
         BackupVM.RefreshDriveSpace();
         AndroidBackupVM.RefreshDriveSpace();
         if (SelectedTabIndex == 3 && SettingsSubTabIndex == 3)
@@ -484,7 +486,7 @@ public partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowTaskBall));
         if (value == 0)
         {
-            _ = StatusVM.RefreshStatsCommand.ExecuteAsync(null);
+            _ = StatusVM.RefreshStatsIfStaleAsync();
             BackupVM.RefreshDriveSpace();
             AndroidBackupVM.RefreshDriveSpace();
         }
@@ -497,7 +499,7 @@ public partial class MainViewModel : ObservableObject
 
     partial void OnBackupSubTabIndexChanged(int value)
     {
-        _ = StatusVM.RefreshStatsCommand.ExecuteAsync(null);
+        _ = StatusVM.RefreshStatsIfStaleAsync();
         BackupVM.RefreshDriveSpace();
         AndroidBackupVM.RefreshDriveSpace();
     }
@@ -514,7 +516,7 @@ public partial class MainViewModel : ObservableObject
     partial void OnSelectedDeviceIndexChanged(int value)
     {
         if (value == 2 && !Wireless.Enabled) Wireless.Enabled = true;
-        _ = StatusVM.RefreshStatsCommand.ExecuteAsync(null);
+        _ = StatusVM.RefreshStatsIfStaleAsync();
         BackupVM.RefreshDriveSpace();
         AndroidBackupVM.RefreshDriveSpace();
     }
@@ -1193,6 +1195,13 @@ public partial class MainViewModel : ObservableObject
             () => AndroidSyncVM.ShowCopiedDetailsCommand.Execute(null),
             () => AndroidSyncVM.ShowSkippedDetailsCommand.Execute(null),
             () => AndroidSyncVM.ShowFailedDetailsCommand.Execute(null)));
+        TaskCards.Add(MakeCard(
+            "wireless-transfer",
+            false,
+            () => { if (Wireless.HasOffer) Wireless.RejectOfferCommand.Execute(null); },
+            null,
+            null,
+            null));
 
         RegisterTransferTasks();
     }
@@ -1323,6 +1332,8 @@ public partial class MainViewModel : ObservableObject
                 CopiedLabel: App.GetString("TaskCopied", "已复制"),
                 CopiedDetailsLabel: App.GetString("BtnCopiedDetails", "已复制明细"));
         });
+
+        transferRegistry.Register("wireless-transfer", () => Wireless.BuildTransferTaskSnapshot());
     }
 
     private TransferTaskCardViewModel MakeCard(

@@ -41,6 +41,12 @@ public static class SearchQueryService
     {
         var (criteria, filterLiveOnly) = BuildCriteria(request);
         List<MediaSearchHit> found = MediaSearch.Find(rows, criteria).ToList();
+        // Exclude sidecar / auxiliary files (e.g. .AAE) from gallery counts and entries so gallery
+        // totals match storage card Media Items (媒体总数), unless explicitly querying MediaType.Other.
+        if (criteria.Type != MediaType.Other)
+        {
+            found = found.Where(h => h.Type != MediaType.Other).ToList();
+        }
 
         var livePairs = LivePhotoDetector.FindLibraryPairs(rows);
         var liveKeys = livePairs

@@ -199,12 +199,15 @@
                                                FontSize="13" FontWeight="Bold"
                                                Foreground="{DynamicResource ColorBrush1}"
                                                VerticalAlignment="Center" />
-                                    <!-- Chevron Arrow -->
-                                    <Path x:Name="PART_Chevron" HorizontalAlignment="Right" VerticalAlignment="Center"
-                                          Stretch="Uniform" Width="10" Height="6"
-                                          Data="M2,4 l-2,2 10,10 10,-10 -2,-2 -8,8 -8,-8 z"
-                                          Fill="{DynamicResource ColorBrush1}"
-                                          Visibility="{Binding CanSwap, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                    <!-- Header Right Content + Chevron Arrow -->
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                        <ContentPresenter ContentSource="Header" VerticalAlignment="Center" />
+                                        <Path x:Name="PART_Chevron" VerticalAlignment="Center" Margin="8,0,0,0"
+                                              Stretch="Uniform" Width="10" Height="6"
+                                              Data="M2,4 l-2,2 10,10 10,-10 -2,-2 -8,8 -8,-8 z"
+                                              Fill="{DynamicResource ColorBrush1}"
+                                              Visibility="{Binding CanSwap, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                    </StackPanel>
                                 </Grid>
                             </Border>
 
