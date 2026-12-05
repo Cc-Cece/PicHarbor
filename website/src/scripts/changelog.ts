@@ -134,7 +134,14 @@ export function initChangelog(root: HTMLElement, i18n: ChangelogI18n): void {
 
   const filteredEntries = (): ChangelogEntry[] => {
     const merged = filter === 'all' ? [...entries.desktop, ...entries.mobile] : [...entries[filter]];
-    return merged.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+    return merged.sort((a, b) => {
+      const dayA = a.publishedAt.slice(0, 10);
+      const dayB = b.publishedAt.slice(0, 10);
+      if (dayA !== dayB) return dayB.localeCompare(dayA);
+      const byTag = b.tag.localeCompare(a.tag, undefined, { numeric: true });
+      if (byTag !== 0) return byTag;
+      return b.publishedAt.localeCompare(a.publishedAt);
+    });
   };
 
   const canLoadMore = (): boolean => {
