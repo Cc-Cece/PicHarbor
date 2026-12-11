@@ -21,7 +21,7 @@ Local-first photo management, backup, and synchronization application for Window
 </p>
 
 <p align="center">
-  Related: <a href="https://github.com/Cc-Cece/PicHarbor-iOS">iOS</a> · <a href="https://github.com/Cc-Cece/PicHarbor-Android">Android</a>
+  Related: <a href="https://github.com/Cc-Cece/PicHarbor-Mobile">Mobile (iOS & Android)</a>
 </p>
 
 </div>
