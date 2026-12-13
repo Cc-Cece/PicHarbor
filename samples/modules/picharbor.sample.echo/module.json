@@ -1,0 +1,153 @@
+{
+  "schemaVersion": 1,
+  "id": "picharbor.sample.echo",
+  "name": "Echo Sample Module",
+  "nameKey": "sample.echo.name",
+  "description": "Minimal Python reference module demonstrating PicHarbor Module Framework v1.",
+  "descriptionKey": "sample.echo.description",
+  "version": "1.0.0",
+  "author": "PicHarbor Official",
+  "trustTier": "official",
+  "minHostApiVersion": "1.0",
+  "execution": {
+    "kind": "native_process",
+    "supportedLayers": [
+      "native_process"
+    ],
+    "entry": {
+      "command": "@python",
+      "args": [
+        "main.py"
+      ],
+      "workingDirectory": "."
+    }
+  },
+  "capabilities": [
+    "logging",
+    "settings.read",
+    "status.report",
+    "events.subscribe",
+    "commands.register"
+  ],
+  "contributions": {
+    "commands": [
+      {
+        "id": "echo",
+        "title": "Echo Message",
+        "titleKey": "sample.echo.cmd.echo.title",
+        "description": "Echoes the supplied text using current module settings.",
+        "descriptionKey": "sample.echo.cmd.echo.desc"
+      },
+      {
+        "id": "status",
+        "title": "Module Status Snapshot",
+        "titleKey": "sample.echo.cmd.status.title",
+        "description": "Returns current settings, received event count, and command call count.",
+        "descriptionKey": "sample.echo.cmd.status.desc"
+      }
+    ],
+    "events": [
+      "host.ping"
+    ],
+    "settings": [
+      {
+        "key": "greeting",
+        "type": "string",
+        "default": "Hello from PicHarbor",
+        "labelKey": "sample.echo.setting.greeting.label",
+        "descriptionKey": "sample.echo.setting.greeting.desc",
+        "required": true,
+        "maxLength": 200
+      },
+      {
+        "key": "repeatCount",
+        "type": "integer",
+        "default": 1,
+        "min": 1,
+        "max": 10,
+        "labelKey": "sample.echo.setting.repeatCount.label",
+        "descriptionKey": "sample.echo.setting.repeatCount.desc"
+      },
+      {
+        "key": "uppercase",
+        "type": "boolean",
+        "default": false,
+        "labelKey": "sample.echo.setting.uppercase.label",
+        "descriptionKey": "sample.echo.setting.uppercase.desc"
+      },
+      {
+        "key": "format",
+        "type": "select",
+        "default": "plain",
+        "labelKey": "sample.echo.setting.format.label",
+        "descriptionKey": "sample.echo.setting.format.desc",
+        "options": [
+          {
+            "value": "plain",
+            "labelKey": "sample.echo.setting.format.plain"
+          },
+          {
+            "value": "bracketed",
+            "labelKey": "sample.echo.setting.format.bracketed"
+          }
+        ]
+      }
+    ]
+  },
+  "i18n": {
+    "en-US": {
+      "sample.echo.name": "Echo Sample Module",
+      "sample.echo.description": "Minimal Python reference module demonstrating handshake, settings, status reporting, events, and commands.",
+      "sample.echo.cmd.echo.title": "Echo Message",
+      "sample.echo.cmd.echo.desc": "Formats and echoes a message using the active module settings.",
+      "sample.echo.cmd.status.title": "Status Snapshot",
+      "sample.echo.cmd.status.desc": "Returns live counters and current settings from the running process.",
+      "sample.echo.setting.greeting.label": "Greeting prefix",
+      "sample.echo.setting.greeting.desc": "Prefix prepended to echoed messages.",
+      "sample.echo.setting.repeatCount.label": "Repeat count",
+      "sample.echo.setting.repeatCount.desc": "Number of times to repeat the output (1-10).",
+      "sample.echo.setting.uppercase.label": "Uppercase output",
+      "sample.echo.setting.uppercase.desc": "Convert echoed output to uppercase.",
+      "sample.echo.setting.format.label": "Output format",
+      "sample.echo.setting.format.desc": "Choose how echoed lines are wrapped.",
+      "sample.echo.setting.format.plain": "Plain text",
+      "sample.echo.setting.format.bracketed": "Bracketed [text]"
+    },
+    "zh-CN": {
+      "sample.echo.name": "Echo 示例模块",
+      "sample.echo.description": "最小官方 Python 示例模块，演示握手、读设置、报状态、事件订阅与命令调用全流程。",
+      "sample.echo.cmd.echo.title": "回显消息",
+      "sample.echo.cmd.echo.desc": "结合当前模块设置格式化并回显文本。",
+      "sample.echo.cmd.status.title": "模块运行快照",
+      "sample.echo.cmd.status.desc": "返回运行中进程的实时计数与当前设置。",
+      "sample.echo.setting.greeting.label": "问候前缀",
+      "sample.echo.setting.greeting.desc": "拼接在回显内容前的问候语。",
+      "sample.echo.setting.repeatCount.label": "重复次数",
+      "sample.echo.setting.repeatCount.desc": "输出重复次数（1-10）。",
+      "sample.echo.setting.uppercase.label": "转为大写",
+      "sample.echo.setting.uppercase.desc": "开启后将回显文本转为全大写。",
+      "sample.echo.setting.format.label": "输出格式",
+      "sample.echo.setting.format.desc": "选择回显文本的包装样式。",
+      "sample.echo.setting.format.plain": "纯文本",
+      "sample.echo.setting.format.bracketed": "方括号 [文本]"
+    },
+    "zh-HK": {
+      "sample.echo.name": "Echo 示例模組",
+      "sample.echo.description": "最小官方 Python 示例模組，示範握手、讀設定、報狀態、事件訂閱與命令呼叫全流程。",
+      "sample.echo.cmd.echo.title": "回顯訊息",
+      "sample.echo.cmd.echo.desc": "結合目前模組設定格式化並回顯文字。",
+      "sample.echo.cmd.status.title": "模組運行快照",
+      "sample.echo.cmd.status.desc": "傳回運行中進程嘅即時統計與目前設定。",
+      "sample.echo.setting.greeting.label": "問候前綴",
+      "sample.echo.setting.greeting.desc": "加喺回顯內容前嘅問候語。",
+      "sample.echo.setting.repeatCount.label": "重複次數",
+      "sample.echo.setting.repeatCount.desc": "輸出重複次數（1-10）。",
+      "sample.echo.setting.uppercase.label": "轉為大寫",
+      "sample.echo.setting.uppercase.desc": "開啟後將回顯文字轉為全大寫。",
+      "sample.echo.setting.format.label": "輸出格式",
+      "sample.echo.setting.format.desc": "選擇回顯文字嘅包裝樣式。",
+      "sample.echo.setting.format.plain": "純文字",
+      "sample.echo.setting.format.bracketed": "方括號 [文字]"
+    }
+  }
+}

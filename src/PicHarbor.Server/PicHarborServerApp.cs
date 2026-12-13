@@ -2,6 +2,7 @@ using Microsoft.Extensions.FileProviders;
 using PicHarbor.AppServices.Abstractions;
 using PicHarbor.AppServices.AndroidBackup;
 using PicHarbor.AppServices.GooglePhotos;
+using PicHarbor.AppServices.Modules;
 using PicHarbor.AppServices.Search;
 using PicHarbor.Server.Auth;
 using PicHarbor.Server.Configuration;
@@ -128,6 +129,23 @@ public static class PicHarborServerApp
         builder.Services.AddSingleton<IRemoteMoreRuntime, CoreRemoteMoreRuntime>();
         builder.Services.AddSingleton<ServerRemoteService>();
         builder.Services.AddHostedService<ServerRemoteHostedService>();
+        builder.Services.AddSingleton<IModuleNetworkEgressProvider, NotImplementedModuleNetworkEgressProvider>();
+        builder.Services.AddSingleton(sp =>
+        {
+            ModuleTrustKeyRing keyRing = !string.IsNullOrWhiteSpace(options.ModuleAdditionalTrustedKeysPath)
+                ? ModuleTrustKeyRing.LoadWithAdditionalKeysFile(options.ModuleAdditionalTrustedKeysPath)
+                : ModuleTrustKeyRing.OfficialDefault;
+            return new ModuleSignatureVerifier(keyRing);
+        });
+        builder.Services.AddSingleton(sp => new ModuleManager(
+            new ModuleManagerOptions
+            {
+                ModulesRootDirectory = options.ResolveModulesDir(),
+                HostVersion = typeof(PicHarborServerApp).Assembly.GetName().Version?.ToString() ?? "2.8.0"
+            },
+            sp.GetRequiredService<ModuleSignatureVerifier>(),
+            egressProvider: sp.GetRequiredService<IModuleNetworkEgressProvider>()));
+        builder.Services.AddHostedService<ModuleHostHostedService>();
         builder.Services.AddSingleton<TaskProgressHub>();
         builder.Services.AddSingleton<ServerTaskManager>();
 
@@ -196,6 +214,7 @@ public static class PicHarborServerApp
         app.MapVaultEndpoints();
         app.MapServerFeaturesEndpoints();
         app.MapRemoteMoreEndpoints();
+        app.MapModuleEndpoints();
         app.MapWebSocketEndpoints();
 
         string indexHtmlPath = Path.Combine(wwwrootDir, "index.html");

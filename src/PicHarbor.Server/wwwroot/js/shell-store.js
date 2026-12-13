@@ -6,7 +6,7 @@ const VALID_BACKUP_SUBS = new Set(["overview", "status"]);
 const VALID_DEVICES = new Set(["iphone", "android", "pairing"]);
 const VALID_SYNC_SUBS = new Set(["google", "iphone", "android"]);
 const VALID_GALLERY_CATS = new Set(["all", "photo", "video", "live", "screenshot", "inbox", "pending"]);
-const VALID_SETTINGS_SUBS = new Set(["backup", "gallery", "sync", "tools", "security", "server", "other", "more"]);
+const VALID_SETTINGS_SUBS = new Set(["backup", "gallery", "sync", "tools", "security", "server", "modules", "other", "more"]);
 const VALID_THEMES = new Set(["system", "light", "dark"]);
 
 const DEFAULT_PREFERENCES = Object.freeze({

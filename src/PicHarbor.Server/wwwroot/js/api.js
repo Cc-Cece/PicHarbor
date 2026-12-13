@@ -366,3 +366,31 @@ export const deviceIdentityApi = {
     return apiFetch(`/api/devices/iphone/archive-folder-check?${params.toString()}`);
   }
 };
+
+export const modulesApi = {
+  list: () => apiFetch("/api/modules"),
+  get: (id) => apiFetch(`/api/modules/${encodeURIComponent(id)}`),
+  installPath: (path, overwrite = false) =>
+    apiFetch("/api/modules/install", { method: "POST", body: { path, overwrite: Boolean(overwrite) } }),
+  installZip: (file, overwrite = false) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    if (overwrite) fd.append("overwrite", "true");
+    return apiFetch("/api/modules/install", { method: "POST", body: fd });
+  },
+  enable: (id) => apiFetch(`/api/modules/${encodeURIComponent(id)}/enable`, { method: "POST" }),
+  disable: (id) => apiFetch(`/api/modules/${encodeURIComponent(id)}/disable`, { method: "POST" }),
+  uninstall: (id) => apiFetch(`/api/modules/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  getSettings: (id) => apiFetch(`/api/modules/${encodeURIComponent(id)}/settings`),
+  updateSettings: (id, values) =>
+    apiFetch(`/api/modules/${encodeURIComponent(id)}/settings`, { method: "PUT", body: { values } }),
+  invokeCommand: (id, commandId, args = {}) =>
+    apiFetch(`/api/modules/${encodeURIComponent(id)}/commands/${encodeURIComponent(commandId)}`, {
+      method: "POST",
+      body: { arguments: args }
+    }),
+  checkHealth: (id) => apiFetch(`/api/modules/${encodeURIComponent(id)}/health`, { method: "POST" }),
+  getLogs: (id, limit = 100) =>
+    apiFetch(`/api/modules/${encodeURIComponent(id)}/logs?limit=${encodeURIComponent(String(limit))}`),
+  listBlacklist: () => apiFetch("/api/modules/blacklist")
+};

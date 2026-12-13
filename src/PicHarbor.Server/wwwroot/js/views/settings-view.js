@@ -10,6 +10,7 @@ import { createServerUpdateController } from "../components/server-update-card.j
 import { openSetupWizard } from "../components/setup-wizard.js";
 import { getPwaInstallState, isAppWindowClient, promptPwaInstall } from "../components/pwa-install.js";
 import { initServerSettingsPanel } from "./server-settings-panel.js";
+import { initModulesPanel } from "./modules-panel.js";
 import {
   getVaultStatus,
   lockVaultNow,
@@ -101,6 +102,7 @@ export function initSettingsView() {
   const serverUpdateController = createServerUpdateController(document.getElementById("settingsServerUpdateCard"));
   const moreController = createRemoteMoreController(document.getElementById("settingsMoreContainer"));
   const serverPanel = initServerSettingsPanel();
+  const modulesPanel = initModulesPanel();
 
   // Gallery prefs
   const prefLivePair = document.getElementById("prefAutoCompleteLivePair");
@@ -1561,6 +1563,8 @@ export function initSettingsView() {
       moreController.ensureLoaded();
     } else if (store.settingsSubTab === "server") {
       serverPanel.reload();
+    } else if (store.settingsSubTab === "modules") {
+      modulesPanel.reload();
     }
   }
 
@@ -1628,6 +1632,7 @@ export function initSettingsView() {
     renderLangAndTheme();
     renderVaultSecurityCard();
     serverUpdateController.render();
+    modulesPanel.render();
   });
 
   renderSubNav();

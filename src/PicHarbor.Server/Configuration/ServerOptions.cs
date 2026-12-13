@@ -44,6 +44,17 @@ public sealed class ServerOptions
     /// </summary>
     public string DataDir { get; set; } = "";
 
+    /// <summary>
+    /// Optional override for the modules storage directory. Defaults to <c>&lt;DataDir&gt;/modules</c>.
+    /// </summary>
+    public string ModulesDir { get; set; } = "";
+
+    /// <summary>
+    /// Optional path to a JSON file listing additional trusted module public keys (for local dev/test harnesses).
+    /// Empty in production so only the official <c>picharbor-2026</c> key is trusted.
+    /// </summary>
+    public string ModuleAdditionalTrustedKeysPath { get; set; } = "";
+
     public List<LibraryRootConfig> Libraries { get; set; } = new();
 
     public bool IsWideBind => string.Equals(BindMode, ModeServer, StringComparison.OrdinalIgnoreCase);
@@ -54,4 +65,9 @@ public sealed class ServerOptions
         string.IsNullOrWhiteSpace(DataDir)
             ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PicHarbor", "server")
             : Path.GetFullPath(DataDir);
+
+    public string ResolveModulesDir() =>
+        string.IsNullOrWhiteSpace(ModulesDir)
+            ? Path.Combine(ResolveDataDir(), "modules")
+            : Path.GetFullPath(ModulesDir);
 }

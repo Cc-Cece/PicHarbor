@@ -19,6 +19,7 @@ const SETTINGS_ITEMS = [
   { id: "tools", icon: "pcl-setup", labelKey: "SettingsNavTools" },
   { id: "security", icon: "pcl-lock", labelKey: "SettingsNavSecurity" },
   { id: "server", icon: "pcl-cloud", labelKey: "SettingsNavServer" },
+  { id: "modules", icon: "pcl-setup", labelKey: "SettingsNavModules" },
   { id: "other", icon: "pcl-settings", labelKey: "SettingsNavOther" },
   { id: "more", icon: "pcl-setup", labelKey: "SettingsNavMore" }
 ];
