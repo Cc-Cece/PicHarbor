@@ -110,6 +110,7 @@ public sealed class FakeDeviceExeFixture : IAsyncLifetime
 /// process-level contract. No hardware-parity is claimed — the fake is a software double, not an iPhone.
 /// </summary>
 [Trait("Category", "E2E")]
+[Trait("Platform", "Windows")]
 public sealed class FakeDeviceExeE2ETests : IClassFixture<FakeDeviceExeFixture>
 {
     private static readonly TimeSpan CopyTimeout = TimeSpan.FromMinutes(2);

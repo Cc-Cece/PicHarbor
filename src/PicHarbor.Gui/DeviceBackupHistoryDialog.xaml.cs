@@ -47,6 +47,9 @@ public partial class DeviceBackupHistoryDialog : Window
     /// <summary>序列号正常态的画刷，用于从「未识别」红色恢复。</summary>
     private Brush? serialNormalBrush;
 
+    /// <summary>是否在弹窗内完成了设备身份更新（通知主界面刷新列表）。</summary>
+    public bool IdentityUpdated { get; private set; }
+
     public DeviceBackupHistoryDialog(string destinationRoot, DeviceHistoryItem deviceItem)
     {
         InitializeComponent();
@@ -80,29 +83,99 @@ public partial class DeviceBackupHistoryDialog : Window
         DeviceNameText.Text = string.IsNullOrWhiteSpace(deviceItem.Name) ? "Unknown Device" : deviceItem.Name;
         DeviceModelText.Text = string.IsNullOrWhiteSpace(deviceItem.Model) ? "Generic Device" : deviceItem.Model;
 
-        // 「重新绑定到手机」只对安卓有意义（iPhone 的标识是 UDID，不存在设备端识别文件）。
-        if (!string.Equals(deviceItem.DeviceType, "Android", StringComparison.OrdinalIgnoreCase))
+        // 「重新绑定到手机」与「立即更新」只对安卓有意义（iPhone 走无感继承）。
+        if (deviceItem.IsIPhone || !string.Equals(deviceItem.DeviceType, "Android", StringComparison.OrdinalIgnoreCase))
         {
             RebindPhoneButton.Visibility = Visibility.Collapsed;
+            FixIdentityButton.Visibility = Visibility.Collapsed;
         }
 
-        // 只有通过合理性校验的值才当作真实标识展示；旧版本的 android:{主机名} 等占位值显示为「未识别」。
-        if (DeviceSerialValidator.IsUsable(deviceItem.HardwareSerial))
-        {
-            DeviceSerialText.Text = deviceItem.HardwareSerial!.Trim();
-        }
-        else
-        {
-            DeviceSerialText.Text = App.GetString("HistSerialUnknown", "未识别");
-            DeviceSerialText.Foreground = new SolidColorBrush(Color.FromRgb(0xE2, 0x4B, 0x4A));
-            SerialHintText.Text = App.GetString("HistSerialUnknownHint", "该设备尚未记录有效的硬件序列号，可点「修正标识」手动填写。");
-            SerialHintText.Foreground = new SolidColorBrush(Color.FromRgb(0xE2, 0x4B, 0x4A));
-            SerialHintText.Visibility = Visibility.Visible;
-        }
+        ApplyDeviceCodeDisplay();
 
         FirstSeenText.Text = deviceItem.LastSeen;
 
         await LoadDataAsync();
+    }
+
+    private void ApplyDeviceCodeDisplay()
+    {
+        NeedsUpdateBadge.Visibility = Visibility.Collapsed;
+        UpdateNowButton.Visibility = Visibility.Collapsed;
+        DeviceSerialText.Visibility = Visibility.Visible;
+        if (serialNormalBrush is not null)
+        {
+            DeviceSerialText.Foreground = serialNormalBrush;
+        }
+
+        if (deviceItem.HasDeviceCode)
+        {
+            DeviceSerialText.Text = deviceItem.DeviceCode!.Trim();
+            SerialHintText.Visibility = Visibility.Collapsed;
+        }
+        else if (deviceItem.NeedsIdentityUpdate)
+        {
+            DeviceSerialText.Visibility = Visibility.Collapsed;
+            NeedsUpdateBadge.Visibility = Visibility.Visible;
+            UpdateNowButton.Visibility = Visibility.Visible;
+            FixIdentityButton.Visibility = Visibility.Collapsed;
+            RebindPhoneButton.Visibility = Visibility.Collapsed;
+            SerialHintText.Text = App.GetString("HintDeviceCodeNeedsUpdate", "旧格式识别码，请更新为 6 位设备码");
+            SerialHintText.Foreground = new SolidColorBrush(Color.FromRgb(0xB4, 0x53, 0x09));
+            SerialHintText.Visibility = Visibility.Visible;
+        }
+        else if (deviceItem.PendingAutoInherit)
+        {
+            DeviceSerialText.Text = App.GetString("HintIPhoneAutoInherit", "下次 USB 连接时自动更新");
+            DeviceSerialText.Foreground = new SolidColorBrush(Color.FromRgb(0x64, 0x74, 0x8B));
+            SerialHintText.Visibility = Visibility.Collapsed;
+        }
+        else if (deviceItem.IsTemporary)
+        {
+            DeviceSerialText.Text = App.GetString("BadgeTemporaryDevice", "临时设备");
+            DeviceSerialText.Foreground = new SolidColorBrush(Color.FromRgb(0xB4, 0x53, 0x09));
+            UpdateNowButton.Visibility = Visibility.Visible;
+            FixIdentityButton.Visibility = Visibility.Collapsed;
+            SerialHintText.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            DeviceSerialText.Text = "—";
+            SerialHintText.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void UpdateNowButton_Click(object sender, RoutedEventArgs e)
+    {
+        AppConfig config = AppSettings.Load();
+        var dialog = new AndroidPairingDialog(
+            archiveRoot: destinationRoot,
+            deviceModel: string.IsNullOrWhiteSpace(deviceItem.Model) ? deviceItem.Name : deviceItem.Model,
+            ftpHost: config.AndroidBackupFtpHost ?? string.Empty,
+            ftpPort: config.AndroidBackupFtpPort > 0 ? config.AndroidBackupFtpPort : 2121,
+            ftpUser: string.IsNullOrWhiteSpace(config.AndroidBackupFtpUser) ? "anonymous" : config.AndroidBackupFtpUser,
+            ftpPassword: config.AndroidBackupFtpPassword ?? string.Empty,
+            legacyUdid: deviceItem.IsTemporary ? null : deviceItem.Udid,
+            legacyPhCode: deviceItem.LegacyPhCode ?? deviceItem.HardwareSerial,
+            tempUdid: deviceItem.IsTemporary ? deviceItem.Udid : null,
+            allowTemporary: false)
+        {
+            Owner = this
+        };
+        dialog.ShowDialog();
+
+        if (!string.IsNullOrWhiteSpace(dialog.BoundDeviceCode))
+        {
+            deviceItem.DeviceCode = dialog.BoundDeviceCode;
+            deviceItem.NeedsIdentityUpdate = false;
+            deviceItem.IsTemporary = false;
+            if (!string.IsNullOrWhiteSpace(dialog.BoundUdid))
+            {
+                deviceItem.Udid = dialog.BoundUdid;
+            }
+            IdentityUpdated = true;
+            ApplyDeviceCodeDisplay();
+            _ = LoadDataAsync();
+        }
     }
 
     private async Task LoadDataAsync()

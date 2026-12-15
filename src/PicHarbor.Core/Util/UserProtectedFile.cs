@@ -1,5 +1,5 @@
-using System.Security.Cryptography;
 using System.Text;
+using PicHarbor.Core.Platform;
 
 namespace PicHarbor.Core.Util;
 
@@ -8,16 +8,20 @@ internal static class UserProtectedFile
 {
     internal static string Read(string path)
     {
-        byte[] bytes=File.ReadAllBytes(path);
-        if(OperatingSystem.IsWindows() && bytes.Length>0 && bytes[0]!=(byte)'{')
-            bytes=ProtectedData.Unprotect(bytes,null,DataProtectionScope.CurrentUser);
+        byte[] bytes = File.ReadAllBytes(path);
+        if (bytes.Length > 0 && bytes[0] != (byte)'{')
+        {
+            bytes = PlatformServices.DataProtector.Unprotect(bytes);
+        }
+
         return Encoding.UTF8.GetString(bytes);
     }
-    internal static void Write(string path,string text)
+
+    internal static void Write(string path, string text)
     {
-        byte[] bytes=Encoding.UTF8.GetBytes(text);
-        if(OperatingSystem.IsWindows()) bytes=ProtectedData.Protect(bytes,null,DataProtectionScope.CurrentUser);
-        string temporary=path+"."+Guid.NewGuid().ToString("N")+".tmp";
-        File.WriteAllBytes(temporary,bytes);File.Move(temporary,path,overwrite:true);
+        byte[] bytes = PlatformServices.DataProtector.Protect(Encoding.UTF8.GetBytes(text));
+        string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        File.WriteAllBytes(temporary, bytes);
+        File.Move(temporary, path, overwrite: true);
     }
 }

@@ -1,6 +1,5 @@
-using System.Net;
-using System.Net.Sockets;
 using PicHarbor.Core.Errors;
+using PicHarbor.Core.Platform;
 using PicHarbor.Core.Util;
 
 namespace PicHarbor.Core.Preflight;
@@ -13,9 +12,6 @@ public sealed class PreflightChecks
 {
     /// <summary>Loopback port the Apple usbmuxd service listens on.</summary>
     public const int UsbmuxdPort = 27015;
-
-    private const string DriverServiceMessage =
-        "iPhone driver service not running — open the Apple Devices app once, or install iTunes.";
 
     private readonly TimeSpan probeTimeout;
     private readonly Func<HostPowerStatus> powerStatusProvider;
@@ -34,30 +30,12 @@ public sealed class PreflightChecks
     public HostPowerStatus GetHostPowerStatus() => powerStatusProvider();
 
     /// <summary>
-    /// Probes <c>127.0.0.1:27015</c>. If it is unreachable the Apple driver service is not running,
-    /// which looks identical to "no device" — so we surface a distinct, actionable message (R21).
+    /// Probes <c>usbmuxd</c> (<c>127.0.0.1:27015</c> on Windows, <c>/var/run/usbmuxd</c> on macOS/Linux).
     /// </summary>
     /// <param name="cancellationToken">Token to observe for cancellation.</param>
     /// <exception cref="PreflightException">Thrown when the service cannot be reached.</exception>
-    public async Task EnsureDriverServiceReachableAsync(CancellationToken cancellationToken = default)
-    {
-        try
-        {
-            using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeoutSource.CancelAfter(probeTimeout);
-
-            using var client = new TcpClient();
-            await client.ConnectAsync(IPAddress.Loopback, UsbmuxdPort, timeoutSource.Token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            throw new PreflightException(DriverServiceMessage);
-        }
-        catch (SocketException)
-        {
-            throw new PreflightException(DriverServiceMessage);
-        }
-    }
+    public Task EnsureDriverServiceReachableAsync(CancellationToken cancellationToken = default) =>
+        PlatformServices.IPhoneUsb.EnsureUsbmuxdReachableAsync(probeTimeout, cancellationToken);
 
     /// <summary>
     /// Verifies the destination exists (creating it if needed) and is writable by creating and

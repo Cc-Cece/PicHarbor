@@ -22,7 +22,9 @@ public sealed partial class TransferJournal
     public IReadOnlyList<LibraryMedia> ReadLibraryMedia(string root)
     {
         var identity = GetLibraryIdentity();
-        using var cmd = CreateCommand("SELECT id,dest_path,source_size,sha256,replica_state,COALESCE(exif_datetime_original,source_mtime,copied_at),copied_at FROM files WHERE state IN ('done','missing') AND dest_path IS NOT NULL;");
+        bool hasVerifiedStamp = ColumnExists("files", "verified_size") && ColumnExists("files", "verified_mtime_ticks");
+        string stampCols = hasVerifiedStamp ? ",verified_size,verified_mtime_ticks" : ",NULL,NULL";
+        using var cmd = CreateCommand($"SELECT id,dest_path,source_size,sha256,replica_state,COALESCE(exif_datetime_original,source_mtime,copied_at),copied_at{stampCols} FROM files WHERE state IN ('done','missing') AND dest_path IS NOT NULL;");
         using var reader = cmd.ExecuteReader();
         var result = new List<LibraryMedia>();
         while (reader.Read())
@@ -31,7 +33,12 @@ public sealed partial class TransferJournal
             string? hash = reader.IsDBNull(3) ? null : reader.GetString(3);
             var status = Enum.TryParse<ReplicaState>(reader.GetString(4), out var parsed) ? parsed : ReplicaState.Available;
             result.Add(new(hash ?? identity.StorageId + ":" + reader.GetInt64(0), identity.StorageId, root, path,
-                reader.GetInt64(2), hash, status, reader.IsDBNull(5) ? null : ParseIso(reader.GetString(5))) { ArchivedAt=reader.IsDBNull(6) ? null : ParseIso(reader.GetString(6)) });
+                reader.GetInt64(2), hash, status, reader.IsDBNull(5) ? null : ParseIso(reader.GetString(5)))
+            {
+                ArchivedAt = reader.IsDBNull(6) ? null : ParseIso(reader.GetString(6)),
+                VerifiedSize = reader.IsDBNull(7) ? null : reader.GetInt64(7),
+                VerifiedMtimeTicks = reader.IsDBNull(8) ? null : reader.GetInt64(8),
+            });
         }
         return result;
     }
@@ -81,27 +88,36 @@ public sealed partial class TransferJournal
         transaction.Commit();
     }
 
-    internal void RecordChangedVersion(string relativePath, string hash, long size, DateTime modified)
+    internal void RecordChangedVersion(string relativePath, string hash, long size, DateTime modified, SqliteTransaction? transaction = null)
     {
         using var command=CreateCommand("""
             INSERT OR IGNORE INTO files(device_id,source_path,source_size,source_mtime,dest_path,state,sha256,media_id,replica_state,copied_at)
             VALUES('local-edit',$identity,$size,$modified,$path,'done',$hash,$hash,'Available',$modified);
             """);
+        command.Transaction = transaction;
         command.Parameters.AddWithValue("$identity",relativePath+":"+hash);command.Parameters.AddWithValue("$size",size);
         command.Parameters.AddWithValue("$modified",modified.ToUniversalTime().ToString("O"));command.Parameters.AddWithValue("$path",relativePath);
         command.Parameters.AddWithValue("$hash",hash);command.ExecuteNonQuery();
     }
 
-    internal void UpdatePathReferences(string oldPath, string newPath)
+    internal void UpdatePathReferences(string oldPath, string newPath, SqliteTransaction? existingTransaction = null)
     {
-        using var transaction = connection.BeginTransaction();
-        foreach (string table in new[] {"files","backup_history_records","android_sync_records","iphone_exported_files","iphone_manual_selections","android_manual_selections","google_photos_sync_records","google_photos_manual_selections"})
+        SqliteTransaction? owned = existingTransaction is null ? connection.BeginTransaction() : null;
+        SqliteTransaction tx = existingTransaction ?? owned!;
+        try
         {
-            using var command = connection.CreateCommand(); command.Transaction = transaction;
-            command.CommandText = $"UPDATE OR IGNORE {table} SET dest_path=$new WHERE dest_path=$old;";
-            command.Parameters.AddWithValue("$old",oldPath);command.Parameters.AddWithValue("$new",newPath);command.ExecuteNonQuery();
+            foreach (string table in new[] {"files","backup_history_records","android_sync_records","iphone_exported_files","iphone_manual_selections","android_manual_selections","google_photos_sync_records","google_photos_manual_selections"})
+            {
+                using var command = connection.CreateCommand(); command.Transaction = tx;
+                command.CommandText = $"UPDATE OR IGNORE {table} SET dest_path=$new WHERE dest_path=$old;";
+                command.Parameters.AddWithValue("$old",oldPath);command.Parameters.AddWithValue("$new",newPath);command.ExecuteNonQuery();
+            }
+            owned?.Commit();
         }
-        transaction.Commit();
+        finally
+        {
+            owned?.Dispose();
+        }
     }
 
     /// <summary>Reads an existing content digest and maintenance state for one device source.</summary>
@@ -111,6 +127,97 @@ public sealed partial class TransferJournal
         cmd.Parameters.AddWithValue("$path",path); cmd.Parameters.AddWithValue("$size",size);
         using var reader = cmd.ExecuteReader();
         return reader.Read() ? (reader.IsDBNull(0) ? null : reader.GetString(0), Enum.Parse<ReplicaState>(reader.GetString(1))) : (null,ReplicaState.Missing);
+    }
+
+    /// <summary>Updates cached pixel dimensions and perceptual dHash for a completed archived file.</summary>
+    public void UpdateMediaFingerprint(string relativeDestPath, int? width, int? height, string? dhash)
+    {
+        if (string.IsNullOrWhiteSpace(relativeDestPath)) return;
+        if (!ColumnExists("files", "width") || !ColumnExists("files", "height") || !ColumnExists("files", "dhash")) return;
+        using var cmd = CreateCommand(
+            """
+            UPDATE files
+            SET width = COALESCE($width, width),
+                height = COALESCE($height, height),
+                dhash = COALESCE($dhash, dhash)
+            WHERE dest_path = $path AND state = 'done';
+            """);
+        cmd.Parameters.AddWithValue("$width", (object?)width ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$height", (object?)height ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$dhash", (object?)dhash ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$path", relativeDestPath);
+        cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>Reads available completed files with metadata and cached perceptual fingerprints for near-duplicate scanning.</summary>
+    public IReadOnlyList<NearDuplicateCandidateRow> ReadNearDuplicateCandidates(string root)
+    {
+        bool hasWidth = ColumnExists("files", "width");
+        bool hasHeight = ColumnExists("files", "height");
+        bool hasDHash = ColumnExists("files", "dhash");
+        bool hasReplicaState = ColumnExists("files", "replica_state");
+        string widthCol = hasWidth ? "f.width" : "NULL";
+        string heightCol = hasHeight ? "f.height" : "NULL";
+        string dhashCol = hasDHash ? "f.dhash" : "NULL";
+        string replicaClause = hasReplicaState ? " AND (f.replica_state IS NULL OR f.replica_state = 'Available')" : "";
+
+        using var cmd = CreateCommand(
+            $"""
+            SELECT f.dest_path, f.source_size, f.sha256, f.exif_datetime_original, f.camera_model,
+                   f.device_id, COALESCE(d.name, f.device_id), f.copied_at, {widthCol}, {heightCol}, {dhashCol}
+            FROM files f
+            LEFT JOIN devices d ON d.udid = f.device_id
+            WHERE f.state = 'done' AND f.dest_path IS NOT NULL{replicaClause};
+            """);
+        using var reader = cmd.ExecuteReader();
+        var list = new List<NearDuplicateCandidateRow>();
+        while (reader.Read())
+        {
+            list.Add(new NearDuplicateCandidateRow(
+                Root: root,
+                RelativePath: reader.GetString(0),
+                SizeBytes: reader.GetInt64(1),
+                Sha256: reader.IsDBNull(2) ? null : reader.GetString(2),
+                TakenAt: reader.IsDBNull(3) ? null : ParseIso(reader.GetString(3)),
+                CameraModel: reader.IsDBNull(4) ? null : reader.GetString(4),
+                DeviceId: reader.IsDBNull(5) ? string.Empty : reader.GetString(5),
+                DeviceName: reader.IsDBNull(6) ? string.Empty : reader.GetString(6),
+                ArchivedAt: reader.IsDBNull(7) ? null : ParseIso(reader.GetString(7)),
+                Width: reader.IsDBNull(8) ? null : reader.GetInt32(8),
+                Height: reader.IsDBNull(9) ? null : reader.GetInt32(9),
+                DHash: reader.IsDBNull(10) ? null : reader.GetString(10)));
+        }
+        return list;
+    }
+
+    /// <summary>Reads the persisted summary of the last near-duplicate scan, if any.</summary>
+    public NearDuplicateScanSummary? GetLastNearDuplicateSummary()
+    {
+        if (!TableExists("settings")) return null;
+        using var cmd = CreateCommand("SELECT value FROM settings WHERE key = 'near_duplicate_last_scan';");
+        if (cmd.ExecuteScalar() is not string json || string.IsNullOrWhiteSpace(json)) return null;
+        try
+        {
+            return System.Text.Json.JsonSerializer.Deserialize<NearDuplicateScanSummary>(json);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Persists the summary of the most recent near-duplicate scan in archive settings.</summary>
+    public void SaveLastNearDuplicateSummary(NearDuplicateScanSummary summary)
+    {
+        ArgumentNullException.ThrowIfNull(summary);
+        string json = System.Text.Json.JsonSerializer.Serialize(summary);
+        using var cmd = CreateCommand(
+            """
+            INSERT INTO settings (key, value) VALUES ('near_duplicate_last_scan', $value)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value;
+            """);
+        cmd.Parameters.AddWithValue("$value", json);
+        cmd.ExecuteNonQuery();
     }
 
     /// <summary>Updates source attributes after deciding that a file needs copying.</summary>
@@ -212,6 +319,8 @@ public sealed partial class TransferJournal
         EnsureColumnExists("files", "media_id", "TEXT");
         EnsureColumnExists("files", "replica_state", "TEXT NOT NULL DEFAULT 'Available'");
         EnsureColumnExists("files", "replica_root", "TEXT");
+        EnsureColumnExists("files", "verified_size", "INTEGER");
+        EnsureColumnExists("files", "verified_mtime_ticks", "INTEGER");
         EnsureColumnExists("source_exclusions", "source_mtime", "TEXT");
         Execute("CREATE INDEX IF NOT EXISTS ix_files_dest_path ON files(dest_path);");
         Execute("""

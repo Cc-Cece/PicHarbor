@@ -3,8 +3,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:PicHarbor.Gui.Controls"
         Title="{DynamicResource PairTitle}"
-        Width="600" Height="470"
-        MinWidth="500" MinHeight="380"
+        Width="600" Height="540"
+        MinWidth="500" MinHeight="440"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False"
         WindowStyle="None"
@@ -64,31 +64,57 @@
                     </Grid>
                 </Border>
 
-                <!-- 2. 概要：目标设备 + 使用标识 -->
+                <!-- 2. 概要：设备型号 + 手机号输入（派生 6 位新设备码） -->
                 <Border Grid.Row="1" Background="#F8FAFC"
                         BorderBrush="{DynamicResource ColorBrush6}" BorderThickness="0,0,0,1"
                         Padding="20,12">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
+                    <StackPanel>
+                        <TextBlock x:Name="LegacyPromptText" FontSize="12" Foreground="#B45309" TextWrapping="Wrap"
+                                   Margin="0,0,0,8" Visibility="Collapsed" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
 
-                        <TextBlock Text="{DynamicResource PairTargetDevice}" FontSize="12"
-                                   Foreground="{DynamicResource ColorBrushGray2}" Margin="0,0,12,4" />
-                        <TextBlock Grid.Column="1" x:Name="TargetDeviceText" FontSize="13" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource ColorBrush1}" TextTrimming="CharacterEllipsis" Margin="0,0,0,4" />
+                            <TextBlock Text="{DynamicResource PairModelLabel}" FontSize="12"
+                                       Foreground="{DynamicResource ColorBrushGray2}" VerticalAlignment="Center" Margin="0,0,12,6" />
+                            <TextBox Grid.Column="1" x:Name="ModelBox" Height="28" VerticalContentAlignment="Center"
+                                     Padding="8,0" FontFamily="Consolas" FontSize="12.5" Margin="0,0,0,6"
+                                     BorderBrush="{DynamicResource ColorBrush6}" TextChanged="Inputs_TextChanged" />
 
-                        <TextBlock Grid.Row="1" Text="{DynamicResource PairUseIdentity}" FontSize="12"
-                                   Foreground="{DynamicResource ColorBrushGray2}" Margin="0,0,12,0" />
-                        <TextBlock Grid.Row="1" Grid.Column="1" x:Name="TargetIdentityText" FontSize="13"
-                                   FontFamily="Consolas" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource ColorBrush2}" TextTrimming="CharacterEllipsis" />
-                    </Grid>
+                            <TextBlock Grid.Row="1" x:Name="PhoneLabel" Text="{DynamicResource PairPhoneLabel}" FontSize="12"
+                                       Foreground="{DynamicResource ColorBrushGray2}" VerticalAlignment="Center" Margin="0,0,12,6" />
+                            <TextBox Grid.Row="1" Grid.Column="1" x:Name="PhoneBox" Height="28" VerticalContentAlignment="Center"
+                                     Padding="8,0" FontFamily="Consolas" FontSize="12.5" Margin="0,0,0,6"
+                                     BorderBrush="{DynamicResource ColorBrush6}"
+                                     ToolTip="{DynamicResource PairPhonePlaceholder}" TextChanged="Inputs_TextChanged" />
+
+                            <TextBlock Grid.Row="2" Text="{DynamicResource PairUseIdentity}" FontSize="12"
+                                       Foreground="{DynamicResource ColorBrushGray2}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                            <TextBlock Grid.Row="2" Grid.Column="1" x:Name="TargetIdentityText" FontSize="13"
+                                       FontFamily="Consolas" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource ColorBrush2}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                        </Grid>
+
+                        <TextBlock x:Name="PhoneHintText" Text="{DynamicResource PairPhoneHint}" FontSize="11"
+                                   Foreground="{DynamicResource ColorBrushGray2}" TextWrapping="Wrap" Margin="0,6,0,0" />
+
+                        <Border x:Name="SameModelWarnPanel" Background="#FEF2F2" BorderBrush="#FCA5A5" BorderThickness="1"
+                                CornerRadius="5" Padding="10,8" Margin="0,8,0,0" Visibility="Collapsed">
+                            <StackPanel>
+                                <TextBlock x:Name="SameModelWarnText" Text="{DynamicResource PairSameModelWarning}"
+                                           FontSize="12" Foreground="#B91C1C" TextWrapping="Wrap" />
+                                <CheckBox x:Name="ConfirmSameModelCheck" Content="{DynamicResource PairSameModelConfirm}"
+                                          FontSize="12" Margin="0,6,0,0" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
                 </Border>
 
                 <!-- 3. 步骤列表 -->
@@ -127,9 +153,12 @@
                                    TextTrimming="CharacterEllipsis" Margin="0,0,12,0" />
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                             <controls:PclButton x:Name="CloseButton" Content="{DynamicResource CloseBtn}"
-                                                Width="88" Height="30" Click="CloseButton_Click" />
-                            <controls:PclButton x:Name="StartButton" Content="{DynamicResource PairStart}"
-                                                Width="110" Height="30" Margin="8,0,0,0"
+                                                Width="80" Height="30" Click="CloseButton_Click" />
+                            <controls:PclButton x:Name="UseTempButton" Content="{DynamicResource BtnUseTempTransfer}"
+                                                Height="30" Padding="10,0" Margin="8,0,0,0"
+                                                Click="UseTempButton_Click" Visibility="Collapsed" />
+                            <controls:PclButton x:Name="StartButton" Content="{DynamicResource PairBindAndWrite}"
+                                                Height="30" Padding="12,0" Margin="8,0,0,0"
                                                 ButtonType="Hero" Click="StartButton_Click" />
                         </StackPanel>
                     </Grid>

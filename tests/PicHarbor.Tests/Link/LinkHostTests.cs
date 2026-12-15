@@ -203,9 +203,9 @@ public sealed class LivePhotoGrouperTests
     {
         var files = new[]
         {
-            new GooglePhotosPreparedFile(@"D:\a\IMG_1.HEIC", 10, 0, null),
-            new GooglePhotosPreparedFile(@"D:\a\IMG_1.MOV", 20, 0, null),
-            new GooglePhotosPreparedFile(@"D:\a\IMG_2.JPG", 5, 0, null),
+            new GooglePhotosPreparedFile(Path.Combine("a", "IMG_1.HEIC"), 10, 0, null),
+            new GooglePhotosPreparedFile(Path.Combine("a", "IMG_1.MOV"), 20, 0, null),
+            new GooglePhotosPreparedFile(Path.Combine("a", "IMG_2.JPG"), 5, 0, null),
         };
         var (ordinary, pairs) = LivePhotoGrouper.Separate(files);
         pairs.Count.ShouldBe(1);

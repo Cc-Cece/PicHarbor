@@ -94,7 +94,7 @@ public static class AndroidSyncEngine
         }
 
         var manifestFiles = fullManifest.Where(config.IsEntryIncluded).ToList();
-        var exportPaths=PicHarbor.Core.Storage.MediaExportPaths.Build(manifestFiles,m=>m.DestPath);
+        var exportPaths = PicHarbor.Core.Storage.MediaExportPaths.Build(manifestFiles, m => m.DestPath);
         HashSet<string> syncedSet = journal.GetAndroidSyncedDestPaths(deviceId);
 
         string normalizedDir = config.RemoteTargetDir.Replace('\\', '/').TrimEnd('/');
@@ -113,10 +113,10 @@ public static class AndroidSyncEngine
         {
             if (pauseGate is not null) await pauseGate.WaitAsync(cancellationToken, ftp.KeepAliveAsync).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            if (!PicHarbor.Core.Storage.MediaFileGuard.TryVerify(file,pcDestinationRoot,out string localPath,cancellationToken))
+            if (!PicHarbor.Core.Storage.MediaFileGuard.TryVerify(file, pcDestinationRoot, out string localPath, cancellationToken))
             {
-                failed++;progressModel.StartFile(file.DestPath,file.SizeBytes);progressModel.CompleteFile(CopyStatus.Failed);
-                onLog?.Invoke($"[ANDROID WARNING] Source unavailable or changed: {file.DestPath}");continue;
+                failed++; progressModel.StartFile(file.DestPath, file.SizeBytes); progressModel.CompleteFile(CopyStatus.Failed);
+                onLog?.Invoke($"[ANDROID WARNING] Source unavailable or changed: {file.DestPath}"); continue;
             }
             string remoteFilePath = $"{normalizedDir}/{exportPaths[file.SelectionKey]}";
 

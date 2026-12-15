@@ -2,10 +2,9 @@
 import Layout from '~/layouts/Layout.astro';
 import Header from '~/components/widgets/Header.astro';
 import Hero from '~/components/widgets/Hero.astro';
+import BackupPaths from '~/components/widgets/BackupPaths.astro';
 import Features from '~/components/widgets/Features.astro';
-import Steps from '~/components/widgets/Steps.astro';
-import Showcase from '~/components/widgets/Showcase.astro';
-import Security from '~/components/widgets/Security.astro';
+import Platforms from '~/components/widgets/Platforms.astro';
 import DownloadHub from '~/components/widgets/DownloadHub.astro';
 import FAQs from '~/components/widgets/FAQs.astro';
 import CallToAction from '~/components/widgets/CallToAction.astro';
@@ -24,10 +23,9 @@ const t = TRANSLATIONS[lang];
   <Header t={t} />
   <main>
     <Hero t={t} />
+    <BackupPaths t={t} />
     <Features t={t} />
-    <Steps t={t} />
-    <Showcase t={t} />
-    <Security t={t} />
+    <Platforms t={t} />
     <DownloadHub t={t} />
     <FAQs t={t} />
     <CallToAction t={t} />

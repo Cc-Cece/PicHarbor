@@ -9,6 +9,7 @@ namespace PicHarbor.Tests;
 public sealed class BundledPythonCollection;
 
 [Collection("bundled-python")]
+[Trait("Platform", "Windows")]
 public sealed class RemoteRuntimeTests
 {
     [Fact]

@@ -1,126 +1,71 @@
 using System.Collections.ObjectModel;
-using System.IO;
-using System.Windows.Threading;
-using PicHarbor.Core.Journal;
+using PicHarbor.AppServices.Scope;
+using PicHarbor.Gui.Services;
 using PicHarbor.Gui.ViewModels;
 
 namespace PicHarbor.Gui.Util;
 
 /// <summary>
-/// Debounced persistence of the subfolder-tree checked selection into the journal table
-/// <c>scope_subfolder_selections</c>. One instance per scope-bearing VM.
-/// Semantics: a change schedules a debounced overwrite-write (300 ms); rebuilding the tree
-/// flushes the previous tree against the archive it was loaded from, then restores the stored
-/// selection (no stored rows = first run, keep all-checked default; a stored empty selection
-/// is persisted as a sentinel row meaning "filter intentionally disabled").
+/// Thin WPF adapter over <see cref="DebouncedScopeSelectionCoordinator"/> (platform-neutral 300 ms debounce;
+/// no WPF <c>DispatcherTimer</c>). Shared by iPhone Restore, Android Sync, and Google Photos Upload.
 /// </summary>
-public sealed class ScopeSelectionPersistence
+public sealed class ScopeSelectionPersistence : IDisposable
 {
     /// <summary>Stored row that represents an intentionally empty selection (subfolder filter off).</summary>
-    public const string NoneSentinel = "__PicHarborSelectionNone__";
+    public const string NoneSentinel = SubfolderTreeService.NoneSentinel;
 
-    private readonly Func<string?> archivePathProvider;
-    private readonly Func<string> scopeKindProvider;
-    private readonly Func<string> deviceKeyProvider;
-    private readonly Func<ObservableCollection<SubfolderNodeViewModel>> treeProvider;
-    private readonly DispatcherTimer saveTimer;
-    private string? loadedArchivePath;
-    private bool hasLiveTree;
+    private readonly DebouncedScopeSelectionCoordinator coordinator;
 
-    /// <summary>Creates the persistence helper bound to the VM's archive path, scope kind, device key and tree.</summary>
     public ScopeSelectionPersistence(
         Func<string?> archivePathProvider,
         Func<string> scopeKindProvider,
         Func<string> deviceKeyProvider,
         Func<ObservableCollection<SubfolderNodeViewModel>> treeProvider)
     {
-        this.archivePathProvider = archivePathProvider;
-        this.scopeKindProvider = scopeKindProvider;
-        this.deviceKeyProvider = deviceKeyProvider;
-        this.treeProvider = treeProvider;
-        saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
-        saveTimer.Tick += (_, _) =>
-        {
-            saveTimer.Stop();
-            Flush();
-        };
-    }
-
-    /// <summary>Schedules a debounced save; safe to call from every checkbox toggle.</summary>
-    public void ScheduleSave()
-    {
-        saveTimer.Stop();
-        saveTimer.Start();
-    }
-
-    /// <summary>Marks the currently tracked tree as dead (before clearing it); later flushes become no-ops.</summary>
-    public void Invalidate()
-    {
-        saveTimer.Stop();
-        loadedArchivePath = null;
-        hasLiveTree = false;
+        _ = archivePathProvider;
+        coordinator = new DebouncedScopeSelectionCoordinator(
+            scopeKindProvider,
+            deviceKeyProvider,
+            () => SubfolderTreeBuilder.CollectSelected(treeProvider()),
+            TimeProvider.System,
+            WpfUiDispatcher.Instance);
     }
 
     /// <summary>
-    /// Writes the current tree selection to the journal the tree was loaded from (a no-op when the
-    /// tree is not live, e.g. after the archive path became invalid or the tree was cleared).
+    /// Flushes previous selections, loads and restores the subfolder tree for <paramref name="archivePath"/>,
+    /// populates <paramref name="target"/>, and wires each root's check-changed callback.
     /// </summary>
-    public void Flush()
+    public void ReloadTree(
+        string archivePath,
+        ObservableCollection<SubfolderNodeViewModel> target,
+        Action onCheckedChanged)
     {
-        saveTimer.Stop();
-        string? path = loadedArchivePath;
-        if (!hasLiveTree || string.IsNullOrWhiteSpace(path) || !Directory.Exists(path))
-        {
-            return;
-        }
-
+        target.Clear();
         try
         {
-            using var journal = TransferJournal.Open(path);
-            var selected = SubfolderTreeBuilder.CollectSelected(treeProvider());
-            if (selected.Count == 0)
+            List<SubfolderTreeNode> nodes = coordinator.ReloadForArchive(archivePath);
+            ObservableCollection<SubfolderNodeViewModel> vms = SubfolderTreeBuilder.MapToViewModels(nodes);
+            foreach (SubfolderNodeViewModel root in vms)
             {
-                selected.Add(NoneSentinel);
-            }
-
-            journal.SetScopeSubfolderSelections(scopeKindProvider(), deviceKeyProvider(), selected);
-        }
-        catch
-        {
-            // Persistence is best-effort; a failed write must never break the UI flow.
-        }
-    }
-
-    /// <summary>
-    /// Restores the stored selection into a freshly built tree and records the owning archive path.
-    /// Call after <see cref="SubfolderTreeBuilder.Build"/> and before wiring node callbacks.
-    /// </summary>
-    public void RestoreInto(string archivePath, ObservableCollection<SubfolderNodeViewModel> tree)
-    {
-        loadedArchivePath = archivePath;
-        hasLiveTree = tree.Count > 0;
-        if (!hasLiveTree)
-        {
-            return;
-        }
-
-        try
-        {
-            using var journal = TransferJournal.OpenReadOnly(archivePath);
-            var stored = journal.GetScopeSubfolderSelections(scopeKindProvider(), deviceKeyProvider());
-            if (stored.Count == 0)
-            {
-                return; // First run for this device: keep the all-checked default.
-            }
-
-            foreach (var root in tree)
-            {
-                root.RestoreFromStored(stored);
+                root.OnCheckedChanged = () =>
+                {
+                    onCheckedChanged();
+                    ScheduleSave();
+                };
+                target.Add(root);
             }
         }
         catch
         {
-            // Restore is best-effort; the all-checked default remains on failure.
+            coordinator.Invalidate();
         }
     }
+
+    public void ScheduleSave() => coordinator.ScheduleSave();
+
+    public void Invalidate() => coordinator.Invalidate();
+
+    public void Flush() => coordinator.Flush();
+
+    public void Dispose() => coordinator.Dispose();
 }

@@ -17,6 +17,27 @@ public static class LinkProtocol
     /// <summary>UDP port used by the announcement.</summary>
     public const int BeaconPort = 47877;
 
+    /// <summary>DNS-SD service type advertised over mDNS/Bonjour.</summary>
+    public const string MdnsServiceType = "_picharbor._tcp";
+
+    /// <summary>mDNS local domain suffix.</summary>
+    public const string MdnsDomain = "local";
+
+    /// <summary>IPv4 multicast address for mDNS (RFC 6762).</summary>
+    public const string MdnsMulticastAddress = "224.0.0.251";
+
+    /// <summary>UDP port for mDNS (RFC 6762).</summary>
+    public const int MdnsPort = 5353;
+
+    /// <summary>TXT record key for the full 64-character lowercase hex SHA-256 certificate fingerprint.</summary>
+    public const string MdnsTxtKeyFingerprint = "fp";
+
+    /// <summary>TXT record key for the computer display name.</summary>
+    public const string MdnsTxtKeyName = "name";
+
+    /// <summary>TXT record key for the LiveLink protocol version.</summary>
+    public const string MdnsTxtKeyVersion = "v";
+
     /// <summary>Builds the HMAC input that binds a pairing code to this computer's certificate.</summary>
     public static string PairMessage(string deviceId, string nonce, string fingerprint) =>
         $"picharbor-link-v1\npair\n{deviceId}\n{nonce}\n{fingerprint}";

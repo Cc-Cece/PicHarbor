@@ -1978,7 +1978,7 @@ public partial class PclGalleryWebControl : UserControl
             return false;
         }
 
-        for (DependencyObject? node = source; node != null; node = VisualTreeHelper.GetParent(node))
+        for (DependencyObject? node = source; node != null; node = Util.VisualTreeWalk.GetParent(node))
         {
             if (ReferenceEquals(node, NativePlayer))
             {
@@ -2565,7 +2565,7 @@ public partial class PclGalleryWebControl : UserControl
                 return true;
             }
 
-            source = VisualTreeHelper.GetParent(source);
+            source = Util.VisualTreeWalk.GetParent(source);
         }
 
         return false;

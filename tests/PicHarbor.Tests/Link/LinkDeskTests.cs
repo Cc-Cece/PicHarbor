@@ -84,4 +84,50 @@ public sealed class LinkDeskTests
         var ordered = LinkDesk.OrderAddresses(["10.0.0.4", "192.168.1.20", "172.16.0.2"], "192.168.1.40");
         ordered[0].ShouldBe("192.168.1.20");
     }
+
+    [Fact]
+    public void Unbound_ios_falls_back_to_temporary_channel_and_allows_offer()
+    {
+        var desk = new LinkDesk();
+        LinkHelloResult hello = desk.Hello("ios-key", "Yuto iPhone", "ios", null, LinkIdentityState.Missing, true, false, Now, model: "iPhone16,2");
+        hello.ArchiveId.ShouldBeNull();
+        hello.Deliver.ShouldBeNull();
+        hello.IsTemporary.ShouldBeTrue();
+        hello.TemporaryArchiveId.ShouldStartWith("temp:ios:");
+
+        LinkOffer? offer = desk.CreateOffer("ios-key", "phone-to-computer", "all", 5, Now);
+        offer.ShouldNotBeNull();
+        offer.IsTemporary.ShouldBeTrue();
+        offer.ArchiveId.ShouldBe(hello.TemporaryArchiveId);
+        desk.EffectiveArchiveId("ios-key").ShouldBe(hello.TemporaryArchiveId);
+    }
+
+    [Fact]
+    public void Android_deterministic_code_migrates_legacy_internal_id_without_conflict()
+    {
+        var desk = new LinkDesk();
+        LinkHelloResult initial = desk.Hello("and-key", "Pixel 9", "android", null, LinkIdentityState.Missing, true, false, Now, model: "Pixel 9");
+        initial.ArchiveId.ShouldNotBeNull();
+        initial.ArchiveId.ShouldStartWith("android:PH-");
+
+        LinkHelloResult upgraded = desk.Hello("and-key", "Pixel 9", "android", "K7M3P9", LinkIdentityState.Ok, true, false, Now.AddSeconds(2), model: "Pixel 9");
+        upgraded.Conflict.ShouldBeFalse();
+        upgraded.IsTemporary.ShouldBeFalse();
+        upgraded.ArchiveId.ShouldBe("android:K7M3P9");
+        upgraded.MigratedFromArchiveId.ShouldBe(initial.ArchiveId);
+    }
+
+    [Fact]
+    public void Ios_deterministic_code_promotes_from_temporary_channel()
+    {
+        var desk = new LinkDesk();
+        LinkHelloResult temp = desk.Hello("ios-key", "Yuto iPhone", "ios", null, LinkIdentityState.Missing, true, false, Now, model: "iPhone16,2");
+        temp.IsTemporary.ShouldBeTrue();
+
+        LinkHelloResult bound = desk.Hello("ios-key", "Yuto iPhone", "ios", "Q8W4R2", LinkIdentityState.Ok, true, false, Now.AddSeconds(2), model: "iPhone16,2");
+        bound.Conflict.ShouldBeFalse();
+        bound.IsTemporary.ShouldBeFalse();
+        bound.ArchiveId.ShouldBe("Q8W4R2");
+        bound.MigratedFromArchiveId.ShouldBe(temp.TemporaryArchiveId);
+    }
 }

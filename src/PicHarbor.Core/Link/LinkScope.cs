@@ -55,4 +55,54 @@ public sealed record LinkCatalogRequest(long Revision, string Scope);
 /// <summary>Phone-computed inventory and preview; byte totals omit unknown sizes.</summary>
 public sealed record LinkCatalogReport(long Revision, string TimeZone, LinkAlbum[] Albums, int Count, long Bytes, int UnknownSize, int UnknownDate, string? Error = null);
 /// <summary>A remembered pairing with its current presence and advertised capabilities.</summary>
-public sealed record LinkKnownPeer(string PairingId, string Name, string Platform, string? ArchiveId, bool Online, bool Ready, bool ScopeV2);
+public sealed record LinkKnownPeer(
+    string PairingId,
+    string Name,
+    string Platform,
+    string? ArchiveId,
+    bool Online,
+    bool Ready,
+    bool ScopeV2,
+    bool IsTemporary = false,
+    string? DeviceCode = null);
+
+/// <summary>Lifecycle state of a wireless transfer session across reconnects.</summary>
+public enum LinkTransferState
+{
+    /// <summary>Initial active transfer run.</summary>
+    Running,
+    /// <summary>Connection lost or host restarted before phone reported finish; resumable without losing counts.</summary>
+    Interrupted,
+    /// <summary>Resumed transfer after an interruption; counts continue from the same session.</summary>
+    Resuming,
+    /// <summary>Phone reported finish with success.</summary>
+    Completed,
+    /// <summary>Stopped/cancelled from the computer side.</summary>
+    Stopped,
+    /// <summary>Phone reported finish with failure.</summary>
+    Failed,
+}
+
+/// <summary>Live transfer state snapshot emitted by <see cref="LinkHost"/> for Task Center / Task Dock integration.</summary>
+public sealed record LinkTransferSnapshot(
+    string TransferId,
+    string PairingId,
+    string PeerName,
+    string Platform,
+    string Direction,
+    bool IsTemporary,
+    bool IsRunning,
+    bool IsCompleted,
+    bool IsFailed,
+    int PlannedCount,
+    int CopiedCount,
+    int SkippedCount,
+    int FailedCount,
+    long TotalBytes,
+    long BytesTransferred,
+    double SpeedBytesPerSecond,
+    string? CurrentItem,
+    string? ErrorMessage,
+    DateTimeOffset StartedAt,
+    DateTimeOffset? FinishedAt,
+    LinkTransferState State = LinkTransferState.Running);

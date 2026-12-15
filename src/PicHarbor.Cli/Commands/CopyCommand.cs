@@ -164,17 +164,18 @@ internal static class CopyCommand
         DeviceInfo? device = client.Device;
         Console.WriteLine($"Connected: {DescribeDevice(device)}");
 
-        Console.WriteLine("Scanning /DCIM/ …");
+        Console.WriteLine("Scanning /DCIM/ and /PhotoData/CPLAssets/ …");
         var enumerator = new DcimEnumerator(client);
-        var files = new List<RemoteFile>();
-        long totalBytes = 0;
-        await foreach (RemoteFile file in enumerator.EnumerateAsync(cancellationToken: cancellationToken).ConfigureAwait(false))
-        {
-            files.Add(file);
-            totalBytes += file.Size;
-        }
+        UsbMediaScanResult scanResult = await enumerator.EnumerateMediaRootsAsync(includeCplAssets: true, cancellationToken: cancellationToken).ConfigureAwait(false);
+        var files = scanResult.Files.ToList();
+        long totalBytes = files.Sum(f => f.Size);
 
         Console.WriteLine($"Found {files.Count:N0} files ({ByteSize.Humanize(totalBytes)}).");
+        Console.WriteLine($"Scan summary: {scanResult.Diagnostics.FormatSummary()}");
+        if (scanResult.Diagnostics.FormatGuidance() is { } guidance)
+        {
+            Console.WriteLine(guidance);
+        }
 
         var organizer = new DateFolderOrganizer();
         if (dryRun)
@@ -302,6 +303,11 @@ internal static class CopyCommand
         if (stallMessage is not null)
         {
             WriteError(stallMessage);
+        }
+
+        if (copier.SuspectedOptimizedCount > 0)
+        {
+            Console.WriteLine($"Note: {copier.SuspectedOptimizedCount:N0} small (<500 KB) CPLAssets JPEGs were copied and may be iCloud Optimize Storage thumbnails.");
         }
 
         bool stalled = stallMessage is not null;

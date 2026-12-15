@@ -91,14 +91,6 @@ public class PclScrollViewer : ScrollViewer
         }
     }
 
-    private static T? FindParent<T>(DependencyObject child) where T : DependencyObject
-    {
-        DependencyObject parent = child;
-        while (parent != null)
-        {
-            if (parent is T typed) return typed;
-            parent = System.Windows.Media.VisualTreeHelper.GetParent(parent);
-        }
-        return null;
-    }
+    private static T? FindParent<T>(DependencyObject child) where T : DependencyObject =>
+        PicHarbor.Gui.Util.VisualTreeWalk.FindParent<T>(child, includeSelf: true);
 }

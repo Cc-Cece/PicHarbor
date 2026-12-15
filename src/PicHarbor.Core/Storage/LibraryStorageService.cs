@@ -271,8 +271,13 @@ public static class LibraryStorageService
         }
     }
 
+    private static readonly char[] PortableForbiddenFileNameChars =
+    [
+        '<', '>', ':', '"', '/', '\\', '|', '?', '*',
+    ];
+
     /// <summary>
-    /// Sanitizes a device name for safe usage as a subdirectory name on Windows.
+    /// Sanitizes a device name for safe usage as a subdirectory name across Windows, macOS, and Linux.
     /// Replaces or strips invalid filesystem characters (&lt;, &gt;, :, ", /, \, |, ?, *).
     /// </summary>
     public static string SanitizeDeviceFolderName(string? rawName, string fallback = "DefaultDevice")
@@ -284,6 +289,7 @@ public static class LibraryStorageService
 
         char[] invalidChars = Path.GetInvalidFileNameChars()
             .Concat(Path.GetInvalidPathChars())
+            .Concat(PortableForbiddenFileNameChars)
             .Distinct()
             .ToArray();
 

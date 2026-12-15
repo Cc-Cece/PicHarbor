@@ -1,0 +1,67 @@
+---
+interface Props {
+  desktopSrc: string;
+  mobileSrc: string;
+  desktopAlt: string;
+  mobileAlt: string;
+  phonePosition?: 'right' | 'left';
+  eager?: boolean;
+  size?: 'hero' | 'feature';
+}
+
+const {
+  desktopSrc,
+  mobileSrc,
+  desktopAlt,
+  mobileAlt,
+  phonePosition = 'right',
+  eager = false,
+  size = 'feature',
+} = Astro.props;
+
+const isLeft = phonePosition === 'left';
+const loading = 'eager';
+---
+
+<div class:list={['relative select-none', size === 'hero' ? 'pb-5 sm:pb-8' : 'pb-4 sm:pb-6']}>
+  <!-- Desktop screenshot frame -->
+  <div
+    class:list={[
+      'w-[91%] sm:w-[88%] rounded-xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/80 p-1.5 sm:p-2.5 shadow-xl shadow-slate-900/8 dark:shadow-black/45',
+      isLeft ? 'ml-auto' : 'mr-auto',
+    ]}
+  >
+    <img
+      src={desktopSrc}
+      alt={desktopAlt}
+      width="1765"
+      height="1192"
+      loading={loading}
+      decoding={eager ? 'sync' : 'async'}
+      class="block w-full h-auto rounded-lg sm:rounded-xl border border-slate-200/80 dark:border-slate-800/90"
+    />
+  </div>
+
+  <!-- Overlapping mobile phone frame -->
+  <div
+    class:list={[
+      'absolute bottom-0 z-10',
+      size === 'hero' ? 'w-[24%] sm:w-[22%] max-w-[205px]' : 'w-[26%] sm:w-[25%] max-w-[165px]',
+      isLeft ? 'left-0' : 'right-0',
+    ]}
+  >
+    <div
+      class="rounded-[1.1rem] sm:rounded-[1.6rem] border-[3px] sm:border-[5px] border-slate-900 dark:border-slate-700 bg-slate-900 shadow-2xl shadow-slate-950/30 dark:shadow-black/70 ring-1 ring-black/15 dark:ring-white/10 overflow-hidden"
+    >
+      <img
+        src={mobileSrc}
+        alt={mobileAlt}
+        width="1206"
+        height="2622"
+        loading={loading}
+        decoding={eager ? 'sync' : 'async'}
+        class="block w-full h-auto"
+      />
+    </div>
+  </div>
+</div>

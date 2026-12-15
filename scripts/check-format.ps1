@@ -14,9 +14,9 @@ if ($BaseSha) {
             Write-Output 'No C# changes in this PR; full build and tests remain required.'
             exit 0
         }
-        & dotnet format --verify-no-changes --no-restore --include @sources
+        & dotnet format PicHarbor.sln --verify-no-changes --no-restore --include @sources
         exit $LASTEXITCODE
     }
 }
-& dotnet format --verify-no-changes --no-restore
+& dotnet format PicHarbor.sln --verify-no-changes --no-restore
 exit $LASTEXITCODE

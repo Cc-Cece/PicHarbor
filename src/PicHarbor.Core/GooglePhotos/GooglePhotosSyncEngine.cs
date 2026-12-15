@@ -7,6 +7,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using PicHarbor.Core.Journal;
+using PicHarbor.Core.Platform;
 using PicHarbor.Core.Scope;
 using PicHarbor.Core.Search;
 using PicHarbor.Core.Util;
@@ -116,69 +117,11 @@ public static class GooglePhotosSyncEngine
     public static string PythonDirectory => Path.Combine(RuntimeDirectory, "python");
 
     /// <summary>
-    /// Extracts the embedded CPython runtime when its hash changes and returns python.exe.
-    /// The interpreter is isolated by its ._pth file and is never resolved from PATH.
+    /// Extracts or locates the private CPython runtime via <see cref="PlatformServices.PythonRuntime"/>.
+    /// On Windows, the embedded interpreter is isolated by its ._pth file and is never resolved from PATH.
     /// </summary>
-    public static string LocatePythonExecutable()
-    {
-        byte[] bundleBytes = ReadEmbeddedBytes("python_runtime.zip")
-            ?? throw new FileNotFoundException("未找到内置 Python 运行时。请重新安装 PicHarbor。", "python_runtime.zip");
-
-        string versionMarker = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bundleBytes));
-        string pythonDir = PythonDirectory;
-        string pythonExe = Path.Combine(pythonDir, "python.exe");
-        string markerFile = Path.Combine(pythonDir, "python_runtime_version.txt");
-        if (File.Exists(pythonExe)
-            && File.Exists(markerFile)
-            && string.Equals(File.ReadAllText(markerFile).Trim(), versionMarker, StringComparison.OrdinalIgnoreCase))
-        {
-            return pythonExe;
-        }
-
-        string staging = pythonDir + ".new";
-        try
-        {
-            if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true);
-            Directory.CreateDirectory(staging);
-            ExtractZip(bundleBytes, staging);
-            File.WriteAllText(Path.Combine(staging, "python_runtime_version.txt"), versionMarker, Utf8NoBom);
-
-            if (Directory.Exists(pythonDir))
-            {
-                string backup = pythonDir + ".old";
-                if (Directory.Exists(backup)) Directory.Delete(backup, recursive: true);
-                Directory.Move(pythonDir, backup);
-                try
-                {
-                    Directory.Move(staging, pythonDir);
-                    Directory.Delete(backup, recursive: true);
-                }
-                catch
-                {
-                    if (!Directory.Exists(pythonDir) && Directory.Exists(backup))
-                    {
-                        Directory.Move(backup, pythonDir);
-                    }
-                    throw;
-                }
-            }
-            else
-            {
-                Directory.Move(staging, pythonDir);
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            throw new InvalidOperationException("内置 Python 正在使用，请结束正在进行的 Google 相册任务后重试。", ex);
-        }
-
-        if (!File.Exists(pythonExe))
-        {
-            throw new FileNotFoundException("内置 Python 运行时解压失败。", pythonExe);
-        }
-
-        return pythonExe;
-    }
+    public static string LocatePythonExecutable() =>
+        PlatformServices.PythonRuntime.LocatePythonExecutable(PythonDirectory);
 
     private static ProcessStartInfo CreateGpmcProcess(string bridgePath, string tempConfigFile)
     {
@@ -222,40 +165,11 @@ public static class GooglePhotosSyncEngine
         }
     }
 
-    private static void ExtractZip(byte[] zipBytes, string destination)
+    private static string Redact(string text, GooglePhotosSyncConfig config)
     {
-        string root = Path.GetFullPath(destination);
-        Directory.CreateDirectory(root);
-        string rootPrefix = root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-            + Path.DirectorySeparatorChar;
-        using var archive = new ZipArchive(new MemoryStream(zipBytes), ZipArchiveMode.Read);
-        foreach (ZipArchiveEntry entry in archive.Entries)
-        {
-            string relative = entry.FullName.Replace('/', Path.DirectorySeparatorChar).Replace('\\', Path.DirectorySeparatorChar);
-            if (string.IsNullOrWhiteSpace(relative)) continue;
-            string target = Path.GetFullPath(Path.Combine(root, relative));
-            if (!target.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase)
-                && !string.Equals(target, root, StringComparison.OrdinalIgnoreCase))
-            {
-                throw new InvalidDataException("内置 Python 运行时包含非法路径。");
-            }
-
-            if (string.IsNullOrEmpty(entry.Name))
-            {
-                Directory.CreateDirectory(target);
-                continue;
-            }
-
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            entry.ExtractToFile(target, overwrite: true);
-        }
-    }
-
-    private static string Redact(string text,GooglePhotosSyncConfig config)
-    {
-        foreach(string secret in new[]{config.AuthData,config.OAuthTokenCookie,config.EffectiveAuthCredential})
-            if(!string.IsNullOrEmpty(secret)) text=text.Replace(secret,"[redacted]",StringComparison.Ordinal);
-        return System.Text.RegularExpressions.Regex.Replace(text,@"(?i)(Token|oauth_token|password|auth_data)\s*[=:]\s*[^\s&,}]+","$1=[redacted]");
+        foreach (string secret in new[] { config.AuthData, config.OAuthTokenCookie, config.EffectiveAuthCredential })
+            if (!string.IsNullOrEmpty(secret)) text = text.Replace(secret, "[redacted]", StringComparison.Ordinal);
+        return System.Text.RegularExpressions.Regex.Replace(text, @"(?i)(Token|oauth_token|password|auth_data)\s*[=:]\s*[^\s&,}]+", "$1=[redacted]");
     }
 
     private static JsonElement? ExtractJsonResult(string output)
@@ -464,11 +378,11 @@ public static class GooglePhotosSyncEngine
 
             using var process = new Process { StartInfo = psi };
             process.Start();
-            using var stopOnCancellation=cancellationToken.Register(() =>
+            using var stopOnCancellation = cancellationToken.Register(() =>
             {
-                try { if(!process.HasExited) process.Kill(entireProcessTree:true); }
-                catch(InvalidOperationException) { }
-                catch(System.ComponentModel.Win32Exception) { }
+                try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
+                catch (InvalidOperationException) { }
+                catch (System.ComponentModel.Win32Exception) { }
             });
 
             var stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
@@ -497,7 +411,7 @@ public static class GooglePhotosSyncEngine
 
             string combinedError = !string.IsNullOrWhiteSpace(stderr) ? stderr : stdout;
             if (string.IsNullOrWhiteSpace(combinedError)) combinedError = $"进程退出代码: {process.ExitCode}";
-            return new GooglePhotosAuthTestResult(false, null, Redact(combinedError,config));
+            return new GooglePhotosAuthTestResult(false, null, Redact(combinedError, config));
         }
         catch (Exception ex)
         {
@@ -643,13 +557,17 @@ public static class GooglePhotosSyncEngine
         bool dateFilterActive = dateStart is not null || dateEnd is not null;
         int undatedCount = 0;
 
-        int checkedFiles = 0;
+        HashSet<string> syncedPaths = config.ForceUpload
+            ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            : journal.GetGooglePhotosSyncedDestPaths();
         int nonMediaCount = 0;
+        int alreadySyncedSkipped = 0;
+        var candidates = new List<ManifestEntry>(fullManifest.Count);
+        ReportPreparation(0, null, force: true);
         foreach (var item in fullManifest)
         {
             cancellationToken.ThrowIfCancellationRequested();
             scannedFiles++;
-            ReportPreparation(checkedFiles, null, item.DestPath);
             if (baseIsManual && !manualSet.Contains(item.SelectionKey) && !manualSet.Contains(item.DestPath))
             {
                 continue;
@@ -684,21 +602,35 @@ public static class GooglePhotosSyncEngine
                 continue;
             }
 
-            // Verify as soon as a candidate passes the filters; do not build a second batch.
-            ReportPreparation(checkedFiles, null, item.DestPath);
+            if (!config.ForceUpload &&
+                (syncedPaths.Contains(item.SelectionKey) || syncedPaths.Contains(item.DestPath)))
+            {
+                alreadySyncedSkipped++;
+                continue;
+            }
+
+            candidates.Add(item);
+        }
+
+        int totalCandidates = candidates.Count;
+        int checkedFiles = 0;
+        foreach (var item in candidates)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            // Fast metadata verification: check replica availability, file existence, and size match
+            // without reading entire files from disk for SHA-256 during pre-check.
             bool verified = false;
             try
             {
-                string path = PicHarbor.Core.Storage.ArchivePathResolver.Resolve(item.ArchiveRoot ?? pcDestinationRoot, item.DestPath);
-                var before = new FileInfo(path);
-                long size = before.Length;
-                DateTime modified = before.LastWriteTimeUtc;
-                if (PicHarbor.Core.Storage.MediaFileGuard.TryVerify(item, pcDestinationRoot, out string fullPath, cancellationToken))
+                if (item.Availability == PicHarbor.Core.Storage.ReplicaState.Available)
                 {
-                    before.Refresh();
-                    if (before.Exists && before.Length == size && before.LastWriteTimeUtc == modified)
+                    string path = PicHarbor.Core.Storage.ArchivePathResolver.Resolve(item.ArchiveRoot ?? pcDestinationRoot, item.DestPath);
+                    var before = new FileInfo(path);
+                    if (before.Exists && before.Length == item.SizeBytes)
                     {
-                        preparedFiles.Add(new(Path.GetFullPath(fullPath), size,
+                        long size = before.Length;
+                        DateTime modified = before.LastWriteTimeUtc;
+                        preparedFiles.Add(new(Path.GetFullPath(path), size,
                             new DateTimeOffset(modified).ToUnixTimeMilliseconds(), item.MediaId)
                         { SelectionKey = item.SelectionKey });
                         verified = true;
@@ -711,7 +643,12 @@ public static class GooglePhotosSyncEngine
                 onLog?.Invoke($"[Google Photos] Selected photo unavailable or changed: {item.DestPath}");
             }
             checkedFiles++;
-            ReportPreparation(checkedFiles, null, item.DestPath);
+            ReportPreparation(checkedFiles, totalCandidates, item.DestPath);
+        }
+
+        if (alreadySyncedSkipped > 0)
+        {
+            onLog?.Invoke($"[Google Photos] 已跳过 {alreadySyncedSkipped:N0} 个本地已记录上传成功的照片（如需强制重新核验请开启强制上传）。");
         }
 
         if (nonMediaCount > 0)
@@ -726,7 +663,7 @@ public static class GooglePhotosSyncEngine
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        ReportPreparation(checkedFiles, checkedFiles, force: true);
+        ReportPreparation(checkedFiles, totalCandidates, force: true);
 
         return new GooglePhotosUploadPlan(preparedFiles, null);
     }
@@ -809,7 +746,35 @@ public static class GooglePhotosSyncEngine
         long effectiveTotalBytes = config.SessionTotalBytes ?? totalBytes;
 
         string tempConfigFile = SecureTemporaryFile.CreatePath("gpmc_upload");
-        var (ordinaryFiles, livePairs) = LivePhotoGrouper.Separate(plan.Files);
+        List<GooglePhotosPreparedFile> ordinaryFiles;
+        List<LivePhotoPair> livePairs;
+        IReadOnlyList<LivePlanEntry> autoPairEntries = [];
+        IReadOnlyList<LivePlanWarning> liveWarnings = [];
+
+        if (config.LiveStrategy == GooglePhotosLiveStrategy.Automatic)
+        {
+            LivePhotoPlanResult autoPlan = LivePhotoPlanner.PlanAutomatic(plan.Files);
+            ordinaryFiles = autoPlan.DirectUploadFiles;
+            autoPairEntries = autoPlan.ApplePairs;
+            livePairs = autoPairEntries.Select(e => new LivePhotoPair(e.Primary, e.Companion!)).ToList();
+            liveWarnings = autoPlan.Warnings;
+            foreach (LivePlanWarning w in liveWarnings)
+            {
+                onLog?.Invoke($"[Google Photos] [{w.Code}] {Path.GetFileName(w.FilePath)}: {w.Detail}");
+                onItemProcessed?.Invoke(new GooglePhotosProgressEvent
+                {
+                    Phase = "warning",
+                    Filename = Path.GetFileName(w.FilePath),
+                    Path = w.FilePath,
+                    Error = w.Code,
+                });
+            }
+        }
+        else
+        {
+            (ordinaryFiles, livePairs) = LivePhotoGrouper.Separate(plan.Files);
+        }
+
         var uploadFiles = new List<GooglePhotosPreparedFile>(ordinaryFiles);
         var motionAliases = new Dictionary<string, (string Still, string Video)>(StringComparer.OrdinalIgnoreCase);
         string? motionDirectory = null;
@@ -837,6 +802,7 @@ public static class GooglePhotosSyncEngine
         }
 
         targetAbsoluteFiles = uploadFiles.Select(file => file.Path).ToList();
+        Action? flushIncremental = null;
 
         try
         {
@@ -886,11 +852,11 @@ public static class GooglePhotosSyncEngine
 
             using var process = new Process { StartInfo = psi };
             process.Start();
-            using var stopOnCancellation=cancellationToken.Register(() =>
+            using var stopOnCancellation = cancellationToken.Register(() =>
             {
-                try { if(!process.HasExited) process.Kill(entireProcessTree:true); }
-                catch(InvalidOperationException) { }
-                catch(System.ComponentModel.Win32Exception) { }
+                try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
+                catch (InvalidOperationException) { }
+                catch (System.ComponentModel.Win32Exception) { }
             });
 
             int completedCount = 0;
@@ -898,6 +864,119 @@ public static class GooglePhotosSyncEngine
             int failedCount = motionFailures;
             long uploadedBytes = 0;
             var stopwatch = Stopwatch.StartNew();
+            var preparedByPath = plan.Files.ToDictionary(f => Path.GetFullPath(f.Path), f => f, StringComparer.OrdinalIgnoreCase);
+            var incrementalRecords = new List<GooglePhotosSyncRecord>();
+            object incrementalLock = new();
+
+            void QueueIncrementalSyncRecord(string? rawPath)
+            {
+                if (journal == null || string.IsNullOrWhiteSpace(rawPath)) return;
+                string full;
+                try { full = Path.GetFullPath(rawPath); }
+                catch { return; }
+                if (!preparedByPath.TryGetValue(full, out var prepared)) return;
+                string? selection = prepared.SelectionKey;
+                if (string.IsNullOrWhiteSpace(selection) && !string.IsNullOrWhiteSpace(pcDestinationRoot))
+                {
+                    try
+                    {
+                        string rel = Path.GetRelativePath(pcDestinationRoot, full);
+                        if (!rel.StartsWith("..", StringComparison.Ordinal)) selection = rel.Replace('\\', '/');
+                    }
+                    catch { }
+                }
+                if (string.IsNullOrWhiteSpace(selection)) return;
+                List<GooglePhotosSyncRecord>? flushBatch = null;
+                lock (incrementalLock)
+                {
+                    incrementalRecords.Add(new GooglePhotosSyncRecord(selection, null, DateTimeOffset.UtcNow, albumName, prepared.Size));
+                    if (incrementalRecords.Count >= 50)
+                    {
+                        flushBatch = [.. incrementalRecords];
+                        incrementalRecords.Clear();
+                    }
+                }
+                if (flushBatch is not null)
+                {
+                    try { journal.RecordGooglePhotosSyncBatch(flushBatch); } catch { }
+                }
+            }
+
+            void FlushIncrementalSyncRecords()
+            {
+                if (journal == null) return;
+                List<GooglePhotosSyncRecord>? flushBatch = null;
+                lock (incrementalLock)
+                {
+                    if (incrementalRecords.Count > 0)
+                    {
+                        flushBatch = [.. incrementalRecords];
+                        incrementalRecords.Clear();
+                    }
+                }
+                if (flushBatch is not null)
+                {
+                    try { journal.RecordGooglePhotosSyncBatch(flushBatch); } catch { }
+                }
+            }
+            flushIncremental = FlushIncrementalSyncRecords;
+
+            void ReportEventSnapshot(GooglePhotosProgressEvent evt, string phase)
+            {
+                int totalUploaded = config.BaseUploadedFiles + completedCount;
+                int totalSkipped = config.BaseSkippedFiles + skippedCount;
+                int totalFailed = config.BaseFailedFiles + failedCount;
+                long totalUploadedBytes = config.BaseUploadedBytes + uploadedBytes;
+
+                double speed = stopwatch.Elapsed.TotalSeconds > 0
+                    ? uploadedBytes / stopwatch.Elapsed.TotalSeconds
+                    : 0;
+
+                int processedFiles = totalUploaded + totalSkipped + totalFailed;
+                double overallPercent = effectiveTotalFiles > 0
+                    ? Math.Clamp((double)processedFiles / effectiveTotalFiles * 100.0, 0, 100.0)
+                    : 0;
+
+                double currentFilePercent = evt.BytesTotal > 0
+                    ? Math.Clamp((double)evt.BytesCompleted / evt.BytesTotal * 100.0, 0, 100.0)
+                    : 0;
+
+                string friendlyPhase = phase switch
+                {
+                    "syncing_cache" => "同步云端索引",
+                    "hashing" => "计算哈希",
+                    "checking" => "校验云端",
+                    "uploading" => "正在上传",
+                    "finalizing" => "提交确认",
+                    "complete" or "completed" => "已完成",
+                    "skipped" => "已跳过",
+                    "error" or "failed" => "上传失败",
+                    _ => evt.Phase
+                };
+
+                var snapshot = new GooglePhotosProgressSnapshot(
+                    TotalFiles: effectiveTotalFiles > 0 ? effectiveTotalFiles : processedFiles,
+                    UploadedFiles: totalUploaded,
+                    SkippedFiles: totalSkipped,
+                    FailedFiles: totalFailed,
+                    TotalBytes: effectiveTotalBytes,
+                    UploadedBytes: totalUploadedBytes,
+                    OverallPercent: overallPercent,
+                    SpeedBytesPerSecond: speed,
+                    CurrentFile: evt.Filename,
+                    CurrentPhase: friendlyPhase,
+                    CurrentFilePercent: currentFilePercent
+                )
+                {
+                    Stage = phase == "archiving" ? "archiving"
+                        : phase == "syncing_cache" ? "syncing_cache"
+                        : effectiveTotalFiles > 0 && processedFiles >= effectiveTotalFiles ? "finishing" : null,
+                    StageProcessed = phase == "syncing_cache" ? evt.Pages : evt.PhaseProcessed,
+                    StageTotal = evt.PhaseTotal
+                };
+
+                progressTarget?.Report(snapshot);
+            }
 
             void ReportStage(string stage, int processed, int total)
             {
@@ -933,12 +1012,14 @@ public static class GooglePhotosSyncEngine
                                     uploadedBytes += evt.BytesTotal;
                                     onLog?.Invoke($"[Google Photos] 已上传: {evt.Filename} ({FormatSize(evt.BytesTotal)})");
                                     onItemProcessed?.Invoke(evt);
+                                    QueueIncrementalSyncRecord(evt.Path);
                                 }
                                 else if (phase == "skipped")
                                 {
                                     skippedCount++;
                                     onLog?.Invoke($"[Google Photos] 云端已存在，已跳过: {evt.Filename}");
                                     onItemProcessed?.Invoke(evt);
+                                    QueueIncrementalSyncRecord(evt.Path);
                                 }
                                 else if (phase == "retrying")
                                 {
@@ -956,64 +1037,14 @@ public static class GooglePhotosSyncEngine
                                     onItemProcessed?.Invoke(evt);
                                 }
 
-                                int totalUploaded = config.BaseUploadedFiles + completedCount;
-                                int totalSkipped = config.BaseSkippedFiles + skippedCount;
-                                int totalFailed = config.BaseFailedFiles + failedCount;
-                                long totalUploadedBytes = config.BaseUploadedBytes + uploadedBytes;
-
-                                double speed = stopwatch.Elapsed.TotalSeconds > 0
-                                    ? uploadedBytes / stopwatch.Elapsed.TotalSeconds
-                                    : 0;
-
-                                int processedFiles = totalUploaded + totalSkipped + totalFailed;
-                                double overallPercent = effectiveTotalFiles > 0
-                                    ? Math.Clamp((double)processedFiles / effectiveTotalFiles * 100.0, 0, 100.0)
-                                    : 0;
-
-                                double currentFilePercent = evt.BytesTotal > 0
-                                    ? Math.Clamp((double)evt.BytesCompleted / evt.BytesTotal * 100.0, 0, 100.0)
-                                    : 0;
-
-                                string friendlyPhase = phase switch
-                                {
-                                    "hashing" => "计算哈希",
-                                    "checking" => "校验云端",
-                                    "uploading" => "正在上传",
-                                    "finalizing" => "提交确认",
-                                    "complete" or "completed" => "已完成",
-                                    "skipped" => "已跳过",
-                                    "error" or "failed" => "上传失败",
-                                    _ => evt.Phase
-                                };
-
-                                var snapshot = new GooglePhotosProgressSnapshot(
-                                    TotalFiles: effectiveTotalFiles > 0 ? effectiveTotalFiles : processedFiles,
-                                    UploadedFiles: totalUploaded,
-                                    SkippedFiles: totalSkipped,
-                                    FailedFiles: totalFailed,
-                                    TotalBytes: effectiveTotalBytes,
-                                    UploadedBytes: totalUploadedBytes,
-                                    OverallPercent: overallPercent,
-                                    SpeedBytesPerSecond: speed,
-                                    CurrentFile: evt.Filename,
-                                    CurrentPhase: friendlyPhase,
-                                    CurrentFilePercent: currentFilePercent
-                                )
-                                {
-                                    Stage = phase == "archiving" ? "archiving"
-                                        : effectiveTotalFiles > 0 && processedFiles >= effectiveTotalFiles ? "finishing" : null,
-                                    StageProcessed = evt.PhaseProcessed,
-                                    StageTotal = evt.PhaseTotal
-                                };
-
-                                progressTarget?.Report(snapshot);
+                                ReportEventSnapshot(evt, phase);
                             }
                         }
                         catch
                         {
                             if (!line.Contains("InsecureRequestWarning") && !line.Contains("warnings.warn"))
                             {
-                                onLog?.Invoke($"[gpmc] {Redact(line,config)}");
+                                onLog?.Invoke($"[gpmc] {Redact(line, config)}");
                             }
                         }
                     }
@@ -1021,7 +1052,7 @@ public static class GooglePhotosSyncEngine
                     {
                         if (!line.Contains("InsecureRequestWarning") && !line.Contains("warnings.warn"))
                         {
-                            onLog?.Invoke($"[gpmc] {Redact(line,config)}");
+                            onLog?.Invoke($"[gpmc] {Redact(line, config)}");
                         }
                     }
                 }
@@ -1107,13 +1138,24 @@ public static class GooglePhotosSyncEngine
 
             if (config.LiveStrategy != GooglePhotosLiveStrategy.Motion && livePairs.Count > 0)
             {
-                await UploadLivePairsAsync(config, livePairs, mediaKeys, (completed, skipped, failed) =>
+                await UploadLivePairsAsync(config, livePairs, autoPairEntries, mediaKeys, (completed, skipped, failed, bytes) =>
                 {
                     completedCount += completed;
                     skippedCount += skipped;
                     failedCount += failed;
-                }, onLog, onItemProcessed, cancellationToken).ConfigureAwait(false);
+                    uploadedBytes += bytes;
+                }, onLog, evt =>
+                {
+                    string phase = evt.Phase?.ToLowerInvariant() ?? "";
+                    if (phase is "completed" or "complete" or "skipped")
+                    {
+                        QueueIncrementalSyncRecord(evt.Path);
+                    }
+                    onItemProcessed?.Invoke(evt);
+                }, ReportEventSnapshot, cancellationToken).ConfigureAwait(false);
             }
+
+            FlushIncrementalSyncRecords();
 
             if (journal != null && mediaKeys.Count > 0)
             {
@@ -1127,7 +1169,8 @@ public static class GooglePhotosSyncEngine
                     saved => ReportStage("saving_records", saved, records.Count), cancellationToken);
             }
 
-            onLog?.Invoke($"[Google Photos] 同步完成! 上传: {completedCount}, 跳过: {skippedCount}, 失败: {failedCount}");
+            string warnSuffix = liveWarnings.Count > 0 ? $", 警告: {liveWarnings.Count}" : "";
+            onLog?.Invoke($"[Google Photos] 同步完成! 上传: {completedCount}, 跳过: {skippedCount}, 失败: {failedCount}{warnSuffix}");
 
             int totalUploaded = config.BaseUploadedFiles + completedCount;
             int totalSkipped = config.BaseSkippedFiles + skippedCount;
@@ -1139,11 +1182,13 @@ public static class GooglePhotosSyncEngine
                 totalSkipped,
                 totalFailed,
                 totalUploadedBytes,
-                mediaKeys
+                mediaKeys,
+                liveWarnings
             );
         }
         finally
         {
+            flushIncremental?.Invoke();
             journal?.Dispose();
             try { if (File.Exists(tempConfigFile)) File.Delete(tempConfigFile); } catch { }
             if (motionDirectory is not null)
@@ -1153,33 +1198,55 @@ public static class GooglePhotosSyncEngine
         }
     }
 
+    private static readonly LivePairRouteFreezeStore AutomaticRouteFreezeStore = new();
+
     private static async Task UploadLivePairsAsync(
         GooglePhotosSyncConfig config,
         IReadOnlyList<LivePhotoPair> pairs,
+        IReadOnlyList<LivePlanEntry> autoPairEntries,
         Dictionary<string, string> mediaKeys,
-        Action<int, int, int> note,
+        Action<int, int, int, long> note,
         Action<string>? onLog,
         Action<GooglePhotosProgressEvent>? onItemProcessed,
+        Action<GooglePhotosProgressEvent, string>? onProgressSnapshot,
         CancellationToken cancellationToken)
     {
         string script = LocateLivePairScript();
         string quality = config.StorageSaver ? "saver" : config.UnlimitedQuality ? "original" : "quota";
-        string route = config.LiveStrategy == GooglePhotosLiveStrategy.AppleReconcile ? "reconcile" : "joint";
+        string route = config.LiveStrategy switch
+        {
+            GooglePhotosLiveStrategy.Automatic => "auto",
+            GooglePhotosLiveStrategy.AppleReconcile => "reconcile",
+            _ => "joint",
+        };
+        var entryByPhotoPath = autoPairEntries.ToDictionary(e => e.Primary.Path, e => e, StringComparer.OrdinalIgnoreCase);
         var payload = new
         {
             auth_data = config.EffectiveAuthCredential,
             proxy = config.Proxy ?? "",
             timeout = config.TimeoutSeconds > 0 ? config.TimeoutSeconds : 60,
             gpmc_path = config.GpmcPath ?? "",
+            threads = Math.Max(1, config.Threads),
             quality,
             route,
-            pairs = pairs.Select(pair => new
+            pairs = pairs.Select(pair =>
             {
-                photo = pair.Still.Path,
-                video = pair.Video.Path,
-                photo_name = Path.GetFileName(pair.Still.Path),
-                video_name = Path.GetFileName(pair.Video.Path),
-                created = pair.Still.ModifiedUnixMilliseconds / 1000,
+                string? frozenRoute = null;
+                if (config.LiveStrategy == GooglePhotosLiveStrategy.Automatic
+                    && entryByPhotoPath.TryGetValue(pair.Still.Path, out LivePlanEntry? entry)
+                    && AutomaticRouteFreezeStore.TryGetFrozenRoute(entry, out string? existingRoute))
+                {
+                    frozenRoute = existingRoute;
+                }
+                return new
+                {
+                    photo = pair.Still.Path,
+                    video = pair.Video.Path,
+                    photo_name = Path.GetFileName(pair.Still.Path),
+                    video_name = Path.GetFileName(pair.Video.Path),
+                    created = pair.Still.ModifiedUnixMilliseconds / 1000,
+                    frozen_route = frozenRoute,
+                };
             }),
         };
         string tempConfigFile = SecureTemporaryFile.CreatePath("gpmc_live_pair");
@@ -1187,7 +1254,13 @@ public static class GooglePhotosSyncEngine
         {
             await File.WriteAllTextAsync(tempConfigFile, JsonSerializer.Serialize(payload), Utf8NoBom, cancellationToken).ConfigureAwait(false);
             var psi = CreateGpmcProcess(script, tempConfigFile);
-            onLog?.Invoke($"[Google Photos] 按{(route == "joint" ? "原始照片配对" : "分步配对")}上传 {pairs.Count} 组实况照片...");
+            string routeLabel = route switch
+            {
+                "auto" => "自动（推荐）",
+                "reconcile" => "分步配对",
+                _ => "原始照片配对",
+            };
+            onLog?.Invoke($"[Google Photos] 按{routeLabel}上传 {pairs.Count} 组实况照片...");
             using var process = new Process { StartInfo = psi };
             process.Start();
             using var stop = cancellationToken.Register(() =>
@@ -1215,21 +1288,54 @@ public static class GooglePhotosSyncEngine
                         }
 
                         string phase = evt.Phase?.ToLowerInvariant() ?? "";
-                        if (phase is "completed" or "complete")
+                        if (phase == "route_frozen")
                         {
-                            note(1, 0, 0);
+                            if (config.LiveStrategy == GooglePhotosLiveStrategy.Automatic
+                                && !string.IsNullOrWhiteSpace(evt.Path)
+                                && !string.IsNullOrWhiteSpace(evt.Route)
+                                && entryByPhotoPath.TryGetValue(evt.Path, out LivePlanEntry? frozenEntry))
+                            {
+                                AutomaticRouteFreezeStore.RecordFrozenRoute(frozenEntry, evt.Route);
+                            }
+                        }
+                        else if (phase is "completed" or "complete")
+                        {
+                            note(1, 0, 0, evt.BytesTotal);
                             onItemProcessed?.Invoke(evt);
+                            onProgressSnapshot?.Invoke(evt, phase);
                         }
                         else if (phase is "skipped")
                         {
-                            note(0, 1, 0);
+                            note(0, 1, 0, 0);
                             onItemProcessed?.Invoke(evt);
+                            onProgressSnapshot?.Invoke(evt, phase);
                         }
                         else if (phase is "failed" or "error")
                         {
-                            note(0, 0, 2);
+                            note(0, 0, 2, 0);
                             onLog?.Invoke($"[Google Photos] 实况配对失败: {evt.Filename} {evt.Error}");
-                            onItemProcessed?.Invoke(evt);
+                            if (evt.Paths is { Count: > 1 })
+                            {
+                                foreach (string pairPath in evt.Paths.Where(p => !string.IsNullOrWhiteSpace(p)))
+                                {
+                                    onItemProcessed?.Invoke(new GooglePhotosProgressEvent
+                                    {
+                                        Phase = evt.Phase ?? "failed",
+                                        Path = pairPath,
+                                        Filename = Path.GetFileName(pairPath) ?? pairPath,
+                                        Error = evt.Error,
+                                    });
+                                }
+                            }
+                            else
+                            {
+                                onItemProcessed?.Invoke(evt);
+                            }
+                            onProgressSnapshot?.Invoke(evt, phase);
+                        }
+                        else if (phase is "hashing" or "uploading" or "checking" or "finalizing")
+                        {
+                            onProgressSnapshot?.Invoke(evt, phase);
                         }
                     }
                     catch (JsonException)

@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  相关项目：<a href="https://github.com/Cc-Cece/PicHarbor-iOS">iOS</a> · <a href="https://github.com/Cc-Cece/PicHarbor-Android">Android</a>
+  相关项目：<a href="https://github.com/Cc-Cece/PicHarbor-Mobile">移动版（iOS 与 Android）</a>
 </p>
 
 </div>

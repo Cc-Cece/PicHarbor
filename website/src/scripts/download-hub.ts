@@ -571,7 +571,7 @@ export function initDownloadHub(root: HTMLElement, i18n: DownloadI18n): void {
       <div class="mt-6 flex flex-col items-start gap-3">
         <a id="primaryDownloadBtn" href="${escapeHtml(primary.url)}" rel="noopener noreferrer" class="btn-primary w-full sm:w-auto max-w-full">
           <svg class="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-          <span class="truncate">${escapeHtml(formatTemplate(i18n.downloadBtn, { file: primary.name }))}</span>
+          <span class="truncate">${escapeHtml(i18n.downloadBtn)}</span>
         </a>
         <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:text-sm text-muted">
           ${metaItems.join('<span aria-hidden="true">·</span>')}

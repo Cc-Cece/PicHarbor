@@ -17,7 +17,12 @@ namespace PicHarbor.Core.Search;
 /// <param name="OtherCount">Count of other media files.</param>
 /// <param name="LastBackupTime">Timestamp of the most recent backup run, if any.</param>
 /// <param name="Devices">History of connected devices recorded in this archive.</param>
-/// <param name="ItemCount">Displayed items. A live pair (still plus motion clip) counts as one.</param>
+/// <param name="ItemCount">Displayed media items: StandalonePhotosCount + LivePhotosCount + StandaloneVideosCount + ScreenshotsCount (sidecars excluded).</param>
+/// <param name="StandalonePhotosCount">Photos excluding Live Photo still images.</param>
+/// <param name="LivePhotosCount">Live Photo pairs (counted by still image).</param>
+/// <param name="StandaloneVideosCount">Standalone videos excluding Live Photo motion clips.</param>
+/// <param name="LiveMotionVideosCount">Live Photo motion clips paired with a still image.</param>
+/// <param name="AuxiliaryFilesCount">Sidecar and auxiliary files (e.g. .AAE) excluded from media item count.</param>
 public sealed record ArchiveSummaryStats(
     int TotalFiles,
     long TotalBytes,
@@ -27,7 +32,12 @@ public sealed record ArchiveSummaryStats(
     int OtherCount,
     DateTimeOffset? LastBackupTime,
     IReadOnlyList<DeviceRecord> Devices,
-    int ItemCount);
+    int ItemCount,
+    int StandalonePhotosCount = 0,
+    int LivePhotosCount = 0,
+    int StandaloneVideosCount = 0,
+    int LiveMotionVideosCount = 0,
+    int AuxiliaryFilesCount = 0);
 
 /// <summary>
 /// High-level read-only API helper for querying existing PicHarbor archives.
@@ -120,21 +130,42 @@ public static class ArchiveRepository
             int totalFiles = rows.Count;
             long totalBytes = 0;
             int photos = 0, videos = 0, screenshots = 0, other = 0;
+            int standalonePhotos = 0, livePhotos = 0, standaloneVideos = 0, liveMotionVideos = 0;
+
+            var livePairs = LivePhotoDetector.FindLibraryPairs(rows);
+            var liveImageKeys = new HashSet<string>(livePairs.Select(p => p.Image), StringComparer.OrdinalIgnoreCase);
+            var liveVideoKeys = new HashSet<string>(livePairs.Select(p => p.Video), StringComparer.OrdinalIgnoreCase);
 
             foreach (ManifestSearchRow row in rows)
             {
                 totalBytes += row.SizeBytes;
+                string rowKey = row.MediaId is null
+                    ? row.RelativePath.Replace('\\', '/')
+                    : "#media/" + row.MediaId;
                 MediaType type = MediaTypeClassifier.Classify(row.RelativePath);
                 switch (type)
                 {
-                    case MediaType.Photo: photos++; break;
-                    case MediaType.Video: videos++; break;
-                    case MediaType.Screenshot: screenshots++; break;
-                    default: other++; break;
+                    case MediaType.Photo:
+                        photos++;
+                        if (liveImageKeys.Contains(rowKey)) livePhotos++;
+                        else standalonePhotos++;
+                        break;
+                    case MediaType.Video:
+                        videos++;
+                        if (liveVideoKeys.Contains(rowKey)) liveMotionVideos++;
+                        else standaloneVideos++;
+                        break;
+                    case MediaType.Screenshot:
+                        screenshots++;
+                        break;
+                    default:
+                        other++;
+                        break;
                 }
             }
 
-            int itemCount = rows.Count-LivePhotoDetector.FindLibraryPairs(rows).Select(p=>p.Video).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+            int auxiliaryFiles = other;
+            int itemCount = standalonePhotos + livePhotos + standaloneVideos + screenshots;
             return new ArchiveSummaryStats(
                 totalFiles,
                 totalBytes,
@@ -144,7 +175,12 @@ public static class ArchiveRepository
                 other,
                 runsSummary.LatestRunAt,
                 devices,
-                itemCount);
+                itemCount,
+                standalonePhotos,
+                livePhotos,
+                standaloneVideos,
+                liveMotionVideos,
+                auxiliaryFiles);
         }, cancellationToken);
     }
 

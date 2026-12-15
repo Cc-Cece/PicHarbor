@@ -1,5 +1,6 @@
 ---
 import { Icon } from 'astro-icon/components';
+import DeviceStage from '~/components/widgets/DeviceStage.astro';
 import type { SiteTranslation } from '~/i18n/translations';
 
 interface Props {
@@ -10,10 +11,9 @@ const { t } = Astro.props;
 ---
 
 <section class="relative overflow-hidden pt-12 pb-16 sm:pt-16 sm:pb-24">
-  <!-- Subtle background accent -->
   <div
     aria-hidden="true"
-    class="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[32rem] bg-gradient-to-b from-blue-50/80 via-transparent to-transparent dark:from-blue-950/30"
+    class="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[30rem] bg-gradient-to-b from-blue-50/75 via-transparent to-transparent dark:from-blue-950/25"
   >
   </div>
 
@@ -58,24 +58,19 @@ const { t } = Astro.props;
           <span>{t.hero.qqCta}</span>
         </a>
       </div>
-
-      <p class="mt-5 text-xs sm:text-sm text-muted">
-        {t.hero.platformsNote}
-      </p>
     </div>
 
-    <!-- Real desktop screenshot preview -->
+    <!-- Hero visual: Desktop 01 + overlapping framed Mobile 02 -->
     <div class="mt-12 sm:mt-16 mx-auto max-w-5xl">
-      <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-100/70 dark:bg-slate-900/70 p-2 sm:p-3 shadow-xl shadow-slate-900/5 dark:shadow-black/40">
-        <img
-          src="/assets/screenshots/overview.png"
-          alt={t.hero.screenshotAlt}
-          width="1280"
-          height="848"
-          loading="eager"
-          class="w-full h-auto rounded-xl border border-slate-200/80 dark:border-slate-800 block"
-        />
-      </div>
+      <DeviceStage
+        desktopSrc={`${t.screenshotDir}/desktop-01.png`}
+        mobileSrc={`${t.screenshotDir}/mobile-02.png`}
+        desktopAlt={t.hero.desktopAlt}
+        mobileAlt={t.hero.mobileAlt}
+        phonePosition="right"
+        size="hero"
+        eager={true}
+      />
     </div>
   </div>
 </section>

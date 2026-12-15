@@ -7,6 +7,12 @@ namespace PicHarbor.Core.Storage;
 /// <summary>Recoverable content-based archive maintenance. External directories are never scanned.</summary>
 public sealed class LibraryMaintenanceService
 {
+    /// <summary>Optional digest override for unit tests verifying incremental skip counts and safety re-hashing.</summary>
+    internal Func<string, CancellationToken, string>? DigestOverride { get; init; }
+
+    /// <summary>Optional parallelism override for unit tests comparing serial vs parallel execution.</summary>
+    internal int? MaxDegreeOfParallelismOverride { get; init; }
+
     /// <summary>Lists online recoverable copies without modifying them.</summary>
     public IReadOnlyList<RecycledCopy> ListRecycled(LibraryCatalog catalog)
     {
@@ -18,11 +24,23 @@ public sealed class LibraryMaintenanceService
         }
         return result.OrderByDescending(c=>c.RecycledAt).ToList();
     }
-    /// <summary>Checks included members, recycles identical redundant copies, and conditionally expires old copies.</summary>
-    public Task<LibraryCheckResult> CheckAsync(LibraryCatalog catalog, CancellationToken cancellationToken = default)
-        => Task.Run(() => Check(catalog, cancellationToken), cancellationToken);
 
-    private static LibraryCheckResult Check(LibraryCatalog catalog, CancellationToken ct)
+    /// <summary>Checks included members, recycles identical redundant copies, and conditionally expires old copies.</summary>
+    public Task<LibraryCheckResult> CheckAsync(LibraryCatalog catalog, CancellationToken cancellationToken = default, Action<int, int>? onProgress = null, bool deep = false)
+        => Task.Run(() => Check(
+            catalog,
+            deep,
+            onProgress is null ? null : p => onProgress(p.ProcessedFiles, p.TotalFiles),
+            cancellationToken), cancellationToken);
+
+    /// <summary>Checks included members with byte-weighted, phase-aware progress reporting.</summary>
+    public Task<LibraryCheckResult> CheckAsync(LibraryCatalog catalog, bool deep, Action<LibraryCheckProgress>? onProgress, CancellationToken cancellationToken = default)
+        => Task.Run(() => Check(catalog, deep, onProgress, cancellationToken), cancellationToken);
+
+    private string ComputeDigest(string path, CancellationToken ct) =>
+        DigestOverride is not null ? DigestOverride(path, ct) : Digest(path, ct: ct);
+
+    private LibraryCheckResult Check(LibraryCatalog catalog, bool deep, Action<LibraryCheckProgress>? onProgress, CancellationToken ct)
     {
         var leases = new List<IDisposable>();
         var errors = new List<string>();
@@ -32,7 +50,10 @@ public sealed class LibraryMaintenanceService
         {
             var online = catalog.Members.Where(m => Directory.Exists(m.Root)).OrderBy(m => m.StorageId, StringComparer.Ordinal).ToList();
             foreach (var member in online) leases.Add(LibraryWriteCoordinator.Acquire(member.Root));
-            var candidates = new List<LibraryMedia>();
+
+            var memberEntries = new List<(LibraryMember Member, List<LibraryMedia> Media)>(online.Count);
+            int totalFiles = 0;
+            long totalBytes = 0;
             foreach (var member in online)
             {
                 ct.ThrowIfCancellationRequested();
@@ -47,48 +68,219 @@ public sealed class LibraryMaintenanceService
                         else errors.Add("Some files could not be reorganized in "+member.Root);
                     }
                     Recover(journal, member.Root, errors);
-                    foreach (var media in journal.ReadLibraryMedia(member.Root))
+                    var memberMedia = journal.ReadLibraryMedia(member.Root)
+                        .Where(m => m.State != ReplicaState.Recycled && !IsAuxiliary(m.RelativePath))
+                        .ToList();
+                    memberEntries.Add((member, memberMedia));
+                    totalFiles += memberMedia.Count;
+                    foreach (var m in memberMedia) totalBytes += Math.Max(1L, m.Size);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SqliteException) { errors.Add(ex.Message); }
+            }
+
+            onProgress?.Invoke(new LibraryCheckProgress(LibraryCheckPhase.Verifying, 0, totalFiles, 0, totalBytes));
+
+            var candidates = new List<LibraryMedia>(totalFiles);
+            int maxParallelism = Math.Max(1, MaxDegreeOfParallelismOverride ?? Math.Clamp(Environment.ProcessorCount, 4, 8));
+            int processedFiles = 0;
+            long processedBytes = 0;
+            long lastReportTick = Environment.TickCount64;
+            object progressGate = new();
+
+            void ReportVerifyProgress(bool force = false)
+            {
+                if (onProgress is null) return;
+                int pf = Volatile.Read(ref processedFiles);
+                long pb = Volatile.Read(ref processedBytes);
+                if (!force)
+                {
+                    long now = Environment.TickCount64;
+                    if (pf > 1 && pf < totalFiles && now - Volatile.Read(ref lastReportTick) < 100) return;
+                    lock (progressGate)
                     {
-                        ct.ThrowIfCancellationRequested();
-                        if (media.State == ReplicaState.Recycled || IsAuxiliary(media.RelativePath)) continue;
-                        checkedCount++;
-                        try
+                        if (pf > 1 && pf < totalFiles && now - lastReportTick < 100) return;
+                        lastReportTick = now;
+                    }
+                }
+                onProgress(new LibraryCheckProgress(LibraryCheckPhase.Verifying, pf, totalFiles, pb, totalBytes));
+            }
+
+            foreach (var (member, memberMedia) in memberEntries)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (memberMedia.Count == 0) continue;
+
+                var outcomes = new VerifyOutcome[memberMedia.Count];
+                var parallelOptions = new ParallelOptions
+                {
+                    MaxDegreeOfParallelism = maxParallelism,
+                    CancellationToken = ct,
+                };
+
+                Parallel.For(0, memberMedia.Count, parallelOptions, i =>
+                {
+                    LibraryMedia media = memberMedia[i];
+                    try
+                    {
+                        string path = ArchivePathResolver.Resolve(member.Root, media.RelativePath);
+                        var info = new FileInfo(path);
+
+                        if (!deep
+                            && !string.IsNullOrWhiteSpace(media.Sha256)
+                            && media.State == ReplicaState.Available
+                            && media.VerifiedSize.HasValue
+                            && media.VerifiedMtimeTicks.HasValue
+                            && info.Exists
+                            && info.Length == media.Size
+                            && info.Length == media.VerifiedSize.Value
+                            && info.LastWriteTimeUtc.Ticks == media.VerifiedMtimeTicks.Value)
                         {
-                            string path = ArchivePathResolver.Resolve(member.Root, media.RelativePath);
+                            outcomes[i] = new VerifyOutcome(VerifyKind.Unchanged, media);
+                        }
+                        else
+                        {
                             string hash;
-                            try { hash = Digest(path,ct:ct); }
-                            catch (IOException ex) when(ex is FileNotFoundException or DirectoryNotFoundException)
+                            string effectivePath = path;
+                            string? movedRelative = null;
+                            try
+                            {
+                                hash = ComputeDigest(effectivePath, ct);
+                            }
+                            catch (IOException ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
                             {
                                 _ = Directory.GetFileSystemEntries(member.Root);
                                 string? moved = FindMoved(member.Root, media, ct);
-                                if (moved is null) { SetState(journal, media.RelativePath, ReplicaState.Missing); continue; }
-                                MoveReferences(journal, media.RelativePath, moved);
-                                path = ArchivePathResolver.Resolve(member.Root, moved);
-                                hash = Digest(path,ct:ct);
+                                if (moved is null)
+                                {
+                                    outcomes[i] = new VerifyOutcome(VerifyKind.Missing, media);
+                                    goto DoneOne;
+                                }
+                                movedRelative = moved;
+                                effectivePath = ArchivePathResolver.Resolve(member.Root, moved);
+                                hash = ComputeDigest(effectivePath, ct);
                             }
-                            if (media.Sha256 is not null && media.Sha256 != hash || new FileInfo(path).Length != media.Size)
+
+                            var verifiedInfo = new FileInfo(effectivePath);
+                            long actualSize = verifiedInfo.Length;
+                            DateTime actualMtimeUtc = verifiedInfo.LastWriteTimeUtc;
+                            if ((media.Sha256 is not null && media.Sha256 != hash) || actualSize != media.Size)
                             {
-                                SetState(journal, media.RelativePath, ReplicaState.Changed,media.Sha256);
-                                var changed=new FileInfo(path);
-                                journal.RecordChangedVersion(media.RelativePath,hash,changed.Length,changed.LastWriteTimeUtc);
-                                errors.Add($"Content changed: {media.Root}/{media.RelativePath}");
-                                continue;
+                                outcomes[i] = new VerifyOutcome(
+                                    VerifyKind.Changed,
+                                    media,
+                                    Hash: hash,
+                                    RelativePath: movedRelative ?? media.RelativePath,
+                                    ActualSize: actualSize,
+                                    MtimeUtc: actualMtimeUtc,
+                                    MovedFrom: movedRelative is not null ? media.RelativePath : null);
                             }
-                            using var update = journal.Connection.CreateCommand();
-                            update.CommandText = "UPDATE files SET state='done',sha256=$hash,media_id=$hash,replica_state='Available' WHERE dest_path=$path AND (sha256 IS NULL OR sha256=$hash); INSERT OR IGNORE INTO media_content VALUES($hash,$size,$hash);";
-                            update.Parameters.AddWithValue("$hash", hash); update.Parameters.AddWithValue("$size", new FileInfo(path).Length);
-                            string relative = Path.GetRelativePath(member.Root, path);
-                            update.Parameters.AddWithValue("$path", relative); update.ExecuteNonQuery();
-                            candidates.Add(media with { Sha256 = hash, MediaId = hash, RelativePath = relative, State = ReplicaState.Available });
+                            else
+                            {
+                                string relative = Path.GetRelativePath(member.Root, effectivePath);
+                                outcomes[i] = new VerifyOutcome(
+                                    VerifyKind.Verified,
+                                    media,
+                                    Hash: hash,
+                                    RelativePath: relative,
+                                    ActualSize: actualSize,
+                                    MtimeUtc: actualMtimeUtc,
+                                    MovedFrom: movedRelative is not null ? media.RelativePath : null);
+                            }
                         }
-                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { errors.Add(ex.Message); }
                     }
-                    purged += Purge(journal, member.Root, catalog,ct, errors);
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        outcomes[i] = new VerifyOutcome(VerifyKind.Error, media, ErrorMessage: ex.Message);
+                    }
+
+                DoneOne:
+                    Interlocked.Increment(ref processedFiles);
+                    Interlocked.Add(ref processedBytes, Math.Max(1L, media.Size));
+                    ReportVerifyProgress();
+                });
+
+                checkedCount += memberMedia.Count;
+
+                try
+                {
+                    using var journal = TransferJournal.Open(member.Root);
+                    using (var tx = journal.Connection.BeginTransaction())
+                    {
+                        using var updateVerified = journal.Connection.CreateCommand();
+                        updateVerified.Transaction = tx;
+                        updateVerified.CommandText = "UPDATE files SET state='done',sha256=$hash,media_id=$hash,replica_state='Available',verified_size=$size,verified_mtime_ticks=$mtime WHERE dest_path=$path AND (sha256 IS NULL OR sha256=$hash); INSERT OR IGNORE INTO media_content VALUES($hash,$size,$hash);";
+                        var pHash = updateVerified.Parameters.Add("$hash", SqliteType.Text);
+                        var pSize = updateVerified.Parameters.Add("$size", SqliteType.Integer);
+                        var pMtime = updateVerified.Parameters.Add("$mtime", SqliteType.Integer);
+                        var pPath = updateVerified.Parameters.Add("$path", SqliteType.Text);
+
+                        for (int i = 0; i < outcomes.Length; i++)
+                        {
+                            VerifyOutcome outcome = outcomes[i];
+                            LibraryMedia media = outcome.Media;
+                            switch (outcome.Kind)
+                            {
+                                case VerifyKind.Unchanged:
+                                    candidates.Add(media);
+                                    break;
+                                case VerifyKind.Missing:
+                                    SetState(journal, media.RelativePath, ReplicaState.Missing, transaction: tx);
+                                    break;
+                                case VerifyKind.Changed:
+                                    if (outcome.MovedFrom is not null && outcome.RelativePath is not null)
+                                    {
+                                        MoveReferences(journal, outcome.MovedFrom, outcome.RelativePath, tx);
+                                    }
+                                    SetState(journal, outcome.RelativePath ?? media.RelativePath, ReplicaState.Changed, media.Sha256, tx);
+                                    journal.RecordChangedVersion(outcome.RelativePath ?? media.RelativePath, outcome.Hash!, outcome.ActualSize, outcome.MtimeUtc, tx);
+                                    errors.Add($"Content changed: {media.Root}/{media.RelativePath}");
+                                    break;
+                                case VerifyKind.Verified:
+                                    if (outcome.MovedFrom is not null && outcome.RelativePath is not null)
+                                    {
+                                        MoveReferences(journal, outcome.MovedFrom, outcome.RelativePath, tx);
+                                    }
+                                    pHash.Value = outcome.Hash!;
+                                    pSize.Value = outcome.ActualSize;
+                                    pMtime.Value = outcome.MtimeUtc.Ticks;
+                                    pPath.Value = outcome.RelativePath!;
+                                    updateVerified.ExecuteNonQuery();
+                                    candidates.Add(media with
+                                    {
+                                        Sha256 = outcome.Hash,
+                                        MediaId = outcome.Hash!,
+                                        RelativePath = outcome.RelativePath!,
+                                        State = ReplicaState.Available,
+                                        VerifiedSize = outcome.ActualSize,
+                                        VerifiedMtimeTicks = outcome.MtimeUtc.Ticks,
+                                    });
+                                    break;
+                                case VerifyKind.Error:
+                                    if (!string.IsNullOrEmpty(outcome.ErrorMessage))
+                                    {
+                                        errors.Add(outcome.ErrorMessage);
+                                    }
+                                    break;
+                            }
+                        }
+                        tx.Commit();
+                    }
                     journal.ConvertManualSelectionReferences();
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SqliteException) { errors.Add(ex.Message); }
             }
-            foreach (var group in candidates.GroupBy(m => (m.Size, m.Sha256)).Where(g => g.Count() > 1))
+
+            ReportVerifyProgress(force: true);
+
+            // Phase 2: Recycling identical redundant copies (mandatory fresh hash re-verification preserved)
+            var duplicateGroups = candidates.GroupBy(m => (m.Size, m.Sha256)).Where(g => g.Count() > 1).ToList();
+            int totalDuplicateCandidates = duplicateGroups.Sum(g => Math.Max(0, g.Count() - 1));
+            long totalDuplicateBytes = duplicateGroups.Sum(g => Math.Max(0, g.Count() - 1) * Math.Max(1L, g.Key.Size));
+            int processedDuplicates = 0;
+            long processedDuplicateBytes = 0;
+            onProgress?.Invoke(new LibraryCheckProgress(LibraryCheckPhase.Recycling, 0, totalDuplicateCandidates, 0, totalDuplicateBytes));
+
+            foreach (var group in duplicateGroups)
             {
                 var ordered = group.OrderBy(m=>catalog.IsPreferred(m) ? 0 : 1).ThenBy(m => IsFixed(m.Root) ? 0 : 1).ThenBy(m => m.ArchivedAt)
                     .ThenBy(m => m.StorageId, StringComparer.Ordinal).ThenBy(m => m.RelativePath, StringComparer.Ordinal).ToList();
@@ -108,9 +300,10 @@ public sealed class LibraryMaintenanceService
                             if(Convert.ToInt64(restored.ExecuteScalar())>0) continue;
                         }
                         // Freshly re-read both files immediately before moving. Never rely on old cached hashes.
-                        using var keeperStream = new FileStream(ArchivePathResolver.Resolve(keeper.Root,keeper.RelativePath),FileMode.Open,FileAccess.Read,FileShare.Read);
-                        if (Convert.ToHexString(SHA256.HashData(keeperStream)).ToLowerInvariant() != keeper.Sha256 ||
-                            Digest(ArchivePathResolver.Resolve(duplicate.Root, duplicate.RelativePath),ct:ct) != keeper.Sha256) continue;
+                        string keeperFullPath = ArchivePathResolver.Resolve(keeper.Root, keeper.RelativePath);
+                        string duplicateFullPath = ArchivePathResolver.Resolve(duplicate.Root, duplicate.RelativePath);
+                        if (ComputeDigest(keeperFullPath, ct) != keeper.Sha256 ||
+                            ComputeDigest(duplicateFullPath, ct) != keeper.Sha256) continue;
                         using var journal = TransferJournal.Open(duplicate.Root);
                         string id = Guid.NewGuid().ToString("N");
                         string target = $".picharbor/recycle/{id}/{Path.GetFileName(duplicate.RelativePath)}";
@@ -123,16 +316,129 @@ public sealed class LibraryMaintenanceService
                         prepare.ExecuteNonQuery();
                         string destination = ArchivePathResolver.Resolve(duplicate.Root, target);
                         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-                        File.Move(ArchivePathResolver.Resolve(duplicate.Root, duplicate.RelativePath), destination);
+                        File.Move(duplicateFullPath, destination);
                         Complete(journal, id, duplicate.RelativePath); recycled++;
                     }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SqliteException) { errors.Add(ex.Message); }
+                    finally
+                    {
+                        processedDuplicates++;
+                        processedDuplicateBytes += Math.Max(1L, duplicate.Size);
+                        onProgress?.Invoke(new LibraryCheckProgress(LibraryCheckPhase.Recycling, processedDuplicates, totalDuplicateCandidates, processedDuplicateBytes, totalDuplicateBytes));
+                    }
                 }
             }
+
+            // Phase 3: Purging expired recycled copies
+            onProgress?.Invoke(new LibraryCheckProgress(LibraryCheckPhase.Purging, 0, online.Count, 0, online.Count));
+            int purgedMembers = 0;
+            foreach (var member in online)
+            {
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    using var journal = TransferJournal.Open(member.Root);
+                    purged += Purge(journal, member.Root, catalog, ct, errors);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SqliteException) { errors.Add(ex.Message); }
+                purgedMembers++;
+                onProgress?.Invoke(new LibraryCheckProgress(LibraryCheckPhase.Purging, purgedMembers, online.Count, purgedMembers, online.Count));
+            }
+
             catalog.ReadMedia(); catalog.Save();
             return new(checkedCount, recycled, purged, errors);
         }
         finally { foreach (var lease in leases.AsEnumerable().Reverse()) lease.Dispose(); }
+    }
+
+    private enum VerifyKind { Unchanged, Verified, Missing, Changed, Error }
+
+    private readonly record struct VerifyOutcome(
+        VerifyKind Kind,
+        LibraryMedia Media,
+        string? Hash = null,
+        string? RelativePath = null,
+        long ActualSize = 0,
+        DateTime MtimeUtc = default,
+        string? MovedFrom = null,
+        string? ErrorMessage = null);
+
+    /// <summary>
+    /// Moves a user-confirmed near-duplicate (and optional paired Live Photo motion clip) into the 30-day recycle area.
+    /// Never physically deletes user photos directly; all recycled items remain recoverable via <see cref="Restore"/>.
+    /// </summary>
+    public string RecycleNearDuplicate(
+        string root,
+        string relativePath,
+        string keeperRoot,
+        string keeperRelativePath,
+        string? pairedMotionRelativePath = null,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(root);
+        ArgumentException.ThrowIfNullOrWhiteSpace(relativePath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(keeperRoot);
+        ArgumentException.ThrowIfNullOrWhiteSpace(keeperRelativePath);
+
+        string keeperFullPath = ArchivePathResolver.Resolve(keeperRoot, keeperRelativePath);
+        if (!File.Exists(keeperFullPath))
+        {
+            throw new InvalidOperationException("Keeper file does not exist on disk; refusing to recycle near-duplicate.");
+        }
+
+        using var lease = LibraryWriteCoordinator.Acquire(root);
+        using var journal = TransferJournal.Open(root);
+        string opId = RecycleOneNearDuplicateFile(journal, root, relativePath, keeperRoot, keeperRelativePath, ct);
+
+        if (!string.IsNullOrWhiteSpace(pairedMotionRelativePath))
+        {
+            string motionFullPath = ArchivePathResolver.Resolve(root, pairedMotionRelativePath);
+            if (File.Exists(motionFullPath))
+            {
+                RecycleOneNearDuplicateFile(journal, root, pairedMotionRelativePath, keeperRoot, keeperRelativePath, ct);
+            }
+        }
+
+        return opId;
+    }
+
+    private static string RecycleOneNearDuplicateFile(
+        TransferJournal journal,
+        string root,
+        string relativePath,
+        string keeperRoot,
+        string keeperRelativePath,
+        CancellationToken ct)
+    {
+        string sourceFullPath = ArchivePathResolver.Resolve(root, relativePath);
+        if (!File.Exists(sourceFullPath))
+        {
+            throw new FileNotFoundException("Near-duplicate file not found on disk.", sourceFullPath);
+        }
+
+        long size = new FileInfo(sourceFullPath).Length;
+        string hash = Digest(sourceFullPath, ct: ct);
+        string id = Guid.NewGuid().ToString("N");
+        string target = $".picharbor/recycle/{id}/{Path.GetFileName(relativePath)}";
+        using (var prepare = journal.Connection.CreateCommand())
+        {
+            prepare.CommandText = "INSERT INTO maintenance_operations VALUES($id,'NearDuplicate','Prepared',$source,$target,$root,$keeper,$hash,$size,$at);";
+            prepare.Parameters.AddWithValue("$id", id);
+            prepare.Parameters.AddWithValue("$source", relativePath);
+            prepare.Parameters.AddWithValue("$target", target);
+            prepare.Parameters.AddWithValue("$root", keeperRoot);
+            prepare.Parameters.AddWithValue("$keeper", keeperRelativePath);
+            prepare.Parameters.AddWithValue("$hash", hash);
+            prepare.Parameters.AddWithValue("$size", size);
+            prepare.Parameters.AddWithValue("$at", DateTimeOffset.UtcNow.ToString("O"));
+            prepare.ExecuteNonQuery();
+        }
+
+        string destination = ArchivePathResolver.Resolve(root, target);
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        File.Move(sourceFullPath, destination);
+        Complete(journal, id, relativePath);
+        return id;
     }
 
     /// <summary>Restores one recycled duplicate, retaining source history.</summary>
@@ -179,9 +485,10 @@ public sealed class LibraryMaintenanceService
         return hash;
     }
 
-    private static void SetState(TransferJournal journal, string path, ReplicaState state,string? expectedHash=null)
+    private static void SetState(TransferJournal journal, string path, ReplicaState state, string? expectedHash = null, SqliteTransaction? transaction = null)
     {
         using var cmd = journal.Connection.CreateCommand();
+        cmd.Transaction = transaction;
         cmd.CommandText = "UPDATE files SET replica_state=$state WHERE dest_path=$path AND ($expected IS NULL OR sha256=$expected);";
         cmd.Parameters.AddWithValue("$expected",(object?)expectedHash ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$state", state.ToString()); cmd.Parameters.AddWithValue("$path", path); cmd.ExecuteNonQuery();
@@ -228,12 +535,12 @@ public sealed class LibraryMaintenanceService
         }
     }
 
-    private sealed record Operation(string Id, string Source, string Target, string KeeperRoot, string Keeper, string Hash, DateTimeOffset At);
+    private sealed record Operation(string Id, string OperationType, string Source, string Target, string KeeperRoot, string Keeper, string Hash, DateTimeOffset At);
     private static List<Operation> ReadOperations(TransferJournal journal, string state)
     {
-        using var cmd = journal.Connection.CreateCommand(); cmd.CommandText = "SELECT operation_id,source_path,target_path,keeper_root,keeper_path,sha256,created_at FROM maintenance_operations WHERE state=$state;";
+        using var cmd = journal.Connection.CreateCommand(); cmd.CommandText = "SELECT operation_id,kind,source_path,target_path,keeper_root,keeper_path,sha256,created_at FROM maintenance_operations WHERE state=$state;";
         cmd.Parameters.AddWithValue("$state", state); using var reader = cmd.ExecuteReader(); var result = new List<Operation>();
-        while (reader.Read()) result.Add(new(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4), reader.GetString(5), DateTimeOffset.Parse(reader.GetString(6))));
+        while (reader.Read()) result.Add(new(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4), reader.GetString(5), reader.GetString(6), DateTimeOffset.Parse(reader.GetString(7))));
         return result;
     }
 
@@ -245,13 +552,21 @@ public sealed class LibraryMaintenanceService
             ct.ThrowIfCancellationRequested();
             try
             {
-                var known=catalog.ReadMedia().Where(m=>m.State==ReplicaState.Available && m.Sha256==op.Hash).ToList();
-                var keeperMedia=known.FirstOrDefault(m=>m.Root==op.KeeperRoot && m.RelativePath==op.Keeper) ?? known.FirstOrDefault();
-                if(keeperMedia is null) continue;
-                string keeper = ArchivePathResolver.Resolve(keeperMedia.Root, keeperMedia.RelativePath);
-                if (!File.Exists(keeper)) continue;
-                using var keeperStream=new FileStream(keeper,FileMode.Open,FileAccess.Read,FileShare.Read);
-                if (Convert.ToHexString(SHA256.HashData(keeperStream)).ToLowerInvariant() != op.Hash) continue;
+                if (string.Equals(op.OperationType, "NearDuplicate", StringComparison.OrdinalIgnoreCase))
+                {
+                    string keeperPath = ArchivePathResolver.Resolve(op.KeeperRoot, op.Keeper);
+                    if (!File.Exists(keeperPath)) continue;
+                }
+                else
+                {
+                    var known=catalog.ReadMedia().Where(m=>m.State==ReplicaState.Available && m.Sha256==op.Hash).ToList();
+                    var keeperMedia=known.FirstOrDefault(m=>m.Root==op.KeeperRoot && m.RelativePath==op.Keeper) ?? known.FirstOrDefault();
+                    if(keeperMedia is null) continue;
+                    string keeper = ArchivePathResolver.Resolve(keeperMedia.Root, keeperMedia.RelativePath);
+                    if (!File.Exists(keeper)) continue;
+                    using var keeperStream=new FileStream(keeper,FileMode.Open,FileAccess.Read,FileShare.Read);
+                    if (Convert.ToHexString(SHA256.HashData(keeperStream)).ToLowerInvariant() != op.Hash) continue;
+                }
                 string target = ArchivePathResolver.Resolve(root, op.Target);
                 if (File.Exists(target) && Digest(target) != op.Hash) continue;
                 File.Delete(target);
@@ -285,8 +600,8 @@ public sealed class LibraryMaintenanceService
         return null;
     }
 
-    private static void MoveReferences(TransferJournal journal, string oldPath, string newPath)
+    private static void MoveReferences(TransferJournal journal, string oldPath, string newPath, SqliteTransaction? transaction = null)
     {
-        journal.UpdatePathReferences(oldPath,newPath);
+        journal.UpdatePathReferences(oldPath, newPath, transaction);
     }
 }

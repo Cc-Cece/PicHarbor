@@ -92,7 +92,7 @@ public sealed class ReorganizerTests
 
         // Reference: a single clean reorganize to month.
         Reorganize(reference.Path, OrganizeScheme.Month);
-        Dictionary<string, string> referenceLayout = RelativePathToSha(reference.Path);
+        SortedDictionary<string, string> referenceLayout = RelativePathToSha(reference.Path);
 
         // Under test: apply the first two moves for real (move + journal update), set the marker, leave the
         // rest — a clean interruption partway — then resume.
@@ -113,7 +113,7 @@ public sealed class ReorganizerTests
         using TempDirectory dest = new();
         FakeDeviceSpec spec = FakeDeviceSpec.Create().AddSmallLibrary();
         await BuildArchive(dest.Path, spec, OrganizeScheme.YearMonth);
-        Dictionary<string, string> original = RelativePathToSha(dest.Path);
+        SortedDictionary<string, string> original = RelativePathToSha(dest.Path);
 
         Reorganize(dest.Path, OrganizeScheme.Month);
         Reorganize(dest.Path, OrganizeScheme.YearMonth);
@@ -129,7 +129,7 @@ public sealed class ReorganizerTests
         using TempDirectory dest = new();
         FakeDeviceSpec spec = FakeDeviceSpec.Create().AddSmallLibrary();
         await BuildArchive(dest.Path, spec, OrganizeScheme.YearMonth);
-        Dictionary<string, string> original = RelativePathToSha(dest.Path);
+        SortedDictionary<string, string> original = RelativePathToSha(dest.Path);
 
         // year-month → year (coarsens) → month → year-month. No name collisions in this library, so the
         // round-trip is exact.
@@ -158,7 +158,7 @@ public sealed class ReorganizerTests
         File.Exists(Path.Combine(dest.Path, "2024", "IMG_0001.HEIC")).ShouldBeTrue();
         File.Exists(Path.Combine(dest.Path, "2024", "IMG_0001_2.HEIC")).ShouldBeTrue();
         AssertJournalMatchesDiskAndContent(dest.Path, spec);
-        Dictionary<string, string> afterFirst = RelativePathToSha(dest.Path);
+        SortedDictionary<string, string> afterFirst = RelativePathToSha(dest.Path);
 
         // Re-running to the same scheme is an idempotent no-op — the suffix does not drift.
         ReorganizeReport second = Reorganize(dest.Path, OrganizeScheme.Year);
@@ -204,7 +204,7 @@ public sealed class ReorganizerTests
         using TempDirectory dest = new();
         FakeDeviceSpec spec = FakeDeviceSpec.Create().AddSmallLibrary();
         await BuildArchive(dest.Path, spec, OrganizeScheme.Month);
-        Dictionary<string, string> before = RelativePathToSha(dest.Path);
+        SortedDictionary<string, string> before = RelativePathToSha(dest.Path);
 
         ReorganizeReport report = Reorganize(dest.Path, OrganizeScheme.Month);
 
@@ -531,10 +531,10 @@ public sealed class ReorganizerTests
             .OrderBy(hash => hash, StringComparer.Ordinal)
             .ToList();
 
-    private static Dictionary<string, string> RelativePathToSha(string dest)
+    private static SortedDictionary<string, string> RelativePathToSha(string dest)
     {
         string rootExtended = LongPath.ToExtended(dest);
-        Dictionary<string, string> map = new(StringComparer.OrdinalIgnoreCase);
+        SortedDictionary<string, string> map = new(StringComparer.OrdinalIgnoreCase);
         foreach (string path in ArchiveFiles(dest))
         {
             string relative = Path.GetRelativePath(rootExtended, path);

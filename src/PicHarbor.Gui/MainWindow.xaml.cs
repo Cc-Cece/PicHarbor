@@ -858,7 +858,7 @@ public partial class MainWindow : Window
                 return true;
             }
 
-            current = LogicalTreeHelper.GetParent(current) ?? VisualTreeHelper.GetParent(current);
+            current = LogicalTreeHelper.GetParent(current) ?? Util.VisualTreeWalk.GetParent(current);
         }
 
         return false;
@@ -1122,13 +1122,8 @@ public partial class MainWindow : Window
     private void AndroidHero_MouseEnter(object sender, MouseEventArgs e) => DeviceHeroArea_MouseEnter(sender, e);
     private void AndroidHero_MouseLeave(object sender, MouseEventArgs e) => DeviceHeroArea_MouseLeave(sender, e);
 
-    private static T? FindParent<T>(DependencyObject child) where T : DependencyObject
-    {
-        DependencyObject? parentObject = VisualTreeHelper.GetParent(child);
-        if (parentObject == null) return null;
-        if (parentObject is T parent) return parent;
-        return FindParent<T>(parentObject);
-    }
+    private static T? FindParent<T>(DependencyObject child) where T : DependencyObject =>
+        Util.VisualTreeWalk.FindParent<T>(child, includeSelf: false);
 
     private void DeviceGridRow_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
@@ -1153,6 +1148,35 @@ public partial class MainWindow : Window
         {
             ModalDimOverlay.Visibility = Visibility.Collapsed;
         });
+    }
+
+    private void StorageStatsHelp_Click(object sender, RoutedEventArgs e)
+    {
+        OpenStorageStatsHelpDialog(highlightKey: null);
+    }
+
+    private void StatHelpBadge_Click(object sender, RoutedEventArgs e)
+    {
+        string? tag = (sender as FrameworkElement)?.Tag as string;
+        OpenStorageStatsHelpDialog(tag);
+    }
+
+    public void OpenStorageStatsHelpDialog(string? highlightKey)
+    {
+        if (DataContext is not MainViewModel mainVM) return;
+        var dialog = new StorageStatsHelpDialog(mainVM.StatusVM, mainVM.BackupVM.TargetDriveFreeSpaceText, highlightKey)
+        {
+            Owner = this
+        };
+        ShowModalDim();
+        try
+        {
+            dialog.ShowDialog();
+        }
+        finally
+        {
+            HideModalDim();
+        }
     }
 }
 

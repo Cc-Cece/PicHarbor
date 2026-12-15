@@ -46,6 +46,7 @@ public sealed class ExecutableReplacementTests : IDisposable
     }
 
     [Fact]
+    [Trait("Platform", "Windows")]
     public async Task OccupiedTargetIsLeftIntact()
     {
         var transaction = new ExecutableReplacement(Target);

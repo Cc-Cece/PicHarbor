@@ -1,0 +1,13 @@
+.git/
+.github/
+.vs/
+artifacts/
+**/bin/
+**/obj/
+tests/
+docs/
+src/PicHarbor.Vault/
+src/PicHarbor.Cli/
+src/PicHarbor.FakeDevice/
+*.user
+*.suo

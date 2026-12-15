@@ -94,6 +94,10 @@
                             <StackPanel x:Name="SerialDisplayRow" Orientation="Horizontal">
                                 <TextBlock Text="{DynamicResource HistSerialLabel}" FontSize="12" Foreground="{DynamicResource ColorBrushGray2}" VerticalAlignment="Center" />
                                 <TextBlock x:Name="DeviceSerialText" Text="N/A" FontFamily="Consolas" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource ColorBrush2}" VerticalAlignment="Center" />
+                                <Border x:Name="NeedsUpdateBadge" Background="#FEF3C7" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="4" Padding="6,1" Margin="4,0,0,0" VerticalAlignment="Center" Visibility="Collapsed">
+                                    <TextBlock Text="{DynamicResource BadgeNeedsUpdate}" FontSize="11" FontWeight="SemiBold" Foreground="#B45309" />
+                                </Border>
+                                <controls:PclButton x:Name="UpdateNowButton" Content="{DynamicResource BtnUpdateNow}" ButtonType="Hero" Height="22" Margin="8,0,0,0" Padding="8,0" Click="UpdateNowButton_Click" VerticalAlignment="Center" Visibility="Collapsed" />
                                 <controls:PclButton x:Name="FixIdentityButton" Content="{DynamicResource BtnFixIdentity}" Height="22" Margin="8,0,0,0" Padding="8,0" Click="FixIdentityButton_Click" VerticalAlignment="Center" />
                                 <controls:PclButton x:Name="RebindPhoneButton" Content="{DynamicResource BtnRebindPhone}" Height="22" Margin="8,0,0,0" Padding="8,0" Click="RebindPhoneButton_Click" VerticalAlignment="Center" ToolTip="{DynamicResource BtnRebindPhoneTip}" />
                                 <TextBlock Text="{DynamicResource HistFirstSeenLabel}" FontSize="12" Foreground="{DynamicResource ColorBrushGray2}" Margin="12,0,0,0" VerticalAlignment="Center" />

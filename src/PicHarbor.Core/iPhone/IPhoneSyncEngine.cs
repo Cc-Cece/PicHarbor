@@ -78,10 +78,10 @@ public static class IPhoneSyncEngine
             cancellationToken.ThrowIfCancellationRequested();
 
             var entry = manifest[i];
-            if (!PicHarbor.Core.Storage.MediaFileGuard.TryVerify(entry,pcDestinationRoot,out string sourceAbsPath,cancellationToken))
-            { onLog?.Invoke($"[iPhoneSync] Source unavailable or changed: {entry.DestPath}");failedCount++;continue; }
+            if (!PicHarbor.Core.Storage.MediaFileGuard.TryVerify(entry, pcDestinationRoot, out string sourceAbsPath, cancellationToken))
+            { onLog?.Invoke($"[iPhoneSync] Source unavailable or changed: {entry.DestPath}"); failedCount++; continue; }
             string targetRelPath = plannedExports[entry.SelectionKey];
-            string targetAbsPath = PicHarbor.Core.Storage.ArchivePathResolver.Resolve(exportRoot,targetRelPath);
+            string targetAbsPath = PicHarbor.Core.Storage.ArchivePathResolver.Resolve(exportRoot, targetRelPath);
 
             var sourceFileInfo = new FileInfo(LongPath.ToExtended(sourceAbsPath));
             if (!sourceFileInfo.Exists)
@@ -218,11 +218,11 @@ public static class IPhoneSyncEngine
     private static Dictionary<string, string> PlanTargetPaths(IReadOnlyList<ManifestEntry> manifest, IPhoneAlbumMode albumMode)
     {
         var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var images=manifest.Where(m=>Path.GetExtension(m.DestPath).ToLowerInvariant() is ".heic" or ".heif" or ".jpg" or ".jpeg" or ".png")
-            .Where(m=>m.MediaId is not null).ToDictionary(m=>m.MediaId!);
-        ManifestEntry Anchor(ManifestEntry entry) => entry.RelatedMediaIds.Where(images.ContainsKey).Select(id=>images[id])
-            .Concat(images.ContainsKey(entry.MediaId ?? "") ? [entry] : []).OrderBy(m=>m.SelectionKey,StringComparer.Ordinal).FirstOrDefault() ?? entry;
-        string FileName(ManifestEntry entry) => Path.GetFileNameWithoutExtension(Anchor(entry).DestPath)+Path.GetExtension(entry.DestPath);
+        var images = manifest.Where(m => Path.GetExtension(m.DestPath).ToLowerInvariant() is ".heic" or ".heif" or ".jpg" or ".jpeg" or ".png")
+            .Where(m => m.MediaId is not null).ToDictionary(m => m.MediaId!);
+        ManifestEntry Anchor(ManifestEntry entry) => entry.RelatedMediaIds.Where(images.ContainsKey).Select(id => images[id])
+            .Concat(images.ContainsKey(entry.MediaId ?? "") ? [entry] : []).OrderBy(m => m.SelectionKey, StringComparer.Ordinal).FirstOrDefault() ?? entry;
+        string FileName(ManifestEntry entry) => Path.GetFileNameWithoutExtension(Anchor(entry).DestPath) + Path.GetExtension(entry.DestPath);
 
         if (albumMode == IPhoneAlbumMode.Flat)
         {
@@ -230,7 +230,7 @@ public static class IPhoneSyncEngine
             {
                 result[entry.SelectionKey] = FileName(entry);
             }
-            return new(PicHarbor.Core.Storage.MediaExportPaths.Build(manifest,m=>result[m.SelectionKey]),StringComparer.OrdinalIgnoreCase);
+            return new(PicHarbor.Core.Storage.MediaExportPaths.Build(manifest, m => result[m.SelectionKey]), StringComparer.OrdinalIgnoreCase);
         }
 
         // YearMonth Mode: Group by directory and base filename for Live Photo pairing
@@ -264,12 +264,12 @@ public static class IPhoneSyncEngine
             string baseName = Path.GetFileNameWithoutExtension(fileName);
             string key = (entry.ArchiveRoot ?? "") + "|" + Path.Combine(folder, baseName);
 
-            var anchorDate=ParseCaptureDate(Anchor(entry));
-            string yearMonth = anchorDate.HasValue ? anchorDate.Value.ToString("yyyy-MM",CultureInfo.InvariantCulture) : captureFolderMap.TryGetValue(key, out var ym) ? ym : "UnknownDate";
+            var anchorDate = ParseCaptureDate(Anchor(entry));
+            string yearMonth = anchorDate.HasValue ? anchorDate.Value.ToString("yyyy-MM", CultureInfo.InvariantCulture) : captureFolderMap.TryGetValue(key, out var ym) ? ym : "UnknownDate";
             result[entry.SelectionKey] = Path.Combine(yearMonth, fileName).Replace('\\', '/');
         }
 
-        return new(PicHarbor.Core.Storage.MediaExportPaths.Build(manifest,m=>result[m.SelectionKey]),StringComparer.OrdinalIgnoreCase);
+        return new(PicHarbor.Core.Storage.MediaExportPaths.Build(manifest, m => result[m.SelectionKey]), StringComparer.OrdinalIgnoreCase);
     }
 
     private static DateTimeOffset? ParseCaptureDate(ManifestEntry entry)

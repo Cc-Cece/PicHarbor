@@ -575,10 +575,10 @@ public sealed class FileCopierTests : IDisposable
         // with successes — more than `limit` failures in total, but never two in a row — and the whole
         // run completes without a DeviceConnectionLostException.
         const int limit = 3;
-        byte[] good = Encoding.UTF8.GetBytes("a healthy readable file");
         List<RemoteFile> files = new();
         for (int i = 0; i < 8; i++)
         {
+            byte[] good = Encoding.UTF8.GetBytes($"a healthy readable file #{i}");
             RemoteFile file = new($"/DCIM/100APPLE/IMG_{i}.HEIC", good.Length, null);
             if (i % 2 == 0)
             {

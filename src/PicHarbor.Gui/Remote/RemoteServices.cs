@@ -122,7 +122,7 @@ internal static class RemoteServices
                     if (Locked(key)) return true;
                 }
             }
-            child = child is Visual || child is System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(child) : (child as FrameworkContentElement)?.Parent;
+            child = Util.VisualTreeWalk.GetParent(child);
         }
         return false;
     }

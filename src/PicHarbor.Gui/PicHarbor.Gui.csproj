@@ -30,6 +30,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\PicHarbor.AppServices\PicHarbor.AppServices.csproj" />
     <ProjectReference Include="..\PicHarbor.Core\PicHarbor.Core.csproj" />
     <ProjectReference Include="..\PicHarbor.Vault\PicHarbor.Vault.csproj" />
   </ItemGroup>
