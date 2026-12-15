@@ -42,7 +42,6 @@ public partial class MainViewModel : ObservableObject
                     : App.GetString("UpdateWaitingDialog", "请先关闭打开的弹窗，或取消本次安装。");
 
     public void PrepareForUpdateInstallation() => SettingsVM.CancelLibraryCheckCommand.Execute(null);
-    private readonly DispatcherTimer deviceProbeTimer;
     private readonly Dictionary<string, string> telemetryBatches = new();
     private bool isInitializing = true;
     private readonly IDeviceMonitorService deviceMonitor;
