@@ -29,6 +29,15 @@ public sealed record LibraryVolumeInfo(
 }
 
 /// <summary>
+/// Resolved startup archive target derived from persisted settings and currently available volumes.
+/// </summary>
+public sealed record StartupArchiveResolution(
+    string ArchivePath,
+    string PrimaryDriveLetter,
+    LibraryVolumeInfo? SelectedVolume,
+    bool HasConfiguredLocation);
+
+/// <summary>
 /// Service managing standardized library paths, drive enumeration, auto-discovery of existing
 /// PicHarbor archives across drives, and device folder sanitization.
 /// </summary>
@@ -54,6 +63,26 @@ public static class LibraryStorageService
         }
 
         return trimmed.ToUpperInvariant();
+    }
+
+    /// <summary>
+    /// Extracts and normalizes a Windows drive letter (e.g. "D:") from a path when present;
+    /// returns an empty string for UNC paths, relative paths, or empty inputs.
+    /// </summary>
+    public static string TryGetDriveLetter(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return string.Empty;
+        }
+
+        string trimmed = path.Trim();
+        if (trimmed.Length >= 2 && char.IsLetter(trimmed[0]) && trimmed[1] == ':')
+        {
+            return NormalizeDriveLetter(trimmed[..2]);
+        }
+
+        return string.Empty;
     }
 
     /// <summary>
@@ -160,6 +189,73 @@ public static class LibraryStorageService
     }
 
     /// <summary>
+    /// Selects the default volume from a discovered volume list, preferring an existing library first,
+    /// then a non-system drive with more than 20 GB free space, otherwise the first available volume.
+    /// </summary>
+    public static LibraryVolumeInfo? SelectDefaultVolume(IReadOnlyList<LibraryVolumeInfo> volumes)
+    {
+        if (volumes.Count == 0)
+        {
+            return null;
+        }
+
+        // Prefer existing library first
+        var existing = volumes.FirstOrDefault(v => v.HasExistingLibrary);
+        if (existing is not null)
+        {
+            return existing;
+        }
+
+        // Then prefer non-system drive with > 20GB free space
+        var nonSystem = volumes.FirstOrDefault(v => !v.IsSystemDrive && v.AvailableFreeBytes > 20L * 1024 * 1024 * 1024);
+        if (nonSystem is not null)
+        {
+            return nonSystem;
+        }
+
+        return volumes[0];
+    }
+
+    /// <summary>
+    /// Resolves the startup archive path, primary drive letter, and selected volume.
+    /// Persisted configuration always takes precedence over automatic default-drive selection;
+    /// if the configured drive is currently unavailable, the configured path and drive letter
+    /// are preserved with a <see langword="null"/> <see cref="StartupArchiveResolution.SelectedVolume"/>
+    /// so startup never silently drifts to another drive.
+    /// </summary>
+    public static StartupArchiveResolution ResolveStartupArchive(
+        string? configuredDestinationPath,
+        string? configuredPrimaryDrive,
+        IReadOnlyList<LibraryVolumeInfo> availableVolumes)
+    {
+        string trimmedPath = configuredDestinationPath?.Trim() ?? string.Empty;
+        string normalizedPrimary = NormalizeDriveLetter(configuredPrimaryDrive);
+        bool hasConfigured = !string.IsNullOrEmpty(trimmedPath) || !string.IsNullOrEmpty(normalizedPrimary);
+
+        if (hasConfigured)
+        {
+            string effectiveDrive = !string.IsNullOrEmpty(trimmedPath)
+                ? TryGetDriveLetter(trimmedPath)
+                : normalizedPrimary;
+            string effectivePath = !string.IsNullOrEmpty(trimmedPath)
+                ? trimmedPath
+                : GetLibraryRootForDrive(effectiveDrive);
+
+            LibraryVolumeInfo? match = string.IsNullOrEmpty(effectiveDrive)
+                ? null
+                : availableVolumes.FirstOrDefault(v =>
+                    string.Equals(v.DriveLetter, effectiveDrive, StringComparison.OrdinalIgnoreCase));
+
+            return new StartupArchiveResolution(effectivePath, effectiveDrive, match, HasConfiguredLocation: true);
+        }
+
+        LibraryVolumeInfo? defaultVolume = SelectDefaultVolume(availableVolumes);
+        string defaultDrive = defaultVolume?.DriveLetter ?? "C:";
+        string defaultPath = GetLibraryRootForDrive(defaultDrive);
+        return new StartupArchiveResolution(defaultPath, defaultDrive, defaultVolume, HasConfiguredLocation: false);
+    }
+
+    /// <summary>
     /// Gets the default drive letter, preferring a non-system drive with maximum free space if available,
     /// otherwise falling back to the system drive.
     /// </summary>
@@ -167,27 +263,7 @@ public static class LibraryStorageService
     {
         try
         {
-            var volumes = DiscoverVolumes();
-            if (volumes.Count == 0)
-            {
-                return "C:";
-            }
-
-            // Prefer existing library first
-            var existing = volumes.FirstOrDefault(v => v.HasExistingLibrary);
-            if (existing is not null)
-            {
-                return existing.DriveLetter;
-            }
-
-            // Then prefer non-system drive with > 20GB free space
-            var nonSystem = volumes.FirstOrDefault(v => !v.IsSystemDrive && v.AvailableFreeBytes > 20L * 1024 * 1024 * 1024);
-            if (nonSystem is not null)
-            {
-                return nonSystem.DriveLetter;
-            }
-
-            return volumes[0].DriveLetter;
+            return SelectDefaultVolume(DiscoverVolumes())?.DriveLetter ?? "C:";
         }
         catch
         {
