@@ -42,6 +42,7 @@ public partial class MainViewModel : ObservableObject
     public void PrepareForUpdateInstallation() => SettingsVM.CancelLibraryCheckCommand.Execute(null);
     private readonly DispatcherTimer deviceProbeTimer;
     private readonly Dictionary<string, string> telemetryBatches = new();
+    private bool isInitializing = true;
     private bool libraryCheckRunning;
     private string lastMemberState = "";
     private DateTimeOffset nextMemberProbe;
@@ -178,7 +179,7 @@ public partial class MainViewModel : ObservableObject
         LibraryStorageService.GetLibraryRootForDrive(LibraryStorageService.GetDefaultDriveLetter());
 
     [ObservableProperty]
-    private string destinationPath = DefaultArchivePath;
+    private string destinationPath = string.Empty;
 
     [ObservableProperty]
     private string currentLanguage = "zh-CN";
@@ -207,7 +208,17 @@ public partial class MainViewModel : ObservableObject
         var config = AppSettings.Load();
         if (!string.IsNullOrWhiteSpace(config.DestinationPath))
         {
-            destinationPath = config.DestinationPath;
+            destinationPath = config.DestinationPath.Trim();
+        }
+        else if (!string.IsNullOrWhiteSpace(config.PrimaryDriveLetter))
+        {
+            destinationPath = LibraryStorageService.GetLibraryRootForDrive(config.PrimaryDriveLetter);
+        }
+        else
+        {
+            destinationPath = !string.IsNullOrWhiteSpace(SettingsVM.ArchivePath)
+                ? SettingsVM.ArchivePath
+                : DefaultArchivePath;
         }
 
         string initLang = !string.IsNullOrWhiteSpace(config.CurrentLanguage)
@@ -396,6 +407,7 @@ public partial class MainViewModel : ObservableObject
         GooglePhotosVM.SyncWithUnifiedManualSelections(IPhoneSyncVM.ManualSelectedItems);
 
         // Sync initial destination path across all sub-ViewModels
+        isInitializing = false;
         SyncDestinationPath(DestinationPath);
         ApplyWirelessArchive();
         Wireless.Start();
@@ -595,13 +607,25 @@ public partial class MainViewModel : ObservableObject
 
     partial void OnDestinationPathChanged(string value)
     {
+        if (isInitializing)
+        {
+            return;
+        }
+
         SyncDestinationPath(value);
         ApplyWirelessArchive();
         SaveConfig();
     }
 
-    private void ApplyWirelessArchive() =>
+    private void ApplyWirelessArchive()
+    {
+        if (SettingsVM is null)
+        {
+            return;
+        }
+
         Wireless.UseArchive(DestinationPath, ParseOrganizeScheme(SettingsVM.SelectedScheme ?? ""), SettingsVM.GroupMediaByDevice);
+    }
 
     private void SaveConfig()
     {
@@ -613,6 +637,11 @@ public partial class MainViewModel : ObservableObject
 
     private void OnDestinationPathUpdatedFromBackup(string newPath)
     {
+        if (isInitializing)
+        {
+            return;
+        }
+
         if (DestinationPath != newPath)
         {
             if (!File.Exists(PicHarbor.Core.Journal.TransferJournal.ResolveDatabasePath(newPath)) &&
@@ -624,7 +653,14 @@ public partial class MainViewModel : ObservableObject
                     using (var created = PicHarbor.Core.Journal.TransferJournal.Open(newPath)) { }
                     previous.Include(newPath);
                 }
-                catch (Exception ex) { SettingsVM.LibraryCheckStatus = ex.Message; return; }
+                catch (Exception ex)
+                {
+                    if (SettingsVM is not null)
+                    {
+                        SettingsVM.LibraryCheckStatus = ex.Message;
+                    }
+                    return;
+                }
             }
             DestinationPath = newPath;
         }
@@ -632,8 +668,8 @@ public partial class MainViewModel : ObservableObject
 
     private void SyncDestinationPath(string path)
     {
-        BackupVM.DestinationPath = path;
-        AndroidBackupVM.DestinationPath = path;
+        if (BackupVM is not null) BackupVM.DestinationPath = path;
+        if (AndroidBackupVM is not null) AndroidBackupVM.DestinationPath = path;
         IPhoneSyncVM.ArchivePath = path;
         AndroidSyncVM.ArchivePath = path;
         GooglePhotosVM.ArchivePath = path;
@@ -641,16 +677,16 @@ public partial class MainViewModel : ObservableObject
         SearchVM.ArchivePath = path;
         ReorganizeVM.ArchivePath = path;
         SyncFolderMaintenanceVM.ArchivePath = path;
-        SettingsVM.ArchivePath = path;
+        if (SettingsVM is not null) SettingsVM.ArchivePath = path;
 
         // Auto refresh stats and search if directory exists
         if (Directory.Exists(path))
         {
             _ = StatusVM.RefreshStatsCommand.ExecuteAsync(null);
             _ = SearchVM.SearchCommand.ExecuteAsync(null);
-            BackupVM.RefreshDriveSpace();
-            AndroidBackupVM.RefreshDriveSpace();
-            if (SelectedTabIndex == 3 && SettingsSubTabIndex == 3)
+            BackupVM?.RefreshDriveSpace();
+            AndroidBackupVM?.RefreshDriveSpace();
+            if (SelectedTabIndex == 3 && SettingsSubTabIndex == 3 && SettingsVM is not null)
             {
                 _ = SettingsVM.RefreshDbMetricsCommand.ExecuteAsync(null);
             }

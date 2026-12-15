@@ -17,6 +17,7 @@ public partial class SettingsViewModel : ObservableObject
 {
     private readonly Action<string>? onArchivePathChanged;
     private bool loadingConfig;
+    private bool refreshingVolumes;
 
     [ObservableProperty]
     private ObservableCollection<LibraryVolumeInfo> availableVolumes = new();
@@ -453,22 +454,47 @@ public partial class SettingsViewModel : ObservableObject
     [RelayCommand]
     public void RefreshVolumes()
     {
-        AvailableVolumes.Clear();
-        var vols = LibraryStorageService.DiscoverVolumes(PrimaryDriveLetter);
-        foreach (var v in vols)
+        bool shouldPersistDefault = false;
+        refreshingVolumes = true;
+        try
         {
-            AvailableVolumes.Add(v);
+            AvailableVolumes.Clear();
+            string activeDrive = !string.IsNullOrWhiteSpace(ArchivePath)
+                ? LibraryStorageService.TryGetDriveLetter(ArchivePath)
+                : PrimaryDriveLetter;
+            var vols = LibraryStorageService.DiscoverVolumes(activeDrive);
+            foreach (var v in vols)
+            {
+                AvailableVolumes.Add(v);
+            }
+
+            StartupArchiveResolution resolution = LibraryStorageService.ResolveStartupArchive(
+                ArchivePath,
+                PrimaryDriveLetter,
+                AvailableVolumes);
+
+            PrimaryDriveLetter = resolution.PrimaryDriveLetter;
+            ArchivePath = resolution.ArchivePath;
+            SelectedVolume = resolution.SelectedVolume;
+            shouldPersistDefault = !resolution.HasConfiguredLocation &&
+                                   resolution.SelectedVolume is not null &&
+                                   !string.IsNullOrWhiteSpace(ArchivePath);
+        }
+        finally
+        {
+            refreshingVolumes = false;
         }
 
-        if (AvailableVolumes.Count > 0)
+        if (shouldPersistDefault)
         {
-            var match = AvailableVolumes.FirstOrDefault(v => string.Equals(v.DriveLetter, PrimaryDriveLetter, StringComparison.OrdinalIgnoreCase))
-                        ?? AvailableVolumes.FirstOrDefault(v => v.HasExistingLibrary)
-                        ?? AvailableVolumes[0];
-
-            SelectedVolume = match;
-            PrimaryDriveLetter = match.DriveLetter;
-            ArchivePath = LibraryStorageService.GetLibraryRootForDrive(PrimaryDriveLetter);
+            try
+            {
+                SaveConfig();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"Failed to persist default archive location: {ex.Message}");
+            }
         }
 
         var otherExisting = AvailableVolumes
@@ -517,47 +543,66 @@ public partial class SettingsViewModel : ObservableObject
     private void LoadConfig()
     {
         loadingConfig = true;
-        var config = Config.AppSettings.Load();
-        PrimaryDriveLetter = string.IsNullOrWhiteSpace(config.PrimaryDriveLetter)
-            ? LibraryStorageService.GetDefaultDriveLetter()
-            : config.PrimaryDriveLetter;
-        ArchivePath = LibraryStorageService.GetLibraryRootForDrive(PrimaryDriveLetter);
-        RebackupDeletedPhotos = config.RebackupDeletedPhotos;
-        StrictBackupVerification = config.StrictBackupVerification;
-        FastBackupVerification = config.FastBackupVerification && !config.StrictBackupVerification;
-        GroupMediaByDevice = config.GroupMediaByDevice;
-        SelectedScheme = string.IsNullOrWhiteSpace(config.SelectedScheme) ? "month (YYYY-MM)" : config.SelectedScheme;
-        SyncExifToLastWriteTime = config.SyncExifToLastWriteTime;
-        SyncExifToCreationTime = config.SyncExifToCreationTime;
-        ReadTimeoutSeconds = config.ReadTimeoutSeconds;
-        AutoCompleteLivePhotoPair = config.AutoCompleteLivePhotoPair;
-        AutoCompleteAaeSidecar = config.AutoCompleteAaeSidecar;
-        AutoCompleteRawJpg = config.AutoCompleteRawJpg;
-        GooglePhotosProxy = config.GooglePhotosProxy;
-        GooglePhotosThreads = config.GooglePhotosThreads > 0 ? config.GooglePhotosThreads : 3;
-        GooglePhotosTimeoutSeconds = config.GooglePhotosTimeoutSeconds > 0 ? config.GooglePhotosTimeoutSeconds : 60;
-        GooglePhotosAutoRetryAttempts = config.GooglePhotosAutoRetryAttempts > 0 ? config.GooglePhotosAutoRetryAttempts : 3;
-        if (config.GooglePhotosStorageSaver)
+        try
         {
-            SelectedGooglePhotosQualityIndex = 2;
+            var config = Config.AppSettings.Load();
+            string configuredPath = config.DestinationPath?.Trim() ?? string.Empty;
+            string normalizedPrimary = LibraryStorageService.NormalizeDriveLetter(config.PrimaryDriveLetter);
+            if (!string.IsNullOrEmpty(configuredPath))
+            {
+                ArchivePath = configuredPath;
+                PrimaryDriveLetter = LibraryStorageService.TryGetDriveLetter(configuredPath);
+            }
+            else if (!string.IsNullOrEmpty(normalizedPrimary))
+            {
+                PrimaryDriveLetter = normalizedPrimary;
+                ArchivePath = LibraryStorageService.GetLibraryRootForDrive(normalizedPrimary);
+            }
+            else
+            {
+                PrimaryDriveLetter = string.Empty;
+                ArchivePath = string.Empty;
+            }
+            RebackupDeletedPhotos = config.RebackupDeletedPhotos;
+            StrictBackupVerification = config.StrictBackupVerification;
+            FastBackupVerification = config.FastBackupVerification && !config.StrictBackupVerification;
+            GroupMediaByDevice = config.GroupMediaByDevice;
+            SelectedScheme = string.IsNullOrWhiteSpace(config.SelectedScheme) ? "month (YYYY-MM)" : config.SelectedScheme;
+            SyncExifToLastWriteTime = config.SyncExifToLastWriteTime;
+            SyncExifToCreationTime = config.SyncExifToCreationTime;
+            ReadTimeoutSeconds = config.ReadTimeoutSeconds;
+            AutoCompleteLivePhotoPair = config.AutoCompleteLivePhotoPair;
+            AutoCompleteAaeSidecar = config.AutoCompleteAaeSidecar;
+            AutoCompleteRawJpg = config.AutoCompleteRawJpg;
+            GooglePhotosProxy = config.GooglePhotosProxy;
+            GooglePhotosThreads = config.GooglePhotosThreads > 0 ? config.GooglePhotosThreads : 3;
+            GooglePhotosTimeoutSeconds = config.GooglePhotosTimeoutSeconds > 0 ? config.GooglePhotosTimeoutSeconds : 60;
+            GooglePhotosAutoRetryAttempts = config.GooglePhotosAutoRetryAttempts > 0 ? config.GooglePhotosAutoRetryAttempts : 3;
+            if (config.GooglePhotosStorageSaver)
+            {
+                SelectedGooglePhotosQualityIndex = 2;
+            }
+            else if (!config.GooglePhotosUnlimitedQuality)
+            {
+                SelectedGooglePhotosQualityIndex = 1;
+            }
+            else
+            {
+                SelectedGooglePhotosQualityIndex = 0;
+            }
+            SelectedGooglePhotosLiveStrategyIndex = config.GooglePhotosLiveStrategy switch
+            {
+                "motion" => 0,
+                "appleReconcile" => 2,
+                _ => 1,
+            };
+            GooglePhotosSkipExistingFilenames = config.GooglePhotosSkipExistingFilenames;
+            RefreshIdleProxyText();
         }
-        else if (!config.GooglePhotosUnlimitedQuality)
+        finally
         {
-            SelectedGooglePhotosQualityIndex = 1;
+            loadingConfig = false;
         }
-        else
-        {
-            SelectedGooglePhotosQualityIndex = 0;
-        }
-        SelectedGooglePhotosLiveStrategyIndex = config.GooglePhotosLiveStrategy switch
-        {
-            "motion" => 0,
-            "appleReconcile" => 2,
-            _ => 1,
-        };
-        GooglePhotosSkipExistingFilenames = config.GooglePhotosSkipExistingFilenames;
-        RefreshIdleProxyText();
-        loadingConfig = false;
     }
 
     public void SaveConfig()
@@ -595,7 +640,7 @@ public partial class SettingsViewModel : ObservableObject
 
     partial void OnSelectedVolumeChanged(LibraryVolumeInfo? value)
     {
-        if (value is null)
+        if (value is null || loadingConfig || refreshingVolumes)
         {
             return;
         }
